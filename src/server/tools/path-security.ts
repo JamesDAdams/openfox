@@ -279,9 +279,44 @@ function isPlaceholderToken(str: string): boolean {
     str.includes('__FILEURL__') ||
     str.includes('__SED__') ||
     str.includes('__COMMIT_MSG__') ||
-    str.includes('__PATTERN__')
+    str.includes('__PATTERN__') ||
+    str.includes('__CONFIG__') ||
+    str.includes('__ASSIGN__')
   )
 }
+
+/**
+ * `--opt=value` forms whose value is always configuration, never an operand:
+ * build defines and template variables (`esbuild --define:x='/prod'`,
+ * `terraform -var="path=/app"`, `ansible -e target=/srv`). Path-shaped flag
+ * values in general are still treated as paths (see the "excludes flag values
+ * with =" test): only options that can never name a file are listed here.
+ */
+const CONFIG_VALUE_OPTION_RE = /(^|[\s;(])((?:--?(?:define|var|set|tf-var))(?::[^\s='"]*)?=(?:"[^"]*"|'[^']*'|\S*))/g
+
+/**
+ * Options whose value is a URL, route or served asset base rather than a
+ * filesystem path (`vite --base=/app/`, `next --public-url=/assets/`,
+ * `serve --fs.allow=/`). The value addresses the dev server, so confirming it
+ * would block an agent that never leaves its workdir.
+ */
+const URL_VALUE_OPTION_RE =
+  /(^|[\s;(])(--?(?:fs\.)?(?:allow|base|public-url|public-path|publicPath|asset-base|mount-path|web-root|url|href|proxy|endpoint)=)("[^"]*"|'[^']*'|\S*)/g
+
+/**
+ * Words of the shape `NAME=/absolute/path` where NAME is an uppercase variable
+ * (`make build PREFIX=/usr/local`, `PREFIX=/usr ./configure`). The value is a
+ * setting the build system consumes, not a file the command opens.
+ */
+const VARIABLE_ASSIGNMENT_RE = /(^|[\s;&|(])([A-Z_][A-Z0-9_]*=\/[^\s"'|&;<>`()]*)/g
+
+/**
+ * `key=/path` consumed by an option that documents KEY=VALUE operands
+ * (`ansible-playbook -e target=/srv`, `docker compose -e TARGET=/srv`). The
+ * value feeds the invoked tool; it is not an operand the shell opens.
+ */
+const KEY_VALUE_OPTION_RE =
+  /((?:^|[\s;&|(])(?:-e|--extra-vars|--set|--var|--define|--arg)[\s=]+)([A-Za-z_][A-Za-z0-9_.-]*=\/[^\s"'|&;<>`()]*)/g
 
 /** Commands that take bare /addr/ operands and therefore tolerate the relaxed quoted-span masking. */
 const REGEX_TOOL_RE = /\b(?:sed|awk|gawk|mawk|perl|ruby|raku)\b/
@@ -464,7 +499,6 @@ function commandBasename(token: string): string {
  * genuine read and stays visible, but no operand is a pattern either.
  */
 function maskSearchToolPatterns(command: string): string {
-  if (!command.includes('/')) return command
   const tokens = tokenizeShell(command)
   const spans: Array<[number, number]> = []
   let atCommandStart = true
@@ -890,7 +924,48 @@ function maskCommandForPathScan(command: string): string {
     (match) => match.replace(/\/[^\s"'|&;<>`()]+/g, ' __COMMIT_MSG__ '),
   )
 
+  // Configuration / variable values that merely *look* like a path: build
+  // defines, template vars, URL bases (`--base=/app/`) and uppercase
+  // assignments (`PREFIX=/usr/local`). Masked last so the quoted-string pass
+  // above still sees the original quotes.
+  sanitized = sanitized.replace(CONFIG_VALUE_OPTION_RE, '$1 __CONFIG__ ')
+  sanitized = sanitized.replace(VARIABLE_ASSIGNMENT_RE, '$1 __ASSIGN__ ')
+  sanitized = sanitized.replace(KEY_VALUE_OPTION_RE, '$1__ASSIGN__ ')
+
+  sanitized = sanitized.replace(URL_VALUE_OPTION_RE, '$1$2__CONFIG__ ')
+
+  // String fragments glued to a concatenation operator (`node -e
+  // "process.env.X+'/y'"`): program text, not a path operand.
+  sanitized = sanitized.replace(/(\+\s*)(["'])\/[^"']*\2/g, '$1 __CONFIG__ ')
+
   return sanitized
+}
+
+/**
+ * Spans of quoted regions whose content is itself a whole absolute path
+ * containing whitespace (`ls "/a b/c"`).
+ *
+ * The quoted-string pass already extracted those exact paths, but the unquoted
+ * pass that follows would re-scan their interior and stop at the first space,
+ * producing a truncated prefix (`/a`) that looks like an escape from the
+ * workdir even though the real path is inside it. Every OpenFox workspace lives
+ * under a path with a space ("Application Support"), so this false alert hit
+ * agents that stayed in their own folder. The interior of these regions is
+ * therefore excluded from the unquoted pass.
+ */
+function findQuotedPathRegions(sanitized: string): Array<{ start: number; end: number }> {
+  const regions: Array<{ start: number; end: number }> = []
+  const pattern = /(["'])([^"']*)\1/g
+  let match
+  while ((match = pattern.exec(sanitized)) !== null) {
+    const content = match[2]!
+    if (!content.startsWith('/') || !/\s/.test(content)) continue
+    // A `/…/` span is a regex address, not a path (same rule as the quoted pass).
+    if (content.endsWith('/') || looksLikeRegex(content)) continue
+    const start = match.index + 1
+    regions.push({ start, end: start + content.length })
+  }
+  return regions
 }
 
 /**
@@ -986,6 +1061,11 @@ export function extractAbsolutePathsFromCommand(command: string): string[] {
     }
   }
   if (posixShell) {
+    // Interiors of quoted absolute paths that contain whitespace. They were
+    // already extracted exactly by the quoted-string pass; re-scanning them
+    // here would stop at the first space and yield a truncated prefix.
+    const quotedPathRegions = findQuotedPathRegions(scanCommand)
+
     // A quote can precede a real path operand. Nested quoting puts the path
     // right after a quote (python3 -c "open('/etc/passwd')", bash -c "cat
     // '/etc/passwd'"), and the quoted-string pass above cannot see it: pairing
@@ -1003,6 +1083,10 @@ export function extractAbsolutePathsFromCommand(command: string): string[] {
     const rootPattern = /(?:^|[\s=(])\/(?=$|[\s'"`|&;,<()])/g
     let isRoot = false
     for (const match of scanCommand.matchAll(rootPattern)) {
+      // `--fs.allow=/`, `-v d=/`: the `/` is the value of an option or
+      // assignment, not the root filesystem. Checked against the original
+      // command because masking rewrites the token that follows.
+      if (command[match.index + match[0].length - 2] === '=') continue
       const rest = scanCommand.slice(match.index! + match[0].length)
       if (/^\s+[0-9]/.test(rest) && !/^\s+[0-9]+[>]/.test(rest)) {
         continue // division expression, e.g. "length / 4"
@@ -1015,6 +1099,11 @@ export function extractAbsolutePathsFromCommand(command: string): string[] {
     }
 
     while ((match = absolutePattern.exec(scanCommand)) !== null) {
+      // `match[0]` begins with the match's boundary character (or is the path
+      // itself at index 0); the path starts after it.
+      const pathStart = match.index + (match[1] ? match[1].length : 0)
+      if (quotedPathRegions.some((r) => pathStart >= r.start && pathStart < r.end)) continue
+
       const opener = match[1] ?? ''
       const candidate = match[2]!
 
@@ -1045,6 +1134,60 @@ export function extractAbsolutePathsFromCommand(command: string): string[] {
 }
 
 /**
+ * find(1) predicates whose value is a glob or regex matched against entry
+ * names — never a file the command opens. `find . -name ".env"` searches for
+ * such files; it does not read one, so confirming it blocks an agent that is
+ * grepping its own workdir.
+ */
+const FIND_GLOB_OPTS = new Set([
+  '-name',
+  '-iname',
+  '-path',
+  '-ipath',
+  '-wholename',
+  '-iwholename',
+  '-lname',
+  '-ilname',
+  '-regex',
+  '-iregex',
+])
+
+/**
+ * Mask the glob operands of find(1) so a search *for* a sensitive filename is
+ * not mistaken for a read *of* one. Same rationale as maskSearchToolPatterns.
+ */
+function maskFindGlobOperands(command: string): string {
+  if (!/\bfind\b/.test(command)) return command
+  const tokens = tokenizeShell(command)
+  const spans: Array<[number, number]> = []
+  let inFind = false
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    if (tok.isOperator) {
+      inFind = false
+      continue
+    }
+    if (!inFind) {
+      inFind = commandBasename(tok.text) === 'find'
+      continue
+    }
+    if (FIND_GLOB_OPTS.has(tok.text)) {
+      const value = tokens[i + 1]
+      if (value && !value.isOperator) {
+        spans.push([value.start, value.end])
+        i += 1
+      }
+    }
+  }
+  if (spans.length === 0) return command
+  let out = command
+  for (const [start, end] of spans.sort((a, b) => b[0] - a[0])) {
+    out = `${out.slice(0, start)} __PATTERN__ ${out.slice(end)}`
+  }
+  return out
+}
+
+/**
  * Extract sensitive file paths from a shell command.
  * Unlike extractAbsolutePathsFromCommand, this looks for relative paths
  * that match sensitive file patterns (like .env, credentials.json, etc.).
@@ -1060,7 +1203,10 @@ export function extractSensitivePathsFromCommand(command: string): string[] {
   const paths: string[] = []
   // Heredoc bodies are literal data (e.g. `.env` written into a script), not
   // files the command touches — skip them before scanning.
-  const scanCommand = maskHeredocs(command)
+  // Search-tool PATTERN operands and find(1) globs are skipped too: a command
+  // that *looks for* `.env` does not open it, and confirming it would stop an
+  // agent that never leaves its workdir.
+  const scanCommand = maskFindGlobOperands(maskSearchToolPatterns(maskHeredocs(command)))
 
   // Pattern to match potential file paths (relative or in subdirectories)
   // Matches: .env, config/.env, "./file", 'file', paths with common extensions

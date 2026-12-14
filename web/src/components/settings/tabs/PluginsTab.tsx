@@ -5,7 +5,14 @@ import { useLocalizedString } from '../../../hooks/useLocalizedString'
 import { usePlugins } from '../../../hooks/usePlugins'
 import { useResource } from '../../../hooks/useResource'
 import { pluginRegistryResource, pluginDiagnosticsResource } from '../../../lib/resources'
-import { installPlugin, reinstallPlugin, setPluginEnabled, uninstallPlugin } from '../../../lib/plugin-actions'
+import {
+  checkPluginUpdates,
+  installPlugin,
+  reinstallPlugin,
+  setPluginEnabled,
+  uninstallPlugin,
+  type PluginUpdateInfo,
+} from '../../../lib/plugin-actions'
 import { authFetch } from '../../../lib/api'
 import { Button } from '../../shared/Button'
 import { Toggle } from '../../shared/Toggle'
@@ -130,7 +137,7 @@ function PluginCardLayout({
   )
 }
 
-function InstalledPluginCard({ plugin }: { plugin: PluginInfo }) {
+function InstalledPluginCard({ plugin, update }: { plugin: PluginInfo; update?: PluginUpdateInfo }) {
   const t = useT()
   const localize = useLocalizedString()
   const { contributions, refresh } = usePlugins()
@@ -174,6 +181,18 @@ function InstalledPluginCard({ plugin }: { plugin: PluginInfo }) {
     setBusy(false)
   }
 
+  // Updating is a reinstall from the plugin's own source (git clone or npm), so
+  // it is the same server call the Reinstall button makes. Reported here under
+  // its own label because the user asked for the newer version, not a redo.
+  const updateToLatest = async () => {
+    setBusy(true)
+    setError(null)
+    const result = await reinstallPlugin(plugin.id)
+    if (!result.ok) setError(result.error ?? t({ en: 'Update failed', fr: 'Échec de la mise à jour' }))
+    await refresh()
+    setBusy(false)
+  }
+
   const openFolder = async () => {
     setError(null)
     const res = await authFetch(`/api/plugins/${encodeURIComponent(plugin.id)}/open-folder`).catch(() => null)
@@ -198,6 +217,14 @@ function InstalledPluginCard({ plugin }: { plugin: PluginInfo }) {
         <>
           <PluginTitle title={plugin.displayName} subtitle={plugin.id} icon={plugin.icon} logo={plugin.logo}>
             <span className="text-xs text-text-muted">{`v${plugin.version}`}</span>
+            {update?.updateAvailable && update.latestVersion ? (
+              <span
+                className="text-[10px] px-1.5 py-0.5 rounded border text-accent-primary border-accent-primary/40"
+                title={t({ en: 'A newer version is available', fr: 'Une version plus récente est disponible' })}
+              >
+                {t({ en: 'v{{v}} available', fr: 'v{{v}} disponible' }, { v: update.latestVersion })}
+              </span>
+            ) : null}
             <span className={`text-[10px] px-1.5 py-0.5 rounded border ${statusClass}`}>{statusLabel}</span>
             <span className="text-[10px] text-text-muted">{`API v${plugin.apiVersion}`}</span>
           </PluginTitle>
@@ -220,6 +247,11 @@ function InstalledPluginCard({ plugin }: { plugin: PluginInfo }) {
         <div className="flex flex-col items-end gap-2">
           <Toggle enabled={plugin.enabled} disabled={busy} onClick={() => void toggleEnabled(!plugin.enabled)} />
           <div className="flex gap-1">
+            {update?.updateAvailable ? (
+              <Button variant="primary" size="sm" disabled={busy} onClick={() => void updateToLatest()}>
+                {busy ? t({ en: 'Updating…', fr: 'Mise à jour…' }) : t({ en: 'Update', fr: 'Mettre à jour' })}
+              </Button>
+            ) : null}
             {section ? (
               <Button variant="secondary" size="sm" onClick={() => setShowSettings((open) => !open)}>
                 {t({ en: 'Settings', fr: 'Paramètres' })}
@@ -437,19 +469,69 @@ export function PluginsTab() {
   const { plugins } = usePlugins()
   const { data: registry, loading: registryLoading, error: registryError } = useResource(pluginRegistryResource)
   const installedIds = new Set(plugins.map((plugin) => plugin.id))
+  const [checking, setChecking] = useState(false)
+  const [checked, setChecked] = useState(false)
+  const [updates, setUpdates] = useState<Record<string, PluginUpdateInfo>>({})
+  const [checkError, setCheckError] = useState<string | null>(null)
+
+  // Probes every installed plugin at once and remembers what came back, keyed by
+  // plugin id so each card can show its own Update affordance.
+  const checkUpdates = async () => {
+    setChecking(true)
+    setCheckError(null)
+    const result = await checkPluginUpdates()
+    if (!result.ok) {
+      setCheckError(result.error ?? t({ en: 'Update check failed', fr: 'Échec de la vérification' }))
+    } else {
+      const next: Record<string, PluginUpdateInfo> = {}
+      for (const update of result.updates) {
+        if (update.updateAvailable) next[update.packageName] = update
+      }
+      setUpdates(next)
+    }
+    setChecked(true)
+    setChecking(false)
+  }
+
+  const updateCount = Object.keys(updates).length
 
   return (
     <div className="flex flex-col gap-6">
       <section>
-        <h2 className="text-sm font-medium text-text-primary mb-3">
-          {t({ en: 'Installed plugins', fr: 'Plugins installés' })}
-        </h2>
+        <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+          <h2 className="text-sm font-medium text-text-primary">
+            {t({ en: 'Installed plugins', fr: 'Plugins installés' })}
+          </h2>
+          <div className="flex items-center gap-2">
+            {checked && updateCount > 0 ? (
+              <span className="text-xs text-accent-primary">
+                {t(
+                  { en: '{{count}} update(s) available', fr: '{{count}} mise(s) à jour disponible(s)' },
+                  {
+                    count: updateCount,
+                  },
+                )}
+              </span>
+            ) : null}
+            {checked && updateCount === 0 && !checkError ? (
+              <span className="text-xs text-text-muted">
+                {t({ en: 'All plugins are up to date', fr: 'Tous les plugins sont à jour' })}
+              </span>
+            ) : null}
+            <Button variant="secondary" size="sm" disabled={checking} onClick={() => void checkUpdates()}>
+              {checking
+                ? t({ en: 'Checking…', fr: 'Vérification…' })
+                : t({ en: 'Check for updates', fr: 'Vérifier les mises à jour' })}
+            </Button>
+          </div>
+        </div>
+        {checkError ? <p className="text-xs text-accent-error mb-2">{checkError}</p> : null}
         {plugins.length === 0 ? (
           <p className="text-sm text-text-muted">{t({ en: 'No plugins installed.', fr: 'Aucun plugin installé.' })}</p>
         ) : (
           <div className="flex flex-col gap-3">
             {plugins.map((plugin) => (
-              <InstalledPluginCard key={plugin.id} plugin={plugin} />
+              <InstalledPluginCard key={plugin.id} plugin={plugin} update={updates[plugin.id]} />
             ))}
           </div>
         )}

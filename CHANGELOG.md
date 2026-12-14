@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.0.1 - 2026-12-14
+
+### Features
+
+- **Plugin update checks from the UI** — a "Check for updates" button at the top of the installed plugins list probes every plugin at once (git HEAD vs `origin`, or the npm registry for npm-installed plugins) and reports how many updates are available.
+- **Per-plugin Update button** — a plugin with a newer version shows a version badge and an Update button in its card, which reinstalls it from its own source.
+
+### Bug Fixes
+
+- **No more false "path access" alerts while staying in the workdir** — three causes fixed:
+  - a quoted absolute path containing a space (every workspace lives under "Application Support") also produced a space-truncated prefix that looked like an escape;
+  - `grep`/`rg`/`find` looking _for_ `.env`, `credentials.json` or `*.pem` were mistaken for reads of those files;
+  - configuration values that merely look like paths (`--base=/app/`, `PREFIX=/usr/local`, template vars) were treated as operands.
+- **Verifier and code reviewer only see the files the session wrote** — see the multi-repo plugin v1.2.1 release for the matching fix that shipped alongside.
+
 ## 3.0.0 - 2026-12-14
 
 First release of the `@james_d_adams/openfox` fork: same features as the official

@@ -104,6 +104,30 @@ export async function uninstallPlugin(pluginId: string): Promise<{ ok: boolean; 
   return okOrError(res)
 }
 
+/** One plugin's update probe result, as returned by the server. */
+export interface PluginUpdateInfo {
+  packageName: string
+  displayName: string
+  currentVersion?: string
+  latestVersion?: string
+  updateAvailable: boolean
+}
+
+/**
+ * Ask the server to probe every installed plugin for a newer version.
+ * Git-installed plugins compare local HEAD with `origin`, npm-installed ones
+ * compare against the registry; plugins that cannot be probed are omitted.
+ */
+export async function checkPluginUpdates(): Promise<{ ok: boolean; updates: PluginUpdateInfo[]; error?: string }> {
+  const res = await authFetch('/api/plugins/check-updates', { method: 'POST' }).catch(() => null)
+  if (!res || !res.ok) {
+    const body = res ? ((await res.json().catch(() => ({}))) as { error?: string }) : {}
+    return { ok: false, updates: [], ...(body.error ? { error: body.error } : {}) }
+  }
+  const body = (await res.json()) as { updates?: PluginUpdateInfo[] }
+  return { ok: true, updates: body.updates ?? [] }
+}
+
 export async function reinstallPlugin(pluginId: string): Promise<{ ok: boolean; error?: string }> {
   const res = await authFetch(`/api/plugins/${encodeURIComponent(pluginId)}/reinstall`, { method: 'POST' })
   return okOrError(res)

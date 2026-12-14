@@ -1794,6 +1794,174 @@ describe('path-security', () => {
   })
 
   // ===========================================================================
+  // False path alerts while staying inside the workdir
+  //
+  // Reported symptom: OpenFox raised "path access" confirmations even though the
+  // agent never left its project folder. Three independent causes:
+  //   A. a quoted absolute path containing whitespace was also re-extracted
+  //      truncated at the first space, and that prefix looked like an escape;
+  //   B. `grep`/`rg`/`find` that *look for* `.env`, `credentials.json`, `*.pem`
+  //      were mistaken for reads *of* those files;
+  //   C. configuration values that merely look like paths (`--base=/app/`,
+  //      `PREFIX=/usr/local`) were treated as operands.
+  // ===========================================================================
+
+  describe('quoted absolute paths containing whitespace', () => {
+    it('does not emit a prefix truncated at the first space (double quotes)', () => {
+      const paths = extractAbsolutePathsFromCommand('ls "/a b/c"')
+      // `/a` happens to be a real directory; the point is that the truncated
+      // prefix is no longer derived from the quoted path itself.
+      expect(paths).not.toContain('/a b')
+      expect(paths).not.toContain('/a b/')
+      expect(extractAbsolutePathsFromCommand('cp "/a b/x.txt" "/a b/y.txt"')).toEqual(['/a b/x.txt', '/a b/y.txt'])
+    })
+
+    it('does not emit a truncated prefix (single quotes)', () => {
+      expect(extractAbsolutePathsFromCommand("ls '/a b/c'")).toEqual([])
+    })
+
+    it('reports the full path only, never the space-truncated prefix', () => {
+      const paths = extractAbsolutePathsFromCommand('ls "/Users/dev/My Project/src"')
+      expect(paths).toEqual(['/Users/dev/My Project/src'])
+      expect(paths).not.toContain('/Users/dev/My')
+    })
+
+    it('keeps every real path when several quoted paths contain spaces', () => {
+      const paths = extractAbsolutePathsFromCommand('cp "/a b/x.txt" "/a b/y.txt"')
+      expect(paths).toEqual(['/a b/x.txt', '/a b/y.txt'])
+    })
+
+    it('still extracts a nested single-quoted path inside a program', () => {
+      expect(extractAbsolutePathsFromCommand(`python3 -c "open('/etc/passwd').read()"`)).toContain('/etc/passwd')
+    })
+
+    it('still extracts an unquoted absolute path after a quoted one', () => {
+      const paths = extractAbsolutePathsFromCommand('cp "/a b/x.txt" /etc/target')
+      expect(paths).toContain('/a b/x.txt')
+      expect(paths).toContain('/etc/target')
+    })
+  })
+
+  describe('workspace paths under "Application Support" (reported case)', () => {
+    const spaceRoot = join(TEST_DIR, 'Application Support', 'openfox', 'workspaces', 'demo')
+
+    it('does not confirm a command referencing the workspace with its own workdir', async () => {
+      await mkdir(join(spaceRoot, 'src'), { recursive: true })
+      const commands = [
+        `ls "${spaceRoot}/src"`,
+        `cd "${spaceRoot}" && npm test`,
+        `git -C "${spaceRoot}" status`,
+        `cat "${spaceRoot}/package.json"`,
+      ]
+      for (const command of commands) {
+        const result = await checkPathsAccess(extractAbsolutePathsFromCommand(command), spaceRoot)
+        expect(result.deniedPaths, command).toEqual([])
+        expect(result.needsConfirmation, command).toBe(false)
+      }
+    })
+
+    it('still confirms a sibling path that escapes the workspace', async () => {
+      await mkdir(join(spaceRoot, 'src'), { recursive: true })
+      // Outside TEST_DIR (= under /tmp, an allowed root) on purpose, otherwise
+      // the sandbox would legitimately allow it.
+      const escaped = join(TRULY_OUTSIDE, 'Application Support', 'openfox', 'workspaces', 'other', 'x')
+      const result = await checkPathsAccess([escaped], spaceRoot)
+      expect(result.needsConfirmation).toBe(true)
+      expect(result.deniedPaths).toHaveLength(1)
+      expect(result.deniedPaths[0]).toContain('Application Support')
+    })
+  })
+
+  describe('sensitive filenames that are only searched for', () => {
+    it('does not flag a grep pattern', () => {
+      expect(extractSensitivePathsFromCommand(`grep -rn "credentials.json" .`)).toEqual([])
+      expect(extractSensitivePathsFromCommand(`grep -rn "\\.env" src`)).toEqual([])
+    })
+
+    it('does not flag a ripgrep pattern', () => {
+      expect(extractSensitivePathsFromCommand(`rg "\\.env" src`)).toEqual([])
+    })
+
+    it('does not flag a find -name glob', () => {
+      expect(extractSensitivePathsFromCommand(`find . -name ".env" -maxdepth 2`)).toEqual([])
+      expect(extractSensitivePathsFromCommand(`find openfox -name "*.pem"`)).toEqual([])
+      expect(extractSensitivePathsFromCommand(`find . -iname "id_rsa*"`)).toEqual([])
+    })
+
+    it('does not trigger a confirmation for a search inside the workdir', async () => {
+      for (const command of [
+        `grep -rn "credentials.json" ${CANONICAL_WORKDIR}/src`,
+        `find ${CANONICAL_WORKDIR} -name ".env"`,
+      ]) {
+        const sensitive = extractSensitivePathsFromCommand(command)
+        const paths = [CANONICAL_WORKDIR, ...sensitive.map((p) => resolve(CANONICAL_WORKDIR, p))]
+        const result = await checkPathsAccess(paths, CANONICAL_WORKDIR)
+        expect(result.sensitivePaths, command).toEqual([])
+        expect(result.needsConfirmation, command).toBe(false)
+      }
+    })
+
+    it('still flags an actual read of a sensitive file', () => {
+      expect(extractSensitivePathsFromCommand('cat .env')).toContain('.env')
+      expect(extractSensitivePathsFromCommand('cat .env.local')).toContain('.env.local')
+      expect(extractSensitivePathsFromCommand('cat credentials.json')).toContain('credentials.json')
+      expect(extractSensitivePathsFromCommand('cat config/.env')).toContain('config/.env')
+      expect(extractSensitivePathsFromCommand('cat id_rsa')).toContain('id_rsa')
+    })
+
+    it('still flags a write of a sensitive file', () => {
+      expect(extractSensitivePathsFromCommand('cp .env.example .env')).toContain('.env')
+      expect(extractSensitivePathsFromCommand('echo "VAR=1" >> .env')).toContain('.env')
+    })
+
+    it('still flags a search whose file operand is sensitive', () => {
+      expect(extractSensitivePathsFromCommand('grep API_KEY .env.local')).toContain('.env.local')
+    })
+  })
+
+  describe('configuration values that look like paths', () => {
+    it('does not flag a URL-base option value', () => {
+      expect(extractAbsolutePathsFromCommand('npx vite build --base=/app/')).not.toContain('/app/')
+      expect(extractAbsolutePathsFromCommand('npx vite build --public-url=/assets/')).not.toContain('/assets/')
+    })
+
+    it('does not flag a build define or template variable', () => {
+      expect(extractAbsolutePathsFromCommand('terraform apply -var="path=/app"')).not.toContain('/app')
+      expect(extractAbsolutePathsFromCommand('ansible-playbook site.yml -e target=/srv')).not.toContain('/srv')
+      expect(extractAbsolutePathsFromCommand(`esbuild x.ts --define:process.env.NODE_ENV='"/prod"'`)).not.toContain(
+        '/prod',
+      )
+    })
+
+    it('does not flag an uppercase variable assignment', () => {
+      expect(extractAbsolutePathsFromCommand('make build PREFIX=/usr/local')).not.toContain('/usr/local')
+      expect(extractAbsolutePathsFromCommand('PREFIX=/usr/local ./configure')).not.toContain('/usr/local')
+      expect(extractAbsolutePathsFromCommand('LDFLAGS=-L/usr/local/lib make')).not.toContain('/usr/local/lib')
+    })
+
+    it('does not flag a bare / as an option value', () => {
+      expect(extractAbsolutePathsFromCommand('npm run dev -- --fs.allow=/')).toEqual([])
+      expect(extractAbsolutePathsFromCommand("awk -v d=/ 'BEGIN{}' f.txt")).toEqual([])
+    })
+
+    it('does not flag a string fragment glued to a concatenation', () => {
+      expect(extractAbsolutePathsFromCommand(`node -p "process.cwd()+'/x'"`)).not.toContain('/x')
+      expect(extractAbsolutePathsFromCommand(`python3 -c "print(os.getcwd()+'/a')"`)).not.toContain('/a')
+    })
+
+    it('still flags a separate option argument that is a real path', () => {
+      expect(extractAbsolutePathsFromCommand('npx tsc --outDir /var/out')).toContain('/var/out')
+      expect(extractAbsolutePathsFromCommand('make -C /etc install')).toContain('/etc')
+      expect(extractAbsolutePathsFromCommand('node --require /opt/x.js a.js')).toContain('/opt/x.js')
+    })
+
+    it('still flags an ambiguous file-ish option value', () => {
+      expect(extractAbsolutePathsFromCommand('cat --config=/etc/x')).toContain('/etc/x')
+      expect(extractAbsolutePathsFromCommand('./configure --prefix=/usr/local')).toContain('/usr/local')
+    })
+  })
+
+  // ===========================================================================
   // extractGitNoVerify()
   // ===========================================================================
 

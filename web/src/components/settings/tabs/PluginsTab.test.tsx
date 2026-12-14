@@ -66,6 +66,7 @@ const installPlugin = vi.fn()
 const reinstallPlugin = vi.fn()
 const setPluginEnabled = vi.fn()
 const uninstallPlugin = vi.fn()
+const checkPluginUpdates = vi.fn()
 
 vi.mock('../../../lib/plugin-actions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../lib/plugin-actions')>()
@@ -75,6 +76,7 @@ vi.mock('../../../lib/plugin-actions', async (importOriginal) => {
     reinstallPlugin: (...args: unknown[]) => reinstallPlugin(...args),
     setPluginEnabled: (...args: unknown[]) => setPluginEnabled(...args),
     uninstallPlugin: (...args: unknown[]) => uninstallPlugin(...args),
+    checkPluginUpdates: (...args: unknown[]) => checkPluginUpdates(...args),
   }
 })
 
@@ -137,6 +139,9 @@ describe('PluginsTab', () => {
     installPlugin.mockReset()
     setPluginEnabled.mockReset()
     uninstallPlugin.mockReset()
+    reinstallPlugin.mockReset()
+    checkPluginUpdates.mockReset()
+    checkPluginUpdates.mockResolvedValue({ ok: true, updates: [] })
   })
 
   afterEach(() => {
@@ -268,5 +273,94 @@ describe('PluginsTab', () => {
     registryErrorRef.current = new Error('boom')
     render(<PluginsTab />)
     expect(screen.getByText('Failed to load the plugin registry.')).toBeDefined()
+  })
+
+  it('offers a check-for-updates control at the top of the installed list', () => {
+    render(<PluginsTab />)
+    const installedSection = screen.getByText('Installed plugins').closest('section')!
+    const checkButton = screen.getByRole('button', { name: 'Check for updates' })
+    expect(installedSection.contains(checkButton)).toBe(true)
+    // It sits above the plugin cards, not below them.
+    const card = screen.getByText('Demo plugin')
+    expect(checkButton.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('shows an Update button on the card when a newer version is available', async () => {
+    checkPluginUpdates.mockResolvedValue({
+      ok: true,
+      updates: [
+        {
+          packageName: 'openfox-demo',
+          displayName: 'Demo plugin',
+          currentVersion: '1.2.3',
+          latestVersion: '1.4.0',
+          updateAvailable: true,
+        },
+      ],
+    })
+    render(<PluginsTab />)
+
+    expect(screen.queryByRole('button', { name: 'Update' })).toBeNull()
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Check for updates' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Update' })).toBeDefined())
+    expect(screen.getByText('v1.4.0 available')).toBeDefined()
+    expect(screen.getByText('1 update(s) available')).toBeDefined()
+  })
+
+  it('updates the plugin from its card and refreshes the list', async () => {
+    checkPluginUpdates.mockResolvedValue({
+      ok: true,
+      updates: [
+        {
+          packageName: 'openfox-demo',
+          displayName: 'Demo plugin',
+          currentVersion: '1.2.3',
+          latestVersion: '1.4.0',
+          updateAvailable: true,
+        },
+      ],
+    })
+    reinstallPlugin.mockResolvedValue({ ok: true })
+    render(<PluginsTab />)
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Check for updates' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Update' })).toBeDefined())
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Update' }))
+    await waitFor(() => expect(reinstallPlugin).toHaveBeenCalledWith('openfox-demo'))
+    expect(refresh).toHaveBeenCalled()
+  })
+
+  it('does not show an Update button when every plugin is current', async () => {
+    checkPluginUpdates.mockResolvedValue({
+      ok: true,
+      updates: [
+        {
+          packageName: 'openfox-demo',
+          displayName: 'Demo plugin',
+          currentVersion: '1.2.3',
+          latestVersion: '1.2.3',
+          updateAvailable: false,
+        },
+      ],
+    })
+    render(<PluginsTab />)
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Check for updates' }))
+
+    await waitFor(() => expect(screen.getByText('All plugins are up to date')).toBeDefined())
+    expect(screen.queryByRole('button', { name: 'Update' })).toBeNull()
+  })
+
+  it('reports a failed update check instead of claiming everything is current', async () => {
+    checkPluginUpdates.mockResolvedValue({ ok: false, updates: [], error: 'registry unreachable' })
+    render(<PluginsTab />)
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Check for updates' }))
+
+    await waitFor(() => expect(screen.getByText('registry unreachable')).toBeDefined())
+    expect(screen.queryByText('All plugins are up to date')).toBeNull()
   })
 })
