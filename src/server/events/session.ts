@@ -840,7 +840,18 @@ export function getRecentUserPromptsForSession(
 ): { id: string; content: string; timestamp: string }[] {
   try {
     const eventStore = getEventStore()
-    return eventStore.getRecentUserPrompts(sessionId, limit)
+    const indexed = eventStore.getRecentUserPrompts(sessionId, limit)
+    if (indexed.length > 0) return indexed
+
+    // Lazy backfill: the startup sweep may not have reached this session yet
+    // (it yields between sessions so streaming stays responsive). Rather than
+    // report "no prompts" for a long conversation, read the event log directly
+    // — once — and seed the index so subsequent reads stay indexed.
+    const fromEvents = eventStore.readPromptsFromEvents(sessionId, limit)
+    if (fromEvents.length > 0) {
+      eventStore.setRecentUserPrompts(sessionId, fromEvents)
+    }
+    return fromEvents
   } catch {
     // If any error occurs (e.g., in tests), return empty array
     return []

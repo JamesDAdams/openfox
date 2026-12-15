@@ -4002,6 +4002,10 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       new Promise<void>((resolve) => {
         logger.info('Shutting down...')
         void (async () => {
+          // Plugin deactivate hooks first: they own child processes (e.g. the
+          // Laya sidecar, Agent Office) that must not outlive the server. Left
+          // out, every shutdown orphaned a managed sub-process.
+          await pluginHost.deactivateAll()
           await devServerManager.stopAll()
           await mcpManager.disconnectAll()
           taskScheduler.stop()

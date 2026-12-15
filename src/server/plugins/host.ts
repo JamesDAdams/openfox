@@ -431,6 +431,22 @@ export class PluginHost {
     else this.pendingDeactivates.delete(packageName)
   }
 
+  /**
+   * Run every loaded plugin's `deactivate()` hook.
+   *
+   * Called on server shutdown. Plugins own child processes (Laya's sidecar,
+   * Agent Office's supervisor) and background timers; without this hook nothing
+   * stopped them, so each shutdown leaked orphaned processes.
+   */
+  async deactivateAll(): Promise<void> {
+    const entries = [...this.records.entries()]
+    await Promise.all(
+      entries.map(async ([pluginId, record]) => {
+        await this.runDeactivate(pluginId, record)
+      }),
+    )
+  }
+
   private async runDeactivate(pluginId: string, record: PluginRecord): Promise<void> {
     const deactivate = record.deactivate
     if (!deactivate) return

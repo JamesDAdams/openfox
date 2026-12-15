@@ -63,6 +63,7 @@ vi.mock('../db/projects.js', () => ({
 vi.mock('../db/settings.js', () => ({
   getSetting: getSettingMock,
   setSetting: setSettingMock,
+  getMaxVisibleItems: () => 100,
   SETTINGS_KEYS: { LLM_DYNAMIC_SYSTEM_PROMPT: 'llm.dynamicSystemPrompt' },
 }))
 
@@ -215,6 +216,10 @@ vi.mock('../events/index.js', () => ({
     const id = getCurrentContextWindowIdMock(sessionId)
     return id ? { contextWindowId: id } : undefined
   }),
+  // Pass-through: the real combiner only reorders the snapshot event ahead of
+  // the post-snapshot events. Tests that emit a session_updated burst rely on
+  // it to build the coalesced session.state frame.
+  combineEventsWithSnapshot: (_sessionId: string, _snapshot: unknown, events: unknown[]) => events,
 }))
 
 vi.mock('../llm/index.js', async (importOriginal) => {
@@ -243,6 +248,12 @@ function createEventStore() {
   >()
   let globalResolveNext:
     ((event: { seq: number; sessionId: string; timestamp: number; type: string; data: unknown }) => void) | null = null
+  // Multiple WS clients can subscribe (one per connection); the real EventStore
+  // fans out to all of them. A single-slot stub would silently pass cross-session
+  // delivery tests, so every waiting subscriber is tracked.
+  const globalWaiters = new Set<
+    (event: { seq: number; sessionId: string; timestamp: number; type: string; data: unknown }) => void
+  >()
 
   const mockDb = {
     prepare: vi.fn((query: string) => ({
@@ -281,6 +292,9 @@ function createEventStore() {
       if (globalResolveNext) {
         ;(globalResolveNext as any)(stored)
       }
+      for (const waiter of [...globalWaiters]) {
+        waiter(stored)
+      }
 
       return stored
     }),
@@ -292,6 +306,14 @@ function createEventStore() {
     getLatestSeq: vi.fn((sessionId: string) => {
       const events = eventsBySession.get(sessionId) ?? []
       return events.at(-1)?.seq ?? null
+    }),
+    getEventsSinceSnapshot: vi.fn((sessionId: string) => {
+      const events = eventsBySession.get(sessionId) ?? []
+      const snapshot = [...events].reverse().find((event) => event.type === 'turn.snapshot')
+      return {
+        snapshot: snapshot?.data,
+        events: snapshot ? events.filter((event) => event.seq > snapshot.seq) : events,
+      }
     }),
     subscribe: vi.fn((sessionId: string) => {
       const events = eventsBySession.get(sessionId) ?? []
@@ -343,12 +365,23 @@ function createEventStore() {
               type: string
               data: unknown
             }>((resolve) => {
-              globalResolveNext = resolve
+              const waiter = (evt: {
+                seq: number
+                sessionId: string
+                timestamp: number
+                type: string
+                data: unknown
+              }) => {
+                globalWaiters.delete(waiter)
+                resolve(evt)
+              }
+              globalWaiters.add(waiter)
             })
             yield event
           }
         })(),
         unsubscribe: vi.fn(() => {
+          globalWaiters.clear()
           globalResolveNext = null
         }),
       }
@@ -573,6 +606,7 @@ async function createHarness(
     close,
     connectClient,
     broadcastForProject: wss.broadcastForProject,
+    broadcastForSession: wss.broadcastForSession,
     broadcastAll: wss.broadcastAll,
     sessionManager,
     eventStore,
@@ -2148,6 +2182,163 @@ describe('createWebSocketServer', () => {
     })
 
     await windowB.close()
+    await harness.close()
+  })
+
+  it('never folds the session to route a streamed broadcast (regression: per-token getSession)', async () => {
+    // Regression for the multi-conversation stall: `broadcastForSession` used to
+    // call sessionManager.getSession() for EVERY streamed message, which folds
+    // the whole event log (snapshot JSON.parse + message rebuild). With a 59MB
+    // snapshot that is ~80ms of blocking work per token, so a single streaming
+    // session saturated the Node thread and a third tab never finished loading.
+    const sessionState: any = {
+      id: 'session-1',
+      projectId: 'project-1',
+      workdir: '/tmp/project',
+      mode: 'planner',
+      phase: 'plan',
+      isRunning: false,
+      criteria: [],
+    }
+    const getSession = vi.fn(() => sessionState)
+    const sessionManager = createSessionManager({
+      createSession: vi.fn(() => sessionState),
+      getSession,
+      requireSession: vi.fn(() => structuredClone(sessionState)),
+    })
+    const harness = await createHarness({ sessionManager })
+
+    harness.send({ id: 'sl-ok', type: 'session.load', payload: { sessionId: 'session-1' } })
+    await harness.nextMessage((message) => message.id === 'sl-ok')
+
+    // Stream a plain delta through the session-scoped broadcaster.
+    getSession.mockClear()
+    harness.broadcastForSession?.('session-1', {
+      type: 'chat.delta',
+      payload: { messageId: 'msg-1', content: 'hello' },
+    } as never)
+
+    expect(await harness.nextMessage((message) => message.type === 'chat.delta')).toMatchObject({
+      type: 'chat.delta',
+      sessionId: 'session-1',
+    })
+    expect(getSession).not.toHaveBeenCalled()
+
+    await harness.close()
+  })
+
+  it('does not deliver a session to a client viewing another session (no cross-session fan-out)', async () => {
+    // Regression: clients subscribed to subscribeAll() and the server pushed
+    // every event of every session to every client; the client dropped them.
+    // Cost was O(active sessions × clients) per token on the single thread.
+    const sessionOne: any = {
+      id: 'session-1',
+      projectId: 'project-1',
+      workdir: '/tmp/project-1',
+      mode: 'planner',
+      phase: 'plan',
+      isRunning: false,
+      criteria: [],
+      messages: [],
+    }
+    const sessionTwo: any = {
+      id: 'session-2',
+      projectId: 'project-1',
+      workdir: '/tmp/project-2',
+      mode: 'planner',
+      phase: 'plan',
+      isRunning: false,
+      criteria: [],
+      messages: [],
+    }
+    const sessions = new Map<string, any>([
+      ['session-1', sessionOne],
+      ['session-2', sessionTwo],
+    ])
+    const sessionManager = createSessionManager({
+      createSession: vi.fn(() => sessionOne),
+      getSession: vi.fn((id: string) => sessions.get(id) ?? null),
+      requireSession: vi.fn((id: string) => structuredClone(sessions.get(id))),
+    })
+    const eventStore = createEventStore()
+    const harness = await createHarness({ sessionManager, eventStore })
+
+    // Client A watches session-1.
+    harness.send({ id: 'sl-a', type: 'session.load', payload: { sessionId: 'session-1' } })
+    await harness.nextMessage((message) => message.id === 'sl-a')
+
+    // Client B watches session-2.
+    const windowB = await harness.connectClient()
+    windowB.send({ id: 'sl-b', type: 'session.load', payload: { sessionId: 'session-2' } })
+    await windowB.nextMessage((message) => message.id === 'sl-b')
+
+    // An event for session-2 must reach only client B.
+    eventStore.append('session-2', {
+      type: 'message.delta',
+      data: { messageId: 'm2', content: 'for-session-2' },
+    })
+
+    expect(await windowB.nextMessage((message) => message.type === 'chat.delta')).toMatchObject({
+      type: 'chat.delta',
+      sessionId: 'session-2',
+    })
+
+    // Client A must not see it. Any chat.delta arriving here is cross-delivery.
+    await expect(
+      Promise.race([
+        harness.nextMessage((message) => message.type === 'chat.delta'),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('no-cross-delivery')), 300)),
+      ]),
+    ).rejects.toThrow('no-cross-delivery')
+
+    await windowB.close()
+    await harness.close()
+  })
+
+  it('clears sessions.is_running when a WS-driven turn finishes (regression: infinite spinner)', async () => {
+    // Regression: the WS turn path called cleanupAfterTurn(..., false), which
+    // skipped both setRunning(false) calls. runChatTurn's finally only appends a
+    // `running.changed` EventStore event, so the DB column stayed 1 forever and
+    // buildSessionFromDb (which treats the column as source of truth) reported
+    // the session as running — every later turn was refused and the UI spun.
+    //
+    // Reproduced in the wild: session 11cd4cdb… had last events
+    // running.changed:true with is_running=1 and no matching false.
+    const sessionState: any = {
+      id: 'session-1',
+      projectId: 'project-1',
+      workdir: '/tmp/project',
+      mode: 'planner',
+      phase: 'plan',
+      isRunning: false,
+      criteria: [],
+    }
+    const sessionManager = createSessionManager({
+      createSession: vi.fn(() => sessionState),
+      getSession: vi.fn(() => sessionState),
+      requireSession: vi.fn(() => structuredClone(sessionState)),
+      getLatestWorkflowExecution: vi.fn(() => null),
+    })
+    runChatTurnMock.mockResolvedValue(undefined)
+    const harness = await createHarness({ sessionManager })
+
+    harness.send({ id: 'sl-ok', type: 'session.load', payload: { sessionId: 'session-1' } })
+    await harness.nextMessage((message) => message.id === 'sl-ok')
+
+    // chat.retry is the path that starts a WS turn without re-adding a message;
+    // it requires a recorded LLM failure to avoid unsolicited turns.
+    recordLLMFailure('session-1')
+    ;(sessionManager.setRunning as ReturnType<typeof vi.fn>).mockClear()
+
+    harness.send({ id: 'retry-turn', type: 'chat.retry', payload: { sessionId: 'session-1' } })
+    expect(await harness.nextMessage((message) => message.id === 'retry-turn')).toMatchObject({ type: 'ack' })
+
+    // The turn finishes and its cleanup must reset the running flag.
+    await vi.waitFor(() => {
+      expect(sessionManager.setRunning).toHaveBeenCalledWith('session-1', false)
+    })
+
+    clearLLMFailure('session-1')
     await harness.close()
   })
 })

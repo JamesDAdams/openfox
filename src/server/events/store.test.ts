@@ -1741,6 +1741,103 @@ describe('EventStore - Event Cleanup', () => {
       expect(second).not.toBe(first)
     })
 
+    it('reads a legacy snapshot (inline messages) and a new one (externalised) identically', () => {
+      // Backward compatibility is the contract of the externalisation refactor:
+      // a pre-existing snapshot keeps `messages` inline with no marker, while a
+      // new snapshot stores them in `snapshot_messages`. Both must hydrate to
+      // the same object.
+      const messages = [
+        { id: 'm1', role: 'user' as const, content: 'Hello', timestamp: 1000 },
+        { id: 'm2', role: 'assistant' as const, content: 'Hi', timestamp: 1001 },
+      ]
+
+      // Legacy: inline messages, no marker.
+      db.exec(`DROP TABLE IF EXISTS snapshot_messages`)
+      const legacyStore = new EventStore(db)
+      db.prepare(`INSERT INTO events (session_id, seq, timestamp, event_type, payload) VALUES (?, ?, ?, ?, ?)`).run(
+        'legacy-1',
+        1,
+        Date.now(),
+        'turn.snapshot',
+        JSON.stringify({ ...snapshotData('planner', 1), messages }),
+      )
+      const legacy = legacyStore.getLatestSnapshot('legacy-1')!.data as SessionSnapshot
+      expect(legacy.messages).toHaveLength(2)
+      expect(legacy.messages.map((m) => m.id)).toEqual(['m1', 'm2'])
+
+      // New: same probe on a store that externalises.
+      db.exec(`CREATE TABLE IF NOT EXISTS snapshot_messages (
+        session_id TEXT NOT NULL, snapshot_seq INTEGER NOT NULL,
+        position INTEGER NOT NULL, payload TEXT NOT NULL,
+        PRIMARY KEY (session_id, snapshot_seq, position)
+      )`)
+      const newStore = new EventStore(db)
+      newStore.append('new-1', { type: 'turn.snapshot', data: { ...snapshotData('planner', 1), messages } })
+
+      // The stored payload really is smaller (messages moved out)...
+      const rawRow = db
+        .prepare(`SELECT payload FROM events WHERE session_id = 'new-1' AND event_type = 'turn.snapshot'`)
+        .get() as { payload: string }
+      expect((JSON.parse(rawRow.payload) as SessionSnapshot).messages).toHaveLength(0)
+      expect(rawRow.payload.length).toBeLessThan(JSON.stringify({ ...snapshotData('planner', 1), messages }).length)
+
+      // ...yet readers see the full conversation.
+      const fresh = newStore.getLatestSnapshot('new-1')!.data as SessionSnapshot
+      expect(fresh.messages).toHaveLength(2)
+      expect(fresh.messages.map((m) => m.id)).toEqual(['m1', 'm2'])
+      expect(fresh.messages[0]!.content).toBe('Hello')
+    })
+
+    it('indexes prompts from snapshots and message.start without re-parsing on read', () => {
+      // The sidebar list must never need the snapshot: prompt reads are served
+      // from the session_prompts table (4552ms -> 3ms on a 2GB database).
+      store.append('session-1', {
+        type: 'turn.snapshot',
+        data: {
+          ...snapshotData('planner', 1),
+          messages: [
+            { id: 'u1', role: 'user', content: 'First prompt', timestamp: 1000 },
+            { id: 'a1', role: 'assistant', content: 'reply', timestamp: 1001 },
+            { id: 's1', role: 'user', content: 'injected', timestamp: 1002, isSystemGenerated: true },
+          ],
+        },
+      })
+      store.append('session-1', {
+        type: 'message.start',
+        data: { messageId: 'u2', role: 'user', content: 'Second prompt' },
+      })
+
+      const prompts = store.getRecentUserPrompts('session-1', 10)
+      expect(prompts.map((p) => p.id)).toEqual(['u2', 'u1'])
+      expect(prompts.map((p) => p.content)).toEqual(['Second prompt', 'First prompt'])
+    })
+
+    it('drops a deleted session from the prompt index', () => {
+      store.append('session-1', {
+        type: 'message.start',
+        data: { messageId: 'u1', role: 'user', content: 'Prompt' },
+      })
+      expect(store.getRecentUserPrompts('session-1', 10)).toHaveLength(1)
+
+      store.deleteSession('session-1')
+      expect(store.getRecentUserPrompts('session-1', 10)).toHaveLength(0)
+    })
+
+    it('keeps the parsed snapshot cached across stream deltas', () => {
+      // Streaming appends one event per token. The snapshot row cannot change
+      // (only `turn.snapshot` writes it), so re-parsing a multi-MB snapshot on
+      // every token was pure waste — it dominated CPU during long turns.
+      store.append('session-1', { type: 'turn.snapshot', data: snapshotData('planner', 5) })
+      const first = store.getLatestSnapshot('session-1')
+      expect(first).toBeDefined()
+
+      store.append('session-1', { type: 'message.delta', data: { messageId: 'm1', content: 'a' } })
+      store.append('session-1', { type: 'message.thinking', data: { messageId: 'm1', content: 'b' } })
+
+      // Same object identity = served from cache, never re-read/re-parsed.
+      expect(store.getLatestSnapshot('session-1')).toBe(first)
+    })
+
     it('does not bake the first caller limit into the cached prompts', () => {
       const messages = Array.from({ length: 8 }, (_, i) => ({
         id: `m${i}`,
@@ -1857,10 +1954,9 @@ describe('EventStore - Event Cleanup', () => {
       expect(report.droppedStreams).toBe(2)
       expect(report.kept.pending).toBe(1)
 
-      const row = db.prepare(`SELECT payload FROM events WHERE event_type = 'turn.snapshot'`).get() as {
-        payload: string
-      }
-      const parsed = JSON.parse(row.payload) as SessionSnapshot
+      // Read through the store: snapshot messages may be externalised, so the
+      // event payload alone is no longer the source of truth.
+      const parsed = store.getLatestSnapshot('session-1')!.data as SessionSnapshot
       const byId = Object.fromEntries(parsed.messages[0]!.toolCalls!.map((tc) => [tc.id, tc]))
       expect(byId['c-red']!.streamingOutput).toBeUndefined()
       expect(byId['c-red']!.result!.output).toBe('alpha\nbeta')
@@ -1894,19 +1990,15 @@ describe('EventStore - Event Cleanup', () => {
       expect(existsSync(backupPath)).toBe(true)
 
       // The rollback copy still holds the redundant stream; the live DB dropped it.
-      const backupDb = new Database(backupPath, { readonly: true })
-      const backupRow = backupDb.prepare(`SELECT payload FROM events WHERE event_type = 'turn.snapshot'`).get() as {
-        payload: string
-      }
-      const backupParsed = JSON.parse(backupRow.payload) as SessionSnapshot
-      expect(backupParsed.messages[0]!.toolCalls!.find((tc) => tc.id === 'c-red')!.streamingOutput).toHaveLength(1)
-      backupDb.close()
+      // Both are read through the store (messages may be externalised to
+      // `snapshot_messages`, so a raw payload read is not enough).
+      const backupStore = new EventStore(new Database(backupPath, { readonly: true }))
+      const backupSnapshot = backupStore.getLatestSnapshot('session-1')!.data as SessionSnapshot
+      expect(backupSnapshot.messages[0]!.toolCalls!.find((tc) => tc.id === 'c-red')!.streamingOutput).toHaveLength(1)
+      ;(backupStore as unknown as { db: Database.Database }).db.close()
 
-      const liveRow = fileDb.prepare(`SELECT payload FROM events WHERE event_type = 'turn.snapshot'`).get() as {
-        payload: string
-      }
-      const liveParsed = JSON.parse(liveRow.payload) as SessionSnapshot
-      expect(liveParsed.messages[0]!.toolCalls!.find((tc) => tc.id === 'c-red')!.streamingOutput).toBeUndefined()
+      const liveSnapshot = fileStore.getLatestSnapshot('session-1')!.data as SessionSnapshot
+      expect(liveSnapshot.messages[0]!.toolCalls!.find((tc) => tc.id === 'c-red')!.streamingOutput).toBeUndefined()
 
       // Idempotent afterwards, and the backup is not re-created/overwritten.
       const backupMtime = statSync(backupPath).mtimeMs

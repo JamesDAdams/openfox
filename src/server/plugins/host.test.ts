@@ -272,6 +272,30 @@ describe('PluginHost', () => {
     expect((globalThis as Record<string, unknown>)['__deactivated']).toBe(2)
   })
 
+  it('runs deactivate() for every loaded plugin on shutdown', async () => {
+    // Plugins own child processes (Laya sidecar, Agent Office supervisor).
+    // Without a shutdown hook the host never released them, orphaning a process
+    // per restart.
+    const dir = await writePlugin(
+      configDirectory,
+      'shutdown-plugin',
+      2,
+      `registry.registerTool({ name: 'shutdown_tool', description: 'x', parameters: {}, execute: async () => ({ success: true }) });`,
+    )
+    await writeFile(
+      join(dir, 'index.js'),
+      `export function register(registry) {
+        registry.registerTool({ name: 'shutdown_tool', description: 'x', parameters: {}, execute: async () => ({ success: true }) });
+      }
+      export function deactivate() { globalThis.__shutdownDeactivated = (globalThis.__shutdownDeactivated ?? 0) + 1 }`,
+    )
+
+    const host = makeHost(configDirectory)
+    await host.start()
+    await host.deactivateAll()
+    expect((globalThis as Record<string, unknown>)['__shutdownDeactivated']).toBe(1)
+  })
+
   it('reinstalls an installed plugin and reloads its diagnostic', async () => {
     await writePlugin(
       configDirectory,

@@ -228,6 +228,29 @@ export function ensureRequestNotEndingWithAssistant(messages: RequestContextMess
 }
 
 /**
+ * Process an already-fetched batch of events through image processing (vision
+ * fallback). The incremental conversation builder reuses this for the
+ * post-watermark tail so it never re-reads the whole log.
+ */
+export async function processEventsForConversationEvents(
+  events: StoredEvent[],
+  llmClient: LLMClientWithModel,
+  onEvent: (event: TurnEvent) => void,
+): Promise<StoredEvent[]> {
+  if (events.length === 0) return events
+  const eventStore = getEventStore()
+  const modelVision = modelSupportsVision(llmClient.getModel())
+  const visionModel = await loadResolvedVisionModel()
+  const { events: processedEvents } = await processContextImages(events, {
+    modelSupportsVision: modelVision,
+    ...(visionModel ? { visionModel } : {}),
+    onEvent,
+    persistEvent: (sid, seq, data) => eventStore.updateEventPayload(sid, seq, data),
+  })
+  return processedEvents
+}
+
+/**
  * Process raw events through image processing (vision fallback) and return
  * the processed events. Shared by top-level and sub-agent conversation builders.
  */
@@ -237,14 +260,5 @@ export async function processEventsForConversation(
   onEvent: (event: TurnEvent) => void,
 ): Promise<StoredEvent[]> {
   const eventStore = getEventStore()
-  const rawEvents = eventStore.getEvents(sessionId)
-  const modelVision = modelSupportsVision(llmClient.getModel())
-  const visionModel = await loadResolvedVisionModel()
-  const { events: processedEvents } = await processContextImages(rawEvents, {
-    modelSupportsVision: modelVision,
-    ...(visionModel ? { visionModel } : {}),
-    onEvent,
-    persistEvent: (sid, seq, data) => eventStore.updateEventPayload(sid, seq, data),
-  })
-  return processedEvents
+  return processEventsForConversationEvents(eventStore.getEvents(sessionId), llmClient, onEvent)
 }

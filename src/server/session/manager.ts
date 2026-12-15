@@ -764,6 +764,17 @@ export class SessionManager {
     this.announcedPromptHashStore.delete(id)
     this.announcedToolFingerprintStore.delete(id)
     this.unknownProviderWarned.delete(id)
+    // Per-session in-memory state that must not outlive the session. These maps
+    // were never cleared before, so every session ever opened kept its entry for
+    // the process lifetime (readFilesCache holds file hashes, dynamicContext
+    // flags, debug dumps, sub-agent context sizes and interrupted sub-agent
+    // records) — a slow leak that grew with usage.
+    this.readFilesCache.delete(id)
+    this.dynamicContextChangedStore.delete(id)
+    this.debugDumpStore.delete(id)
+    this.subAgentContextSizes.delete(id)
+    this.interruptedSubAgents.delete(id)
+    this.activeSubAgents.delete(id)
 
     // Clean up session MCP overrides
     clearSessionOverrides(id)

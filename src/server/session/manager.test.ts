@@ -706,6 +706,22 @@ describe('SessionManager', () => {
 
       expect(manager.hasQueuedMessages(session.id)).toBe(false)
     })
+
+    it('releases every per-session in-memory map on delete', () => {
+      // These maps were never cleared, so each session ever opened kept its
+      // entry for the whole process lifetime — a leak that grows with usage.
+      const session = manager.createSession(projectId)
+      manager.recordFileRead(session.id, '/tmp/a.ts', 'hash-a')
+      manager.setDynamicContextChanged(session.id, true)
+
+      expect(Object.keys(manager.getReadFiles(session.id))).toHaveLength(1)
+      expect(manager.getDynamicContextChanged(session.id)).toBe(true)
+
+      manager.deleteSession(session.id)
+
+      expect(Object.keys(manager.getReadFiles(session.id))).toHaveLength(0)
+      expect(manager.getDynamicContextChanged(session.id)).toBe(false)
+    })
   })
 
   describe('warmup tracking', () => {

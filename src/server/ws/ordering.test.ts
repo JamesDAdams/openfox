@@ -223,6 +223,10 @@ describe('WebSocket Message Ordering Integration', () => {
     // Wait for connection to be established
     await new Promise((resolve) => setTimeout(resolve, 100))
 
+    // Events are delivered per active session: subscribe this client first.
+    client.send(JSON.stringify({ id: 'load', type: 'session.load', payload: { sessionId: 'test-session' } }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
     // Emit multiple events rapidly through EventStore
     const eventTypes = [
       'message.start',
@@ -366,6 +370,10 @@ describe('WebSocket Message Ordering Integration', () => {
     })
 
     await new Promise((resolve) => setTimeout(resolve, 100))
+
+    // Events are delivered per active session: subscribe this client first.
+    client.send(JSON.stringify({ id: 'load', type: 'session.load', payload: { sessionId: 'test-session-2' } }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
 
     // Emit 50 events rapidly
     for (let i = 0; i < 50; i++) {

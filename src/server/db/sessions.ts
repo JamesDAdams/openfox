@@ -92,6 +92,20 @@ export function createSession(
   }
 }
 
+/**
+ * Project id for a session, read from the sessions row alone.
+ *
+ * Cheap by design: one indexed primary-key lookup, no EventStore fold. Routing
+ * code (WebSocket broadcast, project-scoped fan-out) needs only this field and
+ * must never pay for `getSession()`, which reconstructs the whole conversation.
+ */
+export function getSessionProjectId(id: string): string | undefined {
+  const db = getDatabase()
+  const row = db.prepare('SELECT project_id FROM sessions WHERE id = ?').get(id) as
+    { project_id: string | null } | undefined
+  return row?.project_id ?? undefined
+}
+
 export function getSession(id: string): Session | null {
   const db = getDatabase()
 

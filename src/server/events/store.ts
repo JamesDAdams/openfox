@@ -217,6 +217,183 @@ export class EventStore {
       CREATE INDEX IF NOT EXISTS idx_tombstones_session_seq 
       ON tombstones(session_id, seq)
     `)
+
+    // Denormalised real-user-prompt index. Reconstructing a session's recent
+    // prompts used to require reading and JSON-parsing its latest snapshot
+    // (59MB for our largest session), which made the /api/sessions full-corpus
+    // scan take ~5s. This table is append-only, tiny, and answered by a single
+    // indexed query. Backfilled from the existing event log on creation.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS session_prompts (
+        session_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        content TEXT NOT NULL,
+        timestamp INTEGER NOT NULL,
+        PRIMARY KEY (session_id, message_id)
+      )
+    `)
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_session_prompts_recent
+      ON session_prompts(session_id, timestamp DESC)
+    `)
+
+    // Snapshot messages live outside the snapshot payload.
+    //
+    // A snapshot embeds the whole conversation, so its JSON reached 59MB for a
+    // long session and every read paid a full JSON.parse — the dominant cost of
+    // streaming (a fold per broadcast) and of opening a session. Splitting the
+    // messages into their own rows keeps the snapshot row small and lets a
+    // reader load them incrementally. Fully backward compatible: a snapshot
+    // WITHOUT the `messagesExternalized` marker keeps its inline messages, and
+    // `getLatestSnapshot` hydrates either shape into the same object.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS snapshot_messages (
+        session_id TEXT NOT NULL,
+        snapshot_seq INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        payload TEXT NOT NULL,
+        PRIMARY KEY (session_id, snapshot_seq, position)
+      )
+    `)
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_snapshot_messages_seq
+      ON snapshot_messages(session_id, snapshot_seq)
+    `)
+  }
+
+  /**
+   * One-time population of `session_prompts` from the existing event log.
+   *
+   * Deliberately NOT called from the constructor: on a 2GB database it costs
+   * ~16s (it must JSON.parse every latest snapshot once). It runs from the
+   * same `setImmediate` startup block as the other maintenance work, so boot is
+   * never blocked, and it is flag-guarded so it happens once per database.
+   *
+   * The work is chunked one session per macrotask: a monolithic 16s
+   * transaction would hold the single JS thread and make every other session's
+   * streaming stall. `onDone` fires when the whole backfill has completed (or
+   * was already done).
+   */
+  backfillSessionPrompts(onDone?: () => void): void {
+    try {
+      const marker = this.db
+        .prepare(`SELECT value FROM settings WHERE key = ?`)
+        .get('maintenance.sessionPromptsBackfilled') as { value: string } | undefined
+      if (marker?.value === 'true') {
+        onDone?.()
+        return
+      }
+    } catch {
+      // No settings table (tests / partial schema): backfill is best-effort.
+    }
+
+    // Sessions that still need indexing: anything with a snapshot or a
+    // message.start that is not represented yet.
+    let pending: string[]
+    try {
+      pending = (
+        this.db
+          .prepare(
+            `SELECT DISTINCT session_id AS id FROM events
+             WHERE event_type IN ('turn.snapshot', 'message.start')`,
+          )
+          .all() as Array<{ id: string }>
+      ).map((row) => row.id)
+    } catch {
+      onDone?.()
+      return
+    }
+
+    const insert = this.db.prepare(
+      `INSERT OR IGNORE INTO session_prompts (session_id, message_id, content, timestamp) VALUES (?, ?, ?, ?)`,
+    )
+    const insertSnapshot = this.db.prepare(
+      `SELECT payload FROM events WHERE session_id = ? AND event_type = 'turn.snapshot'
+       ORDER BY seq DESC LIMIT 1`,
+    )
+    const insertStarts = this.db.prepare(
+      `SELECT timestamp AS ts, payload AS payload FROM events
+       WHERE session_id = ? AND event_type = 'message.start'
+         AND json_extract(payload, '$.role') = 'user'
+         AND json_extract(payload, '$.isSystemGenerated') IS NULL
+         AND json_extract(payload, '$.messageKind') IS NULL
+         AND json_extract(payload, '$.subAgentType') IS NULL`,
+    )
+
+    const indexOne = this.db.transaction((sessionId: string) => {
+      const snapshotRow = insertSnapshot.get(sessionId) as { payload: string } | undefined
+      if (snapshotRow) {
+        try {
+          const parsed = JSON.parse(snapshotRow.payload) as { messages?: Array<Record<string, unknown>> }
+          for (const msg of parsed.messages ?? []) {
+            const ok =
+              msg['role'] === 'user' && !msg['isSystemGenerated'] && !msg['messageKind'] && !msg['subAgentType']
+            if (!ok) continue
+            insert.run(sessionId, String(msg['id']), String(msg['content'] ?? ''), Number(msg['timestamp'] ?? 0))
+          }
+        } catch {
+          // Corrupt snapshot: skip this session's snapshot source.
+        }
+      }
+
+      const starts = insertStarts.all(sessionId) as Array<{ ts: number; payload: string }>
+      for (const row of starts) {
+        try {
+          const parsed = JSON.parse(row.payload) as { messageId?: string; content?: string }
+          if (!parsed.messageId) continue
+          insert.run(sessionId, parsed.messageId, parsed.content ?? '', row.ts)
+        } catch {
+          // Corrupt event: skip.
+        }
+      }
+    })
+
+    let index = 0
+    const step = (): void => {
+      // Yield between sessions so streaming turns keep the thread responsive.
+      if (index >= pending.length) {
+        try {
+          this.db
+            .prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)`)
+            .run('maintenance.sessionPromptsBackfilled', 'true')
+        } catch {
+          // Settings table absent — idempotent on next boot.
+        }
+        onDone?.()
+        return
+      }
+      const sessionId = pending[index++]!
+      try {
+        indexOne(sessionId)
+        // Seed the read cache with what we just indexed so the sidebar does not
+        // re-query (or hit the lazy fallback) for a session we just swept.
+        const cached = this.promptsCache.get(sessionId)
+        if (!cached) {
+          const rows = this.db
+            .prepare(
+              `SELECT message_id AS id, content, timestamp FROM session_prompts
+               WHERE session_id = ? ORDER BY timestamp DESC LIMIT ?`,
+            )
+            .all(sessionId, EventStore.PROMPTS_QUERY_LIMIT) as Array<{
+            id: string
+            content: string
+            timestamp: number
+          }>
+          this.setRecentUserPrompts(
+            sessionId,
+            rows.map((row) => ({
+              id: row.id,
+              content: row.content,
+              timestamp: new Date(row.timestamp).toISOString(),
+            })),
+          )
+        }
+      } catch {
+        // Best-effort: a single bad session must not stop the sweep.
+      }
+      setImmediate(step)
+    }
+    setImmediate(step)
   }
 
   // --------------------------------------------------------------------------
@@ -246,9 +423,13 @@ export class EventStore {
     // Multi-process safety: another openfox instance may have taken our
     // computed seq between the MAX read and the INSERT. Probe forward.
     let seq = this.getNextSeq(sessionId)
+    // Externalised snapshot write: move the messages into their own rows and
+    // shrink the event payload. Computed before the INSERT so both writes use
+    // the same object, and so the caller still receives the full snapshot.
+    const serialized = this.serializeEventData(sessionId, seq, event)
     for (let attempt = 0; attempt < 100; attempt++) {
       try {
-        insert.run(sessionId, seq, timestamp, event.type, JSON.stringify(event.data))
+        insert.run(sessionId, seq, timestamp, event.type, serialized.payload)
         break
       } catch (error) {
         if (!isUniqueConstraintError(error) || attempt === 99) throw error
@@ -256,7 +437,21 @@ export class EventStore {
       }
     }
 
-    this.invalidateSessionCache(sessionId)
+    if (serialized.externalMessages) {
+      try {
+        this.externalizeSnapshotMessages(sessionId, seq, serialized.externalMessages)
+      } catch (error) {
+        logger.warn('Failed to externalize snapshot messages (snapshot still readable inline)', {
+          sessionId,
+          seq,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+
+    this.invalidateSessionCache(sessionId, event.type)
+
+    this.recordPromptIfApplicable(sessionId, event, timestamp)
 
     const stored: StoredEvent = {
       seq,
@@ -269,6 +464,35 @@ export class EventStore {
     this.notifySubscribers(sessionId, stored)
 
     return stored
+  }
+
+  /**
+   * Serialise event data for storage, externalising snapshot messages.
+   *
+   * The stored payload keeps everything except `messages`, which move to
+   * `snapshot_messages` (plus a `messagesExternalized` marker). The in-memory
+   * `event.data` is never mutated, so subscribers and the caller still see the
+   * full snapshot. Legacy snapshots are untouched — they keep inline messages
+   * and remain readable.
+   */
+  private serializeEventData(
+    _sessionId: string,
+    _seq: number,
+    event: TurnEvent,
+  ): { payload: string; externalMessages?: unknown[] } {
+    if (event.type !== 'turn.snapshot') {
+      return { payload: JSON.stringify(event.data) }
+    }
+    const data = event.data as { messages?: unknown[] }
+    const messages = data.messages
+    if (!Array.isArray(messages) || messages.length === 0) {
+      return { payload: JSON.stringify(event.data) }
+    }
+    const { messages: _omitted, ...rest } = data as { messages?: unknown[] } & Record<string, unknown>
+    return {
+      payload: JSON.stringify({ ...rest, messages: [], messagesExternalized: true }),
+      externalMessages: messages,
+    }
   }
 
   /**
@@ -341,7 +565,18 @@ export class EventStore {
 
     const transaction = this.db.transaction(() => {
       for (const event of events) {
-        insert.run(sessionId, event.seq, event.timestamp, event.type, JSON.stringify(event.data))
+        // Same storage shape as append(): snapshot messages are externalised,
+        // so imported sessions are stored exactly like live ones. Without this
+        // a snapshot carrying an `messagesExternalized` marker would be
+        // persisted with `messages: []` and no matching rows — losing history.
+        const serialized = this.serializeEventData(sessionId, event.seq, {
+          type: event.type,
+          data: event.data,
+        } as TurnEvent)
+        insert.run(sessionId, event.seq, event.timestamp, event.type, serialized.payload)
+        if (serialized.externalMessages) {
+          this.externalizeSnapshotMessages(sessionId, event.seq, serialized.externalMessages)
+        }
       }
     })
     transaction()
@@ -463,6 +698,46 @@ export class EventStore {
     return stored
   }
 
+  /**
+   * Re-attach externally stored snapshot messages.
+   *
+   * A snapshot written after externalisation carries `messages: []` plus a
+   * marker; its messages are rows in `snapshot_messages`. Legacy snapshots
+   * carry inline messages and are returned untouched, so both shapes reach
+   * every consumer identically. This is the ONLY place that needs to know.
+   */
+  private hydrateExternalizedSnapshotMessages(stored: StoredEvent): void {
+    const data = stored.data as { messages?: unknown[]; messagesExternalized?: boolean }
+    if (!data.messagesExternalized) return
+    try {
+      const rows = this.db
+        .prepare(
+          `SELECT payload FROM snapshot_messages
+           WHERE session_id = ? AND snapshot_seq = ?
+           ORDER BY position`,
+        )
+        .all(stored.sessionId, stored.seq) as Array<{ payload: string }>
+      data.messages = rows.map((row) => JSON.parse(row.payload))
+    } catch {
+      // Table missing — leave messages as-is (empty); the caller degrades.
+    }
+  }
+
+  /** Persist a snapshot's messages into their own rows (idempotent per seq). */
+  private externalizeSnapshotMessages(sessionId: string, snapshotSeq: number, messages: unknown[]): void {
+    if (messages.length === 0) return
+    const insert = this.db.prepare(
+      `INSERT OR REPLACE INTO snapshot_messages (session_id, snapshot_seq, position, payload)
+       VALUES (?, ?, ?, ?)`,
+    )
+    const transaction = this.db.transaction(() => {
+      messages.forEach((message, position) => {
+        insert.run(sessionId, snapshotSeq, position, JSON.stringify(message))
+      })
+    })
+    transaction()
+  }
+
   private cacheSnapshot(sessionId: string, stored: StoredEvent, bytes: number): void {
     const existing = this.snapshotCache.get(sessionId)
     if (existing) {
@@ -485,13 +760,89 @@ export class EventStore {
     }
   }
 
-  private invalidateSessionCache(sessionId: string): void {
-    const entry = this.snapshotCache.get(sessionId)
-    if (entry) {
-      this.snapshotCacheBytes -= entry.bytes
-      this.snapshotCache.delete(sessionId)
+  /**
+   * Mirror real user prompts into `session_prompts` so the sidebar list never
+   * has to touch snapshots.
+   *
+   * Two sources, both cheap on the append path because the event data is
+   * already a live JS object (no JSON.parse):
+   *  - `message.start` that is a genuine user prompt (the streaming case)
+   *  - `turn.snapshot`, whose embedded messages carry prompts that never had a
+   *    surviving `message.start` row (imported sessions, history predating this
+   *    index, events purged by cleanupOldEvents).
+   */
+  private recordPromptIfApplicable(sessionId: string, event: TurnEvent, timestamp: number): void {
+    try {
+      if (event.type === 'message.start') {
+        const data = event.data as {
+          messageId?: string
+          role?: string
+          content?: string
+          isSystemGenerated?: boolean
+          messageKind?: string
+          subAgentType?: string
+          timestamp?: number
+        }
+        if (data.role !== 'user') return
+        if (data.isSystemGenerated || data.messageKind || data.subAgentType) return
+        if (!data.messageId) return
+        this.db
+          .prepare(
+            `INSERT OR REPLACE INTO session_prompts (session_id, message_id, content, timestamp) VALUES (?, ?, ?, ?)`,
+          )
+          .run(sessionId, data.messageId, data.content ?? '', timestamp)
+        return
+      }
+
+      if (event.type === 'turn.snapshot') {
+        const snapshot = event.data as {
+          messages?: Array<{
+            id?: string
+            role?: string
+            content?: string
+            timestamp?: number
+            isSystemGenerated?: boolean
+            messageKind?: string
+            subAgentType?: string
+          }>
+        }
+        const insert = this.db.prepare(
+          `INSERT OR REPLACE INTO session_prompts (session_id, message_id, content, timestamp) VALUES (?, ?, ?, ?)`,
+        )
+        for (const msg of snapshot.messages ?? []) {
+          if (msg.role !== 'user') continue
+          if (msg.isSystemGenerated || msg.messageKind || msg.subAgentType) continue
+          if (!msg.id) continue
+          insert.run(sessionId, msg.id, msg.content ?? '', Number(msg.timestamp ?? timestamp))
+        }
+      }
+    } catch {
+      // Table missing (partial schema) — non-critical, list degrades gracefully.
     }
-    this.promptsCache.delete(sessionId)
+  }
+
+  /**
+   * Drop the parsed-snapshot / prompts caches for a session.
+   *
+   * `eventType` lets the streaming hot path stay cheap: `message.delta` and
+   * `message.thinking` arrive once per token and never change the snapshot row
+   * itself (a snapshot is only written by `turn.snapshot`, and the prompts
+   * cache only derives from `message.start`). Dropping the multi-MB parsed
+   * snapshot on every token made the next read re-parse it — that was the
+   * dominant cost of streaming. Callers with no event type invalidate both.
+   */
+  private invalidateSessionCache(sessionId: string, eventType?: TurnEvent['type']): void {
+    const snapshotAffected = eventType === undefined || eventType === 'turn.snapshot'
+    const promptsAffected = eventType === undefined || eventType === 'message.start' || eventType === 'turn.snapshot'
+
+    if (snapshotAffected) {
+      const entry = this.snapshotCache.get(sessionId)
+      if (entry) {
+        this.snapshotCacheBytes -= entry.bytes
+        this.snapshotCache.delete(sessionId)
+      }
+    }
+    if (promptsAffected) this.promptsCache.delete(sessionId)
   }
 
   private clearSnapshotCache(): void {
@@ -502,9 +853,11 @@ export class EventStore {
 
   /**
    * Get the most recent real user prompts for a session, cached in memory.
-   * Extracts them from the latest snapshot (when present) plus recent
-   * message.start events. Parsing a multi-MB snapshot on every sidebar list
-   * call dominated the list endpoint, so the result is memoized per session.
+   *
+   * Backed by the `session_prompts` table (written on append, backfilled from
+   * the event log at schema creation), so this is a single indexed query —
+   * never a snapshot read. Reconstructing prompts from the snapshot made the
+   * `/api/sessions` full-corpus scan take ~5s on a 2GB database.
    */
   getRecentUserPrompts(sessionId: string, limit: number): Array<{ id: string; content: string; timestamp: string }> {
     const cached = this.promptsCache.get(sessionId)
@@ -512,73 +865,100 @@ export class EventStore {
       return cached.slice(0, limit)
     }
 
-    const isRealUserMessage = (msg: {
-      role: string
-      isSystemGenerated?: boolean
-      messageKind?: string
-      subAgentType?: string
-    }) => msg.role === 'user' && !msg.isSystemGenerated && !msg.messageKind && !msg.subAgentType
-
-    const promptMap = new Map<string, { id: string; content: string; timestamp: string }>()
-
-    const snapshotEvent = this.getLatestSnapshot(sessionId)
-    if (snapshotEvent) {
-      const snapshot = snapshotEvent.data as {
-        messages: Array<{
-          id: string
-          role: string
-          content: string
-          timestamp: number
-          isSystemGenerated?: boolean
-          messageKind?: string
-          subAgentType?: string
-        }>
-      }
-      for (const msg of snapshot.messages) {
-        if (isRealUserMessage(msg)) {
-          promptMap.set(msg.id, {
-            id: msg.id,
-            content: msg.content,
-            timestamp: new Date(msg.timestamp).toISOString(),
-          })
-        }
-      }
-    }
-
-    const rows = this.db
-      .prepare(
-        `
-        SELECT payload, timestamp
-        FROM events
-        WHERE session_id = ? AND event_type = 'message.start'
-          AND json_extract(payload, '$.role') = 'user'
-          AND json_extract(payload, '$.isSystemGenerated') IS NULL
-          AND json_extract(payload, '$.messageKind') IS NULL
-          AND json_extract(payload, '$.subAgentType') IS NULL
-        ORDER BY timestamp DESC
-        LIMIT ?
-      `,
-      )
-      .all(sessionId, EventStore.PROMPTS_QUERY_LIMIT) as { payload: string; timestamp: number }[]
-
-    for (const row of rows) {
-      const message = JSON.parse(row.payload) as { messageId: string; content: string }
-      promptMap.set(message.messageId, {
-        id: message.messageId,
-        content: message.content,
+    let prompts: Array<{ id: string; content: string; timestamp: string }>
+    try {
+      const rows = this.db
+        .prepare(
+          `SELECT message_id AS id, content, timestamp
+           FROM session_prompts
+           WHERE session_id = ?
+           ORDER BY timestamp DESC
+           LIMIT ?`,
+        )
+        .all(sessionId, EventStore.PROMPTS_QUERY_LIMIT) as Array<{
+        id: string
+        content: string
+        timestamp: number
+      }>
+      prompts = rows.map((row) => ({
+        id: row.id,
+        content: row.content,
         timestamp: new Date(row.timestamp).toISOString(),
-      })
+      }))
+    } catch {
+      // Table missing (partial schema) — no prompts rather than a failure.
+      prompts = []
     }
 
-    const prompts = [...promptMap.values()].sort(
-      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
-    )
     this.promptsCache.set(sessionId, prompts)
     if (this.promptsCache.size > EventStore.PROMPTS_CACHE_MAX_ENTRIES) {
       const oldestKey = this.promptsCache.keys().next().value
       if (oldestKey !== undefined) this.promptsCache.delete(oldestKey)
     }
     return prompts.slice(0, limit)
+  }
+
+  /** Seed the prompts cache with the result of a lazy backfill. */
+  setRecentUserPrompts(sessionId: string, prompts: Array<{ id: string; content: string; timestamp: string }>): void {
+    this.promptsCache.set(sessionId, prompts)
+  }
+
+  /**
+   * Get prompts straight from the event log for one session, bypassing the
+   * memoised index. Used as the lazy-backfill fallback so a not-yet-indexed
+   * session is never reported as having no prompts.
+   */
+  readPromptsFromEvents(sessionId: string, limit: number): Array<{ id: string; content: string; timestamp: string }> {
+    const promptMap = new Map<string, { id: string; content: string; timestamp: string }>()
+    try {
+      const snapshotRow = this.db
+        .prepare(
+          `SELECT payload FROM events WHERE session_id = ? AND event_type = 'turn.snapshot'
+           ORDER BY seq DESC LIMIT 1`,
+        )
+        .get(sessionId) as { payload: string } | undefined
+      if (snapshotRow) {
+        const parsed = JSON.parse(snapshotRow.payload) as { messages?: Array<Record<string, unknown>> }
+        for (const msg of parsed.messages ?? []) {
+          const ok = msg['role'] === 'user' && !msg['isSystemGenerated'] && !msg['messageKind'] && !msg['subAgentType']
+          if (!ok || !msg['id']) continue
+          promptMap.set(String(msg['id']), {
+            id: String(msg['id']),
+            content: String(msg['content'] ?? ''),
+            timestamp: new Date(Number(msg['timestamp'] ?? 0)).toISOString(),
+          })
+        }
+      }
+      const rows = this.db
+        .prepare(
+          `SELECT timestamp AS ts, payload AS payload FROM events
+           WHERE session_id = ? AND event_type = 'message.start'
+             AND json_extract(payload, '$.role') = 'user'
+             AND json_extract(payload, '$.isSystemGenerated') IS NULL
+             AND json_extract(payload, '$.messageKind') IS NULL
+             AND json_extract(payload, '$.subAgentType') IS NULL
+           ORDER BY timestamp DESC LIMIT ?`,
+        )
+        .all(sessionId, EventStore.PROMPTS_QUERY_LIMIT) as Array<{ ts: number; payload: string }>
+      for (const row of rows) {
+        try {
+          const parsed = JSON.parse(row.payload) as { messageId?: string; content?: string }
+          if (!parsed.messageId) continue
+          promptMap.set(parsed.messageId, {
+            id: parsed.messageId,
+            content: parsed.content ?? '',
+            timestamp: new Date(row.ts).toISOString(),
+          })
+        } catch {
+          // skip corrupt event
+        }
+      }
+    } catch {
+      return []
+    }
+    return [...promptMap.values()]
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+      .slice(0, limit)
   }
 
   /**
@@ -660,14 +1040,28 @@ export class EventStore {
     })
   }
 
+  /**
+   * Materialise a stored row.
+   *
+   * Every read path goes through here, so this is where externalised snapshot
+   * messages are re-attached. A snapshot written after externalisation stores
+   * `messages: []` plus a marker; its real messages live in `snapshot_messages`.
+   * Legacy snapshots carry inline messages and pass through untouched — both
+   * shapes are indistinguishable to callers.
+   */
   private rowToStoredEvent(row: EventRow): StoredEvent {
-    return {
+    const data = JSON.parse(row.payload) as StoredEvent['data']
+    const stored: StoredEvent = {
       seq: row.seq,
       timestamp: row.timestamp,
       sessionId: row.session_id,
       type: row.event_type as TurnEvent['type'],
-      data: JSON.parse(row.payload),
+      data,
     }
+    if ((data as { messagesExternalized?: boolean }).messagesExternalized) {
+      this.hydrateExternalizedSnapshotMessages(stored)
+    }
+    return stored
   }
 
   // --------------------------------------------------------------------------
@@ -763,6 +1157,16 @@ export class EventStore {
    */
   deleteSession(sessionId: string): void {
     this.db.prepare(`DELETE FROM events WHERE session_id = ?`).run(sessionId)
+    try {
+      this.db.prepare(`DELETE FROM snapshot_messages WHERE session_id = ?`).run(sessionId)
+    } catch {
+      // Table absent (partial schema) — events are the source of truth.
+    }
+    try {
+      this.db.prepare(`DELETE FROM session_prompts WHERE session_id = ?`).run(sessionId)
+    } catch {
+      // Prompt index absent (partial schema) — events are the source of truth.
+    }
     this.invalidateSessionCache(sessionId)
 
     // Close all subscribers for this session
@@ -851,6 +1255,16 @@ export class EventStore {
       )
       .run(sessionId, latestSnapshotSeq)
 
+    // Old snapshots are gone now; drop the messages externalised for them so
+    // the table tracks only live snapshots.
+    try {
+      this.db
+        .prepare(`DELETE FROM snapshot_messages WHERE session_id = ? AND snapshot_seq <> ?`)
+        .run(sessionId, latestSnapshotSeq)
+    } catch {
+      // Table absent — nothing externalised.
+    }
+
     this.invalidateSessionCache(sessionId)
 
     return result.changes as number
@@ -878,6 +1292,23 @@ export class EventStore {
       `,
       )
       .run()
+
+    // Purge externalised messages whose parent snapshot no longer exists.
+    try {
+      this.db
+        .prepare(
+          `DELETE FROM snapshot_messages
+           WHERE NOT EXISTS (
+             SELECT 1 FROM events e
+             WHERE e.session_id = snapshot_messages.session_id
+               AND e.seq = snapshot_messages.snapshot_seq
+               AND e.event_type = 'turn.snapshot'
+           )`,
+        )
+        .run()
+    } catch {
+      // Table absent — nothing externalised.
+    }
 
     this.clearSnapshotCache()
 
@@ -1145,6 +1576,25 @@ export class EventStore {
           continue
         }
 
+        // Snapshots written after externalisation keep their messages in
+        // `snapshot_messages`; re-attach them so this audit sees every stream.
+        if ((parsed as { messagesExternalized?: boolean }).messagesExternalized) {
+          const hydrated: StoredEvent = {
+            seq: 0,
+            timestamp: 0,
+            sessionId: row.session_id,
+            type: 'turn.snapshot',
+            data: parsed,
+          }
+          // The migration query does not select seq; hydrate by session's
+          // newest snapshot instead of guessing.
+          const seqRow = this.db.prepare(`SELECT seq FROM events WHERE id = ?`).get(row.id) as
+            { seq: number } | undefined
+          hydrated.seq = seqRow?.seq ?? 0
+          this.hydrateExternalizedSnapshotMessages(hydrated)
+          parsed = hydrated.data as SessionSnapshot
+        }
+
         // Audit: every retained stream is a pending (in-flight) call — finished
         // calls always drop their stream, which is dead weight in the snapshot.
         let snapshotDropped = 0
@@ -1169,6 +1619,25 @@ export class EventStore {
 
         const { messages, droppedStreams: dropped } = trimSnapshotStreamingOutput(parsed.messages ?? [])
         if (dropped === 0) {
+          bytesAfter += Buffer.byteLength(row.payload)
+          continue
+        }
+
+        // When the messages live in `snapshot_messages`, rewriting only the
+        // event payload would leave the redundant streams in place (the payload
+        // holds `messages: []`). Persist the trimmed messages first, then keep
+        // the payload marker-shaped as before.
+        if ((parsed as { messagesExternalized?: boolean }).messagesExternalized) {
+          const seqRow = this.db.prepare(`SELECT seq FROM events WHERE id = ?`).get(row.id) as
+            { seq: number } | undefined
+          if (seqRow) {
+            this.db
+              .prepare(`DELETE FROM snapshot_messages WHERE session_id = ? AND snapshot_seq = ?`)
+              .run(row.session_id, seqRow.seq)
+            this.externalizeSnapshotMessages(row.session_id, seqRow.seq, messages)
+          }
+          rewritten++
+          droppedStreams += dropped
           bytesAfter += Buffer.byteLength(row.payload)
           continue
         }
@@ -1310,6 +1779,19 @@ export function initEventStore(db: Database.Database): EventStore {
         })
       }
     })()
+  })
+
+  // One-time prompt-index backfill (async: ~15s on a 2GB database). Kept off the
+  // constructor so startup is never blocked; the list degrades to no prompts
+  // until it completes.
+  setImmediate(() => {
+    try {
+      eventStoreInstance!.backfillSessionPrompts()
+    } catch (error) {
+      logger.warn('Session prompt index backfill failed', {
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
   })
 
   // Consolidate orphaned sessions asynchronously (don't block startup)

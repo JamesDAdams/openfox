@@ -46,7 +46,12 @@ import { getGlobalConfigDir } from '../../cli/paths.js'
 import { logger } from '../utils/logger.js'
 import type { RetryPatternConfig } from './auto-patterns.js'
 import { sanitizeRetryPatterns } from './auto-patterns.js'
-import { getConversationMessages, processEventsForConversation } from './conversation-history.js'
+import {
+  getConversationMessages,
+  processEventsForConversation,
+  processEventsForConversationEvents,
+} from './conversation-history.js'
+import type { StoredEvent } from '../events/types.js'
 
 // Re-export for runner orchestrator
 export {
@@ -99,13 +104,51 @@ export async function buildRetryPatterns(): Promise<{
   }
 }
 
+/**
+ * Conversation-context builder for the agent loop.
+ *
+ * The loop asks for the conversation before every LLM round, and a single turn
+ * can run 10+ rounds. Re-reading and re-parsing the entire session event log
+ * each time is O(history) per round — quadratic over a long turn, on the same
+ * thread that serves every other session.
+ *
+ * The event log is append-only during a turn, so the previously materialised
+ * list plus the already-processed watermark can be reused: fetch only the
+ * events after it and apply the image post-processing to that batch alone. Any
+ * discontinuity (a snapshot landing, a tombstone, a shorter log) falls back to
+ * a full re-read so the cache can never serve stale history.
+ */
 function buildGetConversationMessages(
   sessionId: string,
   resolveLLMClient: () => LLMClientWithModel,
   append: (event: import('../events/types.js').TurnEvent) => void,
 ): () => Promise<RequestContextMessage[]> {
+  let cachedEvents: StoredEvent[] | null = null
+  let cachedThroughSeq = -1
+
   return async () => {
-    const processedEvents = await processEventsForConversation(sessionId, resolveLLMClient(), (event) => append(event))
+    const eventStore = getEventStore()
+    const llmClient = resolveLLMClient()
+
+    let processedEvents: StoredEvent[] | null = null
+    if (cachedEvents && cachedThroughSeq >= 0) {
+      const tail = eventStore.getEvents(sessionId, cachedThroughSeq + 1)
+      // A snapshot (or a tombstoned/rewritten event) means the cached prefix no
+      // longer describes the log: rebuild from scratch instead of appending.
+      const hasSnapshot = tail.some((event) => event.type === 'turn.snapshot')
+      if (!hasSnapshot) {
+        const tailProcessed = await processEventsForConversationEvents(tail, llmClient, (event) => append(event))
+        processedEvents = [...cachedEvents, ...tailProcessed]
+      }
+    }
+
+    if (!processedEvents) {
+      processedEvents = await processEventsForConversation(sessionId, llmClient, (event) => append(event))
+    }
+
+    cachedEvents = processedEvents
+    cachedThroughSeq = processedEvents.reduce((max, event) => (event.seq > max ? event.seq : max), -1)
+
     return getConversationMessages({ type: 'toplevel', sessionId }, { events: processedEvents })
   }
 }

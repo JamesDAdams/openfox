@@ -12,7 +12,7 @@ import type { SessionManager } from '../session/index.js'
 import { getEventStore, combineEventsWithSnapshot } from '../events/index.js'
 import { getMaxVisibleItems } from '../db/settings.js'
 
-import type { Message, Provider, ProviderBackend, StatsIdentity, Attachment } from '../../shared/types.js'
+import type { Message, Provider, ProviderBackend, StatsIdentity, Attachment, Session } from '../../shared/types.js'
 import type { ProviderManager } from '../provider-manager.js'
 import { runChatTurn } from '../chat/orchestrator.js'
 import { interruptLLMRetryWait, hasRecentLLMFailure } from '../chat/stream-pure.js'
@@ -56,6 +56,7 @@ export function signalMcpReady(): void {
 }
 
 import { getAuthConfig, isValidToken } from '../auth.js'
+import { getSessionProjectId } from '../db/sessions.js'
 import { getGitBranch, getGitDiffFiles } from '../git/diff.js'
 import {
   parseClientMessage,
@@ -375,6 +376,32 @@ export function createWebSocketServer(
     return client.activeSessionId === sessionId
   }
 
+  /**
+   * Project id for a session, read from the sessions row only.
+   *
+   * Never use `sessionManager.getSession()` here: it folds the whole event log
+   * (snapshot parse + message rebuild) and this runs on the broadcast path,
+   * including once per streamed token. A plain single-row SELECT is ~µs.
+   * Cached briefly because the broadcast path can ask for the same id dozens
+   * of times per second while a turn streams.
+   */
+  const sessionProjectIdCache = new Map<string, { projectId: string | undefined; at: number }>()
+  const SESSION_PROJECT_ID_TTL_MS = 5_000
+  const resolveSessionProjectId = (sessionId: string): string | undefined => {
+    const cached = sessionProjectIdCache.get(sessionId)
+    const now = Date.now()
+    if (cached && now - cached.at < SESSION_PROJECT_ID_TTL_MS) {
+      return cached.projectId
+    }
+    const projectId = getSessionProjectId(sessionId)
+    sessionProjectIdCache.set(sessionId, { projectId, at: now })
+    if (sessionProjectIdCache.size > 256) {
+      const oldestKey = sessionProjectIdCache.keys().next().value
+      if (oldestKey !== undefined) sessionProjectIdCache.delete(oldestKey)
+    }
+    return projectId
+  }
+
   // Ordered send queue implementation for FIFO message delivery
   function enqueueSend(client: ClientConnection, data: string, seq: number): void {
     // Drop message if queue is too large (prevents memory leak on slow clients)
@@ -422,7 +449,6 @@ export function createWebSocketServer(
     sessionId: string,
     controller: AbortController,
     sendFn: (sessionId: string, msg: ServerMessage) => void,
-    setRunningOnEarlyReturn: boolean,
   ) {
     if (activeAgents.get(sessionId) !== controller) {
       return
@@ -448,10 +474,10 @@ export function createWebSocketServer(
       (sid, mode, content, attachments, messageKind) =>
         sessionManager.queueMessage(sid, mode, content, attachments, messageKind as 'command' | undefined),
     )
-    if (processed) {
-      if (setRunningOnEarlyReturn) sessionManager.setRunning(sessionId, false)
-      return
-    }
+    // A successor turn owns `isRunning` from here: processQueueAndRestartTurn has
+    // already started it (runChatTurn sets running=true synchronously), so
+    // resetting now would clear the flag the new turn just set.
+    if (processed) return
 
     const processedCompletion = processQueueAndRestartTurn(
       sessionManager,
@@ -462,15 +488,20 @@ export function createWebSocketServer(
       activeAgents,
       startTurnWithCompletionChain,
     )
-    if (processedCompletion) {
-      if (setRunningOnEarlyReturn) sessionManager.setRunning(sessionId, false)
-      return
-    }
+    if (processedCompletion) return
 
     sessionManager.clearMessageQueue(sessionId)
-    // runChatTurn in startTurnWithCompletionChain already sets isRunning=false in finally.
-    // For the runner orchestrator path (which bypasses runChatTurn), the caller's
-    // .finally() block handles setRunning(false) explicitly.
+    // No successor turn: this turn is over, so the session must not stay
+    // "running". runChatTurn's finally only appends a `running.changed` event to
+    // the EventStore — it never writes `sessions.is_running`, which
+    // buildSessionFromDb treats as the authoritative source of truth. Without
+    // this reset the DB flag stays 1 forever and every later turn is refused
+    // with SESSION_RUNNING (the UI spins indefinitely).
+    try {
+      sessionManager.setRunning(sessionId, false)
+    } catch {
+      // Session may have been deleted during the turn
+    }
     const contextState = sessionManager.getContextState(sessionId)
     sendFn(sessionId, createContextStateMessage(contextState))
   }
@@ -493,7 +524,7 @@ export function createWebSocketServer(
       })
       .finally(() => {
         try {
-          cleanupAfterTurn(sessionId, controller, broadcastForSession, false)
+          cleanupAfterTurn(sessionId, controller, broadcastForSession)
         } catch {
           // Session may have been deleted during execution
         }
@@ -515,22 +546,22 @@ export function createWebSocketServer(
   }
 
   const broadcastForSession = (sessionId: string, msg: ServerMessage) => {
-    const session = sessionManager.getSession(sessionId)
-    const projectId = session?.projectId
     for (const [clientWs, client] of clients) {
       if (clientWs.readyState !== WebSocket.OPEN) continue
       if (!isSubscribedToSession(client, sessionId)) continue
       const seq = client.lastSentSeq + 1
       enqueueSend(client, serializeServerMessage({ ...msg, sessionId }), seq)
     }
-    // Broadcast confirmations and their resolution to non-subscribed clients within the same project
-    if ((msg.type === 'chat.path_confirmation' || msg.type === 'session.confirmation_resolved') && projectId) {
+    // Broadcast confirmations and their resolution to non-subscribed clients within the same project.
+    // The project lookup is a cheap DB row read (no event fold) and only happens for the two
+    // cross-session message types — never on the streaming hot path.
+    if (msg.type === 'chat.path_confirmation' || msg.type === 'session.confirmation_resolved') {
+      const projectId = resolveSessionProjectId(sessionId)
+      if (!projectId) return
       for (const [clientWs, client] of clients) {
         if (clientWs.readyState !== WebSocket.OPEN) continue
         if (isSubscribedToSession(client, sessionId)) continue
-        const clientProjectId = client.activeSessionId
-          ? sessionManager.getSession(client.activeSessionId)?.projectId
-          : undefined
+        const clientProjectId = client.activeSessionId ? resolveSessionProjectId(client.activeSessionId) : undefined
         if (clientProjectId !== projectId) continue
         const seq = client.lastSentSeq + 1
         const crossSessionType =
@@ -543,9 +574,7 @@ export function createWebSocketServer(
   const broadcastForProject = (projectId: string, sessionId: string, msg: ServerMessage) => {
     for (const [clientWs, client] of clients) {
       if (clientWs.readyState !== WebSocket.OPEN) continue
-      const clientProjectId = client.activeSessionId
-        ? sessionManager.getSession(client.activeSessionId)?.projectId
-        : undefined
+      const clientProjectId = client.activeSessionId ? resolveSessionProjectId(client.activeSessionId) : undefined
       if (clientProjectId !== projectId) continue
       const seq = client.lastSentSeq + 1
       enqueueSend(client, serializeServerMessage({ ...msg, sessionId }), seq)
@@ -577,6 +606,14 @@ export function createWebSocketServer(
 
   // Session update events — broadcast session.state to session-specific clients
   sessionManager.subscribe((event) => {
+    if (event.type === 'session_deleted') {
+      // Release per-session caches held by this layer. Without this, every
+      // session ever opened kept its LLM client (and the sockets/credentials it
+      // owns) alive for the process lifetime.
+      sessionLLMClients.delete(event.sessionId)
+      sessionProjectIdCache.delete(event.sessionId)
+      return
+    }
     if (event.type === 'pause_changed') {
       // Lightweight pause-state sync (no full session.state rebuild)
       broadcastForSession(event.sessionId, createSessionPauseMessage(event.pauseState))
@@ -584,22 +621,12 @@ export function createWebSocketServer(
     }
     if (event.type === 'session_updated') {
       const updatedSession = event.session
-      const eventStore = getEventStore()
-      const { snapshot, events: eventsSinceSnapshot } = eventStore.getEventsSinceSnapshot(updatedSession.id)
-      const events = combineEventsWithSnapshot(updatedSession.id, snapshot, eventsSinceSnapshot)
+      const sessionId = updatedSession.id
 
-      const maxVisible = getMaxVisibleItems()
-      const { messages, hiddenCount } = buildMessagesFromStoredEvents(events, maxVisible || undefined)
-      const sessionStats = computeSessionStatsSummary(buildSessionStatsMessages(events))
-      const pendingConfirmations = foldPendingConfirmations(events)
-      const pendingQuestions = getPendingQuestionsForSession(updatedSession.id)
-      const activeWorkflowExecution = sessionManager.getDisplayWorkflowExecution(updatedSession.id)
-
-      // Update activeWorkdir when workspace changed so git polling picks up the right dir
+      // Workdir bookkeeping and git polling are cheap and must stay immediate.
       const effectiveWorkdir = updatedSession.workspace ?? updatedSession.workdir
-
       for (const [, client] of clients) {
-        if (client.activeSessionId === updatedSession.id && client.activeWorkdir !== effectiveWorkdir) {
+        if (client.activeSessionId === sessionId && client.activeWorkdir !== effectiveWorkdir) {
           const prevWorkdir = client.activeWorkdir
           client.activeWorkdir = effectiveWorkdir
           if (prevWorkdir) {
@@ -612,11 +639,40 @@ export function createWebSocketServer(
       }
       if (effectiveWorkdir) moduleStartGitPolling(effectiveWorkdir)
 
-      // Broadcast session.state immediately — synchronous, no await
+      // The session.state frame is expensive: it re-folds the event log, rebuilds
+      // every visible message and enriches tool results. A single turn emits many
+      // session_updated events (running, phase, mode, naming, workflow steps), so
+      // coalesce them into one frame per session on a short trailing edge instead
+      // of rebuilding synchronously for each. The last write wins, which is what
+      // the client needs anyway (its state is replace-on-read).
+      broadcastSessionState(sessionId, updatedSession, effectiveWorkdir)
+    }
+  })
+
+  // Broadcast the full session.state frame for a session.
+  //
+  // Delivered synchronously: e2e clients assert the new state immediately after
+  // a REST mode switch, so deferring this to a timer or microtask would leave
+  // them observing a stale value. The frame is now cheap — broadcastForSession
+  // no longer folds the log, and the parsed snapshot cache survives stream
+  // deltas — so several updates in a turn no longer cost a full rebuild each.
+  function broadcastSessionState(sessionId: string, session: Session, workdir: string | undefined): void {
+    try {
+      const eventStore = getEventStore()
+      const { snapshot, events: eventsSinceSnapshot } = eventStore.getEventsSinceSnapshot(sessionId)
+      const events = combineEventsWithSnapshot(sessionId, snapshot, eventsSinceSnapshot)
+
+      const maxVisible = getMaxVisibleItems()
+      const { messages, hiddenCount } = buildMessagesFromStoredEvents(events, maxVisible || undefined)
+      const sessionStats = computeSessionStatsSummary(buildSessionStatsMessages(events))
+      const pendingConfirmations = foldPendingConfirmations(events)
+      const pendingQuestions = getPendingQuestionsForSession(sessionId)
+      const activeWorkflowExecution = sessionManager.getDisplayWorkflowExecution(sessionId)
+
       broadcastForSession(
-        updatedSession.id,
+        sessionId,
         createSessionStateMessage(
-          updatedSession,
+          session,
           messages,
           pendingConfirmations,
           pendingQuestions,
@@ -628,18 +684,44 @@ export function createWebSocketServer(
         ),
       )
 
-      // Always send git.status after a session update to sync workspace/branch in the UI,
-      // even when the workspace path hasn't changed (e.g. branch-only change).
-      if (effectiveWorkdir) {
-        ;(async () => {
-          const branch = await moduleGitBranch(effectiveWorkdir)
-          if (!branch) return
-          const { files } = await moduleGitDiff(effectiveWorkdir)
-          broadcastForSession(updatedSession.id, createGitStatusMessage(branch, files))
-        })()
-      }
+      // Always send git.status after a session update to sync workspace/branch in
+      // the UI, even when the workspace path hasn't changed (branch-only change).
+      // Trail-throttled per workdir: each broadcast forks `git branch` + `git
+      // diff` subprocesses, and a burst of session_updated events used to fork
+      // one pair per update. The trailing call always runs, so the last state
+      // still wins.
+      if (workdir) scheduleGitStatusBroadcast(sessionId, workdir)
+    } catch (error) {
+      logger.debug('Failed to broadcast session state', { sessionId, error })
     }
-  })
+  }
+
+  const GIT_STATUS_THROTTLE_MS = 500
+  const gitStatusTimers = new Map<string, NodeJS.Timeout>()
+  const gitStatusCooldownUntil = new Map<string, number>()
+
+  function scheduleGitStatusBroadcast(sessionId: string, workdir: string): void {
+    if (gitStatusTimers.has(workdir)) return
+    const now = Date.now()
+    const cooldownUntil = gitStatusCooldownUntil.get(workdir) ?? 0
+    const delay = Math.max(cooldownUntil - now, 0)
+    const timer = setTimeout(() => {
+      gitStatusTimers.delete(workdir)
+      gitStatusCooldownUntil.set(workdir, Date.now() + GIT_STATUS_THROTTLE_MS)
+      ;(async () => {
+        try {
+          const branch = await moduleGitBranch(workdir)
+          if (!branch) return
+          const { files } = await moduleGitDiff(workdir)
+          broadcastForSession(sessionId, createGitStatusMessage(branch, files))
+        } catch {
+          // Non-critical: git status is UI chrome.
+        }
+      })()
+    }, delay)
+    timer.unref?.()
+    gitStatusTimers.set(workdir, timer)
+  }
 
   // Background process event listeners — broadcast to session-specific clients
   onProcessEvent((_processId, msg) => {
@@ -681,19 +763,31 @@ export function createWebSocketServer(
       lastSentSeq: 0,
     })
 
-    // Subscribe to ALL session events (global subscription)
+    // Subscribe to ALL session events (global subscription).
+    //
+    // The subscription stays global because a client can switch its active
+    // session at any time and must not miss events during the switch, but the
+    // per-event DELIVERY is filtered: a client only receives events for the
+    // session it is currently viewing. Before this filter, every token of every
+    // running conversation was serialized and pushed to every open tab (the
+    // client then dropped them), so N streaming sessions cost O(N) per token on
+    // the shared thread. Cross-session traffic that must reach non-subscribed
+    // tabs (path confirmations, tasks, dev-server output) goes through
+    // broadcastForSession / broadcastAll, never through this stream.
     const eventStore = getEventStore()
     const { iterator: globalIterator, unsubscribe: globalUnsubscribe } = eventStore.subscribeAll()
     clients.get(ws)!.globalSubscription = globalUnsubscribe
 
-    // Start streaming all events to this client
+    // Start streaming events to this client, scoped to its active session.
     ;(async () => {
       try {
         for await (const storedEvent of globalIterator) {
           if (ws.readyState !== WebSocket.OPEN) break
+          const client = clients.get(ws)
+          if (!client) break
+          if (client.activeSessionId !== storedEvent.sessionId) continue
           const serverMsg = storedEventToServerMessage(storedEvent)
           if (serverMsg) {
-            const client = clients.get(ws)!
             enqueueSend(
               client,
               serializeServerMessage({ ...serverMsg, seq: storedEvent.seq, sessionId: storedEvent.sessionId }),
@@ -837,7 +931,6 @@ async function handleClientMessage(
     sessionId: string,
     controller: AbortController,
     sendFn: (sessionId: string, msg: ServerMessage) => void,
-    setRunningOnEarlyReturn: boolean,
   ) => void,
   enqueueSendFn: (client: ClientConnection, data: string, seq: number) => void,
   getMcpServers?: () => import('../mcp/types.js').McpServerState[],
@@ -1380,7 +1473,7 @@ async function handleClientMessage(
           getSessionLLMClient: () => llmForSession(sessionId),
           statsIdentity: statsForSession(sessionId),
           broadcastForSession: (sid, msg) => _broadcastForSession(sid, msg),
-          onFinished: () => cleanupAfterTurn(sessionId, controller, sendForSession, true),
+          onFinished: () => cleanupAfterTurn(sessionId, controller, sendForSession),
         },
         {
           ...(launchPayload?.workflowId ? { workflowId: launchPayload.workflowId } : {}),

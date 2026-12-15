@@ -1,5 +1,24 @@
 # Changelog
 
+## 3.0.2 - 2026-12-15
+
+### Enhancements
+
+- **Opening a third conversation while two are streaming no longer hangs** — the WebSocket broadcaster was rebuilding the whole session on every streamed token; it now reads the project id directly instead.
+- **Much lower CPU during long conversations** — the parsed snapshot cache survives stream deltas, so a multi-MB session is no longer re-parsed on each token.
+- **Sidebar session list loads ~900x faster on large databases** — recent prompts are read from an indexed table instead of parsing every session snapshot.
+- **Snapshot messages are stored in their own table** — the snapshot row no longer embeds the whole conversation, shrinking what has to be parsed on load. Existing sessions keep working unchanged.
+- **Fewer git subprocesses during bursts of session updates** — `git branch` + `git diff` are throttled per workdir instead of forked on every update.
+- **Incremental conversation history in the agent loop** — each LLM round re-reads only events appended since the previous one.
+
+### Bug Fixes
+
+- **Conversations no longer get stuck "running" forever** — the WebSocket turn path never cleared `is_running`, so every later message was refused and the UI spun indefinitely. The flag is now reset when a turn ends.
+- **A client no longer receives every session's events** — events are filtered to the session the tab is viewing, instead of serialising and sending all conversations to every open tab.
+- **Deleting a session now releases all its memory** — the per-session caches (LLM clients, read files, dynamic-context flags, sub-agent state) were kept for the process lifetime.
+- **Plugin shutdown hooks now run** — plugins can register `deactivate()`, which the host calls on shutdown; Laya's managed sidecar no longer leaks a process on every restart.
+- **Plugin `dlopen` storm removed** — the SQLite constructor is resolved once per process.
+
 ## 3.0.1 - 2026-12-14
 
 ### Features

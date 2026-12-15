@@ -229,7 +229,14 @@ export function buildMessagesFromStoredEvents(
     // Total original messages before any truncation
     const totalOriginal = snapshot.messages.length + laterMessageCount
 
-    // Apply maxVisibleItems: slice snapshot messages BEFORE deep-clone
+    // Apply maxVisibleItems: slice snapshot messages BEFORE deep-clone.
+    //
+    // Correctness of slicing the TAIL only: `applyStoredMessageEvents` starts
+    // from the last snapshot message, so a post-snapshot event that belongs to
+    // an older (sliced-away) message cannot resurrect it — its events are all
+    // pre-snapshot and were already absorbed into the snapshot. Streaming turns
+    // this from ~5000 cloned messages to ~100, which is the difference between
+    // a multi-MB deep clone per broadcast and a cheap tail copy.
     let preSlice: SnapshotMessage[]
     if (maxVisibleItems !== undefined && maxVisibleItems > 0 && snapshot.messages.length > maxVisibleItems) {
       preSlice = snapshot.messages.slice(-maxVisibleItems)
