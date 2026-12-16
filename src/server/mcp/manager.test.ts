@@ -1,9 +1,16 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { PassThrough } from 'node:stream'
 import { McpManager } from './manager.js'
 import { createMcpTools } from './tool-adapter.js'
 
 // Mock the MCP SDK Client
-const mockClientInstance = {
+const mockClientInstance: {
+  connect: ReturnType<typeof vi.fn>
+  close: ReturnType<typeof vi.fn>
+  listTools: ReturnType<typeof vi.fn>
+  callTool: ReturnType<typeof vi.fn>
+  onclose?: (() => void) | undefined
+} = {
   connect: vi.fn().mockResolvedValue(undefined),
   close: vi.fn().mockResolvedValue(undefined),
   listTools: vi.fn().mockResolvedValue({
@@ -32,13 +39,19 @@ vi.mock('@modelcontextprotocol/sdk/client/index.js', () => ({
   }),
 }))
 
+const mockTranscript = new PassThrough()
+// Every connection adds a 'data' listener to the shared fake stderr stream.
+mockTranscript.setMaxListeners(0)
+
 const mockTransportInstance: {
   start: ReturnType<typeof vi.fn>
   close: ReturnType<typeof vi.fn>
   onmessage?: ((message: unknown) => void) | undefined
+  stderr?: NodeJS.ReadableStream | null
 } = {
   start: vi.fn().mockResolvedValue(undefined),
   close: vi.fn().mockResolvedValue(undefined),
+  stderr: mockTranscript,
 }
 
 vi.mock('@modelcontextprotocol/sdk/client/stdio.js', () => ({
@@ -410,6 +423,40 @@ describe('McpManager', () => {
       await manager.callTool('test', 'get_weather', { location: 'Paris' })
       expect(lastCallOptions()).toEqual({ timeout: 60_000, signal: expect.any(AbortSignal) })
     })
+
+    it('should abort an in-flight call when the caller signal aborts', async () => {
+      await manager.addServer('slow-call', { transport: 'stdio', command: 'node' })
+      let callSignal: AbortSignal | undefined
+      mockClientInstance.callTool.mockImplementationOnce(
+        (_params: unknown, _result: unknown, options: { signal?: AbortSignal } | undefined) =>
+          new Promise((_resolve, reject) => {
+            callSignal = options?.signal
+            options?.signal?.addEventListener('abort', () => reject(options.signal?.reason))
+          }),
+      )
+
+      const caller = new AbortController()
+      const pending = manager.callTool('slow-call', 'get_weather', {}, caller.signal)
+      caller.abort()
+      const result = await pending
+
+      expect(callSignal?.aborted).toBe(true)
+      expect(result.success).toBe(false)
+      expect(result.error).toContain('interrupted')
+    })
+
+    it('should not start a call when the caller signal is already aborted', async () => {
+      await manager.addServer('aborted-call', { transport: 'stdio', command: 'node' })
+      mockClientInstance.callTool.mockClear()
+      const caller = new AbortController()
+      caller.abort()
+
+      const result = await manager.callTool('aborted-call', 'get_weather', {}, caller.signal)
+
+      expect(result.success).toBe(false)
+      expect(result.error).toContain('interrupted')
+      expect(mockClientInstance.callTool).not.toHaveBeenCalled()
+    })
   })
 
   describe('setToolEnabled', () => {
@@ -744,5 +791,89 @@ describe('McpManager token estimation', () => {
       type: 'object',
       properties: { location: { type: 'string' } },
     })
+  })
+})
+
+describe('connection robustness', () => {
+  let manager: McpManager
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockClientInstance.onclose = undefined
+    manager = new McpManager()
+  })
+
+  it('pipes and drains stderr, so a chatty stdio server cannot deadlock on a full pipe', async () => {
+    await manager.addServer('chatty', { transport: 'stdio', command: 'node' })
+
+    const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js')
+    const options = vi.mocked(StdioClientTransport).mock.calls.at(-1)![0] as { stderr?: unknown }
+    expect(options.stderr).toBe('pipe')
+    // The transport's stderr stream must have a reader attached (data listener).
+    const stream = (mockTransportInstance as { stderr?: { listenerCount?: (e: string) => number } }).stderr
+    expect(stream?.listenerCount?.('data')).toBeGreaterThan(0)
+  })
+
+  it('bounds the connect handshake with the configured timeout', async () => {
+    mockClientInstance.connect.mockImplementationOnce(() => new Promise(() => {}))
+    try {
+      const started = Date.now()
+      await manager.addServer('hanging-connect', { transport: 'stdio', command: 'node', timeout: 0.02 })
+      const server = manager.getServer('hanging-connect')!
+      expect(server.status).toBe('error')
+      expect(server.error).toContain('timed out after 0.02s')
+      expect(Date.now() - started).toBeLessThan(5000)
+    } finally {
+      mockClientInstance.connect.mockResolvedValue(undefined)
+    }
+  })
+
+  it('bounds tools/list with the configured timeout', async () => {
+    mockClientInstance.listTools.mockImplementationOnce(() => new Promise(() => {}))
+    const started = Date.now()
+    await manager.addServer('hanging-list', { transport: 'stdio', command: 'node', timeout: 0.02 })
+    const server = manager.getServer('hanging-list')!
+    expect(server.status).toBe('error')
+    expect(server.error).toContain('tools/list timed out after 0.02s')
+    expect(Date.now() - started).toBeLessThan(5000)
+  })
+
+  it('closes the transport when the connection attempt fails', async () => {
+    mockClientInstance.connect.mockRejectedValueOnce(new Error('spawn ENOENT'))
+    await manager.addServer('broken', { transport: 'stdio', command: 'nope' })
+    expect(manager.getServer('broken')!.status).toBe('error')
+    expect(mockClientInstance.close).toHaveBeenCalled()
+  })
+
+  it('marks the server as error and drops the client when the connection closes after success', async () => {
+    await manager.addServer('drops', { transport: 'stdio', command: 'node' })
+    expect(manager.getServer('drops')!.status).toBe('connected')
+    expect(typeof mockClientInstance.onclose).toBe('function')
+
+    mockClientInstance.onclose!()
+
+    const server = manager.getServer('drops')!
+    expect(server.status).toBe('error')
+    expect(server.error).toBe('Connection closed')
+    const result = await manager.callTool('drops', 'get_weather', {})
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('is not connected')
+  })
+
+  it('does not report an error when the client closes as part of a deliberate disconnect', async () => {
+    const onServersChanged = vi.fn()
+    manager = new McpManager({ onServersChanged })
+    await manager.addServer('clean', { transport: 'stdio', command: 'node' })
+    const manual = mockClientInstance.onclose!
+    onServersChanged.mockClear()
+
+    mockClientInstance.close.mockImplementationOnce(async () => {
+      // What the SDK does on close(): fires the transport/client onclose callback.
+      manual?.()
+    })
+    await manager.disconnectServer('clean')
+
+    expect(manager.getServer('clean')!.status).toBe('disconnected')
+    expect(onServersChanged).not.toHaveBeenCalled()
   })
 })

@@ -7,6 +7,13 @@ import { createSessionRunningMessage, createChatMessageMessage } from '../ws/pro
 import { finalizeTurnCompletion, buildRunChatTurnParams } from '../utils/session-utils.js'
 import { generateSessionNameForSession } from '../session/name-generator.js'
 import { getEventStore } from '../events/index.js'
+import {
+  clearActiveTurn,
+  hasActiveTurn,
+  registerActiveTurn,
+  startTurnWatchdog,
+  touchActiveTurn,
+} from '../session/active-turns.js'
 
 interface QueueProcessorDeps {
   sessionManager: SessionManager
@@ -26,6 +33,7 @@ export class QueueProcessor {
   private unsubscribe: (() => void) | null = null
   private activeAgents = new Map<string, AbortController>()
   private abortedSessions = new Set<string>()
+  private stopWatchdog: (() => void) | null = null
 
   constructor(deps: QueueProcessorDeps) {
     this.deps = deps
@@ -38,12 +46,20 @@ export class QueueProcessor {
     }
 
     this.unsubscribe = this.deps.sessionManager.subscribe((event) => {
+      if ('sessionId' in event && typeof event.sessionId === 'string') {
+        touchActiveTurn(event.sessionId)
+      }
       if (event.type === 'queue_added') {
         this.handleQueueAdded(event.sessionId)
       } else if (event.type === 'running_changed' && !event.isRunning) {
         this.handleTurnDone(event.sessionId)
       }
     })
+
+    // Watchdog: a live turn that stops emitting events is aborted instead of
+    // freezing its session forever (isRunning stays true, queued messages never
+    // start, every later send looks ignored).
+    this.stopWatchdog = startTurnWatchdog()
 
     logger.debug('QueueProcessor started')
   }
@@ -53,8 +69,11 @@ export class QueueProcessor {
       this.unsubscribe()
       this.unsubscribe = null
     }
+    this.stopWatchdog?.()
+    this.stopWatchdog = null
 
-    for (const controller of this.activeAgents.values()) {
+    for (const [sessionId, controller] of this.activeAgents) {
+      clearActiveTurn(sessionId, controller)
       controller.abort()
     }
     this.activeAgents.clear()
@@ -75,13 +94,27 @@ export class QueueProcessor {
   }
 
   private handleQueueAdded(sessionId: string): void {
-    const { sessionManager } = this.deps
+    const { sessionManager, broadcastForSession } = this.deps
     const session = sessionManager.getSession(sessionId)
     if (!session) return
 
     if (session.isRunning) {
-      logger.debug('Session is running, not starting new turn', { sessionId })
-      return
+      // A live turn on this process (or another owner, e.g. the WS runner)
+      // owns the session: the message simply waits for the next boundary.
+      if (this.activeAgents.has(sessionId) || hasActiveTurn(sessionId)) {
+        logger.debug('Session is running, not starting new turn', { sessionId })
+        return
+      }
+      // The flag is stale: no turn owns this session anymore (a turn that
+      // crashed or returned without its finally). Left alone, every message
+      // would sit in the queue forever and the UI would show "running".
+      logger.warn('Session flagged as running with no active turn; resetting', { sessionId })
+      try {
+        sessionManager.setRunning(sessionId, false)
+        broadcastForSession(sessionId, createSessionRunningMessage(false))
+      } catch {
+        // Session may have been deleted concurrently
+      }
     }
 
     if (!sessionManager.hasQueuedMessages(sessionId)) {
@@ -144,6 +177,21 @@ export class QueueProcessor {
 
     const controller = new AbortController()
     this.activeAgents.set(sessionId, controller)
+    registerActiveTurn(sessionId, controller, Date.now(), () => {
+      // The aborted turn may never settle (e.g. a tool ignoring its signal), so
+      // release the session here: reset the flag and let any queued message run.
+      if (this.activeAgents.get(sessionId) !== controller) return
+      this.activeAgents.delete(sessionId)
+      try {
+        if (sessionManager.getSession(sessionId)?.isRunning) {
+          sessionManager.setRunning(sessionId, false)
+          broadcastForSession(sessionId, createSessionRunningMessage(false))
+        }
+      } catch {
+        // Session may have been deleted
+      }
+      if (sessionManager.hasQueuedMessages(sessionId)) this.startTurn(sessionId)
+    })
 
     sessionManager.setRunning(sessionId, true)
     broadcastForSession(sessionId, createSessionRunningMessage(true))
@@ -260,6 +308,7 @@ export class QueueProcessor {
       })
       .finally(() => {
         this.activeAgents.delete(sessionId)
+        clearActiveTurn(sessionId, controller)
 
         try {
           const session = sessionManager.getSession(sessionId)

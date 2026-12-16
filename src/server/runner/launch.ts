@@ -18,6 +18,7 @@ import { runOrchestrator } from './index.js'
 import { normalizeWorkflowScope } from '../workflows/registry.js'
 import { logger } from '../utils/logger.js'
 import { createSessionRunningMessage } from '../ws/protocol.js'
+import { clearActiveTurn, registerActiveTurn } from '../session/active-turns.js'
 
 export interface WorkflowLaunchPayload {
   workflowId?: string
@@ -71,6 +72,7 @@ export function launchWorkflowRun(deps: LaunchWorkflowRunDeps, payload: Workflow
   const signal = controller.signal
 
   activeRuns.set(sessionId, controller)
+  registerActiveTurn(sessionId, controller)
 
   // Mark session as running (emits running.changed event)
   sessionManager.setRunning(sessionId, true)
@@ -154,6 +156,7 @@ export function launchWorkflowRun(deps: LaunchWorkflowRunDeps, payload: Workflow
       if (activeRuns.get(sessionId) === controller) {
         activeRuns.delete(sessionId)
       }
+      clearActiveTurn(sessionId, controller)
       try {
         // The orchestrator bypasses runChatTurn, so isRunning must be cleared here
         sessionManager.setRunning(sessionId, false)

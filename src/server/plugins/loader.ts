@@ -142,14 +142,20 @@ function baseDiagnostic(manifest: PluginManifest, source: string): PluginDiagnos
   }
 }
 
-export async function loadPluginFromDirectory(options: {
+export interface LoadPluginFromDirectoryOptions {
   registry: PluginRegistry
   packageDir: string
   manifest: PluginManifest
   createContext?: (manifest: PluginManifest, source: string) => PluginContext
   onModule?: (packageName: string, module: Partial<PluginDefinition>) => void
   cacheBust?: boolean
-}): Promise<PluginDiagnostic> {
+  /** Module already imported by a parallel preload pass (skips the dynamic import). */
+  preloadedModule?: Partial<PluginDefinition>
+  /** Error raised while importing the module in the preload pass. */
+  preloadError?: string
+}
+
+export async function loadPluginFromDirectory(options: LoadPluginFromDirectoryOptions): Promise<PluginDiagnostic> {
   const { registry, packageDir, manifest } = options
   const diagnostic = baseDiagnostic(manifest, packageDir)
 
@@ -164,13 +170,17 @@ export async function loadPluginFromDirectory(options: {
     return diagnostic
   }
 
+  if (options.preloadError !== undefined) {
+    diagnostic.error = options.preloadError
+    return diagnostic
+  }
+
   const context = options.createContext?.(manifest, packageDir) ?? noopContext(manifest)
   registry.beginPlugin(manifest.name, context)
   try {
-    const entryUrl = pathToFileURL(join(packageDir, entry)).href
-    const module = (await import(
-      options.cacheBust ? `${entryUrl}?v=${Date.now()}` : entryUrl
-    )) as Partial<PluginDefinition>
+    const module =
+      options.preloadedModule ??
+      ((await importPluginModule(packageDir, entry, options.cacheBust)) as Partial<PluginDefinition>)
     if (typeof module.register !== 'function') throw new Error('Plugin does not export register(registry)')
     options.onModule?.(manifest.name, module)
     await module.register(registry)
@@ -196,6 +206,16 @@ export async function loadPluginFromDirectory(options: {
   }
 
   return diagnostic
+}
+
+/** Import a plugin's entry module. Kept separate so imports can be issued in parallel. */
+export async function importPluginModule(
+  packageDir: string,
+  entry: string,
+  cacheBust?: boolean,
+): Promise<Partial<PluginDefinition>> {
+  const entryUrl = pathToFileURL(join(packageDir, entry)).href
+  return (await import(cacheBust ? `${entryUrl}?v=${Date.now()}` : entryUrl)) as Partial<PluginDefinition>
 }
 
 function contributionIds(registry: PluginRegistry, pluginId: string, kind: string): string[] {
@@ -251,6 +271,12 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<PluginDi
   const seen = new Set<string>()
   const diagnostics: PluginDiagnostic[] = []
 
+  interface Candidate {
+    packageDir: string
+    manifest: PluginManifest
+  }
+  const candidates: Candidate[] = []
+
   for (const root of pluginRoots(options.configDirectory, options.cwd)) {
     for (const packageDir of await packageDirectories(root)) {
       const manifest = await readPluginManifest(packageDir)
@@ -261,8 +287,37 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<PluginDi
         diagnostics.push({ ...baseDiagnostic(manifest, packageDir), enabled: false })
         continue
       }
-      diagnostics.push(await loadPluginFromDirectory({ ...options, packageDir, manifest }))
+      candidates.push({ packageDir, manifest })
     }
+  }
+
+  // Import every entry module in parallel: module evaluation is I/O-bound
+  // (each plugin pulls in its own dependency graph) and dominates startup.
+  // Registry writes stay sequential below because beginPlugin/register share
+  // one current-plugin slot in the registry.
+  const preloads = await Promise.all(
+    candidates.map(async ({ packageDir, manifest }) => {
+      const entry = resolvePluginEntry(manifest)
+      if (!entry) return { module: undefined, error: undefined }
+      try {
+        return { module: await importPluginModule(packageDir, entry), error: undefined }
+      } catch (error) {
+        return { module: undefined, error: error instanceof Error ? error.message : String(error) }
+      }
+    }),
+  )
+
+  for (const [index, { packageDir, manifest }] of candidates.entries()) {
+    const preload = preloads[index]!
+    diagnostics.push(
+      await loadPluginFromDirectory({
+        ...options,
+        packageDir,
+        manifest,
+        ...(preload.module ? { preloadedModule: preload.module } : {}),
+        ...(preload.error !== undefined ? { preloadError: preload.error } : {}),
+      }),
+    )
   }
 
   return diagnostics

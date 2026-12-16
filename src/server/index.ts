@@ -15,6 +15,7 @@ import { initEventStore, getEventStore, combineEventsWithSnapshot } from './even
 import { buildMessagesFromStoredEvents } from './events/folding.js'
 import { provideAnswer, getPendingQuestionsForSession } from './tools/ask.js'
 import { providePathConfirmation, getPendingConfirmationsBySession } from './tools/path-security.js'
+import { setIdleSkipPredicate } from './session/active-turns.js'
 import './llm/proxy.js'
 import { detectModel, getLlmStatus, getBackendDisplayName } from './llm/index.js'
 import { detectBackendFromUrl } from './llm/backend.js'
@@ -171,17 +172,37 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     logger,
     registry: providerAdapters,
   })
-  const pluginDiagnostics = await pluginHost.start()
-  for (const diagnostic of pluginDiagnostics) {
-    if (!diagnostic.loaded) logger.warn('Plugin failed to load', { ...diagnostic })
-  }
-  pluginHost.attachEventStore(getEventStore())
+  // Plugin module evaluation and registry writes are I/O-bound and used to
+  // block the HTTP server from ever listening. Run them in the background;
+  // everything that depends on plugin contributions (API routes, provider
+  // hydration, queue start, WS readiness) awaits this promise instead.
+  const pluginsReady: Promise<void> = pluginHost
+    .start()
+    .then((pluginDiagnostics) => {
+      for (const diagnostic of pluginDiagnostics) {
+        if (!diagnostic.loaded) logger.warn('Plugin failed to load', { ...diagnostic })
+      }
+      pluginHost.attachEventStore(getEventStore())
+    })
+    .catch((err) => {
+      logger.error('Plugin loading failed', { error: err instanceof Error ? err.message : String(err) })
+    })
 
-  // Hydrate concise preset-backed provider entries after plugins are loaded.
-  config.providers = providerAdapters.resolveProviders(config.providers ?? [])
+  const startupProviders = config.providers ?? []
+  // Hydrate concise preset-backed provider entries as far as currently possible.
+  config.providers = providerAdapters.resolveProviders(startupProviders)
 
   // Create Provider Manager (handles LLM client lifecycle)
   const providerManager = createProviderManager(config, { adapters: providerAdapters })
+
+  // Plugin presets/adapters can only be applied once plugins are loaded. Re-resolve
+  // the providers and rebuild the active client unconditionally: the manager was
+  // created before the asynchronous plugin pass, so an adapter-backed provider may
+  // currently hold a plain HTTP client instead of the plugin transport client.
+  void pluginsReady.then(() => {
+    const resolved = providerAdapters.resolveProviders(startupProviders)
+    providerManager.setProviders(resolved, config.defaultModelSelection ?? undefined)
+  })
 
   // Repair sessions still pinned to a provider that is gone (deleted before the delete
   // cascade existed, or dropped from a hand-edited config).
@@ -267,6 +288,11 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   )
 
   let toolRegistry = createToolRegistry()
+  // Plugin tools are contributed asynchronously; rebuild the default registry
+  // once loading settles so a registry captured before that still gets them.
+  void pluginsReady.then(() => {
+    toolRegistry = createToolRegistry()
+  })
 
   // Initialize MCP manager and connect to configured servers
   const mcpManager = new McpManager({
@@ -348,6 +374,15 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   }
 
   app.use('/api', authMiddleware)
+  // Plugin registries (presets, adapters, tools, commands, skills, providers)
+  // are populated in the background so the server can listen immediately.
+  // Hold API requests until that short pass settles so every caller observes
+  // the same state it did when plugin loading was part of startup.
+  app.use('/api', async (req: express.Request, _res: express.Response, next: express.NextFunction) => {
+    if (req.path === '/health') return next()
+    await pluginsReady
+    next()
+  })
   app.use(express.json({ limit: '75mb' }))
 
   // Streamable HTTP MCP endpoint. Mounted before the SPA catch-all so /mcp is
@@ -3755,6 +3790,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     sessionManager,
     providerManager,
     () => mcpManager.getAllServers(),
+    pluginsReady,
   )
   const wss = wssExports.wss
 
@@ -3844,6 +3880,13 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     getActiveProvider: () => providerManager.getActiveProvider(),
     broadcastForSession: wssExports.broadcastForSession,
   })
+  // A turn legitimately waiting on the user (question or path confirmation)
+  // appends no events; exclude it from the idle watchdog.
+  setIdleSkipPredicate(
+    (sessionId) =>
+      getPendingQuestionsForSession(sessionId).length > 0 ||
+      (getPendingConfirmationsBySession()[sessionId]?.length ?? 0) > 0,
+  )
   queueProcessor.start()
 
   // Opt-in boot auto-continuation (Settings > Advanced): sessions that were
@@ -4008,6 +4051,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
           await pluginHost.deactivateAll()
           await devServerManager.stopAll()
           await mcpManager.disconnectAll()
+          queueProcessor.stop()
           taskScheduler.stop()
           const { stopAllInspectProxies } = await import('./dev-server/inspect-proxy.js')
           stopAllInspectProxies()

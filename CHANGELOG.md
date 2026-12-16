@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.0.3 - 2026-12-16
+
+### Bug Fixes
+
+- **A chatty MCP server no longer deadlocks** — stdio servers used a piped stderr with no reader; once the pipe buffer filled the child blocked on write and every call timed out (`Request timed out`, then `Connection closed`). stderr is now drained continuously, with bounded logging.
+- **MCP connection attempts are bounded** — `initialize` and `tools/list` each have a deadline (the server's configured `timeout`, otherwise 30s), so a silent server fails fast with an explicit `timed out after Ns` error instead of hanging the handshake.
+- **Failed MCP connections no longer leak transports** — the transport and process are closed when a connection attempt fails, so no orphan child stays around.
+- **A dropped MCP connection is reported immediately** — a server that dies after connecting now flips to `error` (`Connection closed`) and its client is released, so tool calls fail at once (`is not connected`) instead of waiting for their timeout.
+- **MCP tool calls honour the turn's abort signal** — Stop (and the idle watchdog) cancels the in-flight request instead of waiting for the tool timeout.
+- **Messages no longer sit in the queue behind a stale "running" flag** — when a session is flagged running but no turn owns it, the flag is reset and the queued message starts; an unowned flag used to block every later message forever.
+- **Stalled turns are aborted by an idle watchdog** — a turn that appends no event for 15 minutes (`agent.turnIdleTimeoutMs`) is aborted, the session is released and the queue drains. Turns waiting on the user (a question or a path confirmation) are excluded.
+- **Plugin load failures no longer leave the server unusable** — importing a plugin entry module is reported as a plugin `error` diagnostic instead of an uncaught failure.
+
+### Enhancements
+
+- **Faster startup: the server listens before plugins finish loading** — plugin entry modules are imported concurrently, and plugin loading runs in the background while API and WebSocket requests are held until it settles. A slow plugin no longer delays the HTTP listener.
+- **Provider clients are rebuilt after plugins load** — preset- and transport-adapter-backed providers are re-resolved once plugin presets/adapters are registered, so an adapter-backed provider never keeps a plain HTTP client.
+
 ## 3.0.2 - 2026-12-15
 
 ### Enhancements

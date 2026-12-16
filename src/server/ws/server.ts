@@ -32,6 +32,7 @@ import {
 import { computeSessionStatsSummary } from '../../shared/stats.js'
 import { getPendingQuestionsForSession } from '../tools/index.js'
 import { generateSessionNameForSession, needsNameGeneration } from '../session/name-generator.js'
+import { clearActiveTurn, registerActiveTurn } from '../session/active-turns.js'
 import { getSessionMessageCount } from '../utils/session-utils.js'
 import { serverT } from '../i18n.js'
 import type { Translation } from '../../shared/i18n/index.js'
@@ -219,6 +220,7 @@ function processQueueAndRestartTurn(
 
   const newController = new AbortController()
   activeAgents.set(sessionId, newController)
+  registerActiveTurn(sessionId, newController)
   startTurnFn(sessionId, newController)
   return true
 }
@@ -276,6 +278,7 @@ export function createWebSocketServer(
   sessionManager: SessionManager,
   providerManager?: ProviderManager,
   getMcpServers?: () => import('../mcp/types.js').McpServerState[],
+  ready?: Promise<unknown>,
 ): WebSocketServerExports {
   const wss = new WebSocketServer({ server: httpServer })
   const clients = new Map<WebSocket, ClientConnection>()
@@ -454,6 +457,7 @@ export function createWebSocketServer(
       return
     }
     activeAgents.delete(sessionId)
+    clearActiveTurn(sessionId, controller)
 
     if (abortedSessions.has(sessionId)) {
       abortedSessions.delete(sessionId)
@@ -814,6 +818,11 @@ export function createWebSocketServer(
         return
       }
 
+      // Plugin contributions (commands, skills, workflow step types, agent
+      // types) back many WS messages. Hold the first one until background
+      // plugin loading has settled so behavior matches the old blocking start.
+      await ready
+
       // Handle terminal messages separately
       if (message.type.startsWith('terminal.')) {
         handleTerminalMessage(ws, message as unknown as Parameters<typeof handleTerminalMessage>[1])
@@ -892,6 +901,7 @@ export function createWebSocketServer(
       const controller = activeAgents.get(sessionId)
       if (controller) {
         activeAgents.delete(sessionId)
+        clearActiveTurn(sessionId, controller)
         controller.abort()
         return true
       }
@@ -1104,6 +1114,7 @@ async function handleClientMessage(
         existingController.abort()
       }
       activeAgents.set(sessionId, controller)
+      registerActiveTurn(sessionId, controller)
 
       // Append compaction prompt to event store (shared helper, same as agent-loop.ts auto-compaction trigger)
       appendCompactionPrompt(sessionId, (event) => getEventStore().append(sessionId, event))
@@ -1140,6 +1151,7 @@ async function handleClientMessage(
             // Clean up activeAgents
             if (activeAgents.get(sessionId) === controller) {
               activeAgents.delete(sessionId)
+              clearActiveTurn(sessionId, controller)
             }
 
             if (abortedSessions.has(sessionId)) {
@@ -1427,6 +1439,7 @@ async function handleClientMessage(
         existingController.abort()
       }
       activeAgents.set(sessionId, controller)
+      registerActiveTurn(sessionId, controller)
 
       // Acknowledge immediately
       send({ type: 'ack', payload: {}, id: message.id })
@@ -1595,6 +1608,7 @@ async function handleClientMessage(
       const controller = activeAgents.get(exitSessionId)
       if (controller) {
         activeAgents.delete(exitSessionId)
+        clearActiveTurn(exitSessionId, controller)
         controller.abort()
       }
 
@@ -1684,6 +1698,7 @@ async function handleClientMessage(
         existingController.abort()
       }
       activeAgents.set(retrySessionId, controller)
+      registerActiveTurn(retrySessionId, controller)
 
       send({ type: 'ack', payload: {}, id: message.id })
       _startTurnWithCompletionChain(retrySessionId, controller)

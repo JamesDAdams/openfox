@@ -10,6 +10,7 @@ import { generateSessionNameForSession } from './name-generator.js'
 
 import { createChatMessageMessage, createSessionRunningMessage, createPhaseChangedMessage } from '../ws/protocol.js'
 import { finalizeTurnCompletion } from '../utils/session-utils.js'
+import { clearActiveTurn, registerActiveTurn } from './active-turns.js'
 
 const activeAgents = new Map<string, AbortController>()
 const abortedSessions = new Set<string>()
@@ -59,6 +60,7 @@ export async function startChatSession(
     existingController.abort()
   }
   activeAgents.set(sessionId, controller)
+  registerActiveTurn(sessionId, controller)
 
   // Mark session as running
   sessionManager.setRunning(sessionId, true)
@@ -94,6 +96,7 @@ export async function startChatSession(
   } catch (error) {
     if (activeAgents.get(sessionId) === controller) {
       activeAgents.delete(sessionId)
+      clearActiveTurn(sessionId, controller)
     }
     try {
       sessionManager.setRunning(sessionId, false)
@@ -129,6 +132,7 @@ function startTurnWithCompletionChain(sessionId: string, controller: AbortContro
         return
       }
       activeAgents.delete(sessionId)
+      clearActiveTurn(sessionId, controller)
 
       if (abortedSessions.has(sessionId)) {
         abortedSessions.delete(sessionId)
@@ -153,6 +157,7 @@ function startTurnWithCompletionChain(sessionId: string, controller: AbortContro
 
         const newController = new AbortController()
         activeAgents.set(sessionId, newController)
+        registerActiveTurn(sessionId, newController)
         startTurnWithCompletionChain(sessionId, newController, deps)
         return
       }
@@ -167,6 +172,7 @@ export function stopSessionExecution(sessionId: string, sessionManager: SessionM
   const controller = activeAgents.get(sessionId)
   if (controller) {
     activeAgents.delete(sessionId)
+    clearActiveTurn(sessionId, controller)
     controller.abort()
   }
 

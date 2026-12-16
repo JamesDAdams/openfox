@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
 import { QueueProcessor } from './processor.js'
 import { initDatabase, closeDatabase } from '../db/index.js'
+import { registerActiveTurn, resetActiveTurnsForTests, hasActiveTurn, sweepIdleTurns } from '../session/active-turns.js'
 import type { Config } from '../config.js'
 
 function createTestConfig(): Config {
@@ -127,6 +128,7 @@ describe('QueueProcessor', () => {
 
   afterEach(() => {
     queueProcessor.stop()
+    resetActiveTurnsForTests()
     vi.clearAllMocks()
   })
 
@@ -165,15 +167,33 @@ describe('QueueProcessor', () => {
       expect(mockSessionManager.addMessage).toHaveBeenCalled()
     })
 
-    it('should NOT start turn when session is already running', () => {
+    it('does NOT start a new turn when a live turn owns the running session', () => {
       sessionState = { id: 'sess-1', isRunning: true, metadata: { title: undefined } }
+      queueItems = [{ queueId: 'q-1', mode: 'asap', content: 'hello', queuedAt: '2024-01-01' }]
+      registerActiveTurn('sess-1', new AbortController())
 
       queueProcessor.start()
 
       const callback = mockSessionManager.subscribe.mock.calls[0][0]
       callback({ type: 'queue_added', sessionId: 'sess-1', queueId: 'q-1', mode: 'asap', content: 'hello' })
 
+      // Message waits for the next turn boundary; running flag untouched.
       expect(mockSessionManager.setRunning).not.toHaveBeenCalled()
+      expect(mockSessionManager.addMessage).not.toHaveBeenCalled()
+    })
+
+    it('resets a stale running flag and starts the queued message when no turn is active', () => {
+      sessionState = { id: 'sess-1', isRunning: true, metadata: { title: undefined } }
+      queueItems = [{ queueId: 'q-1', mode: 'asap', content: 'hello', queuedAt: '2024-01-01' }]
+
+      queueProcessor.start()
+
+      const callback = mockSessionManager.subscribe.mock.calls[0][0]
+      callback({ type: 'queue_added', sessionId: 'sess-1', queueId: 'q-1', mode: 'asap', content: 'hello' })
+
+      expect(mockSessionManager.setRunning).toHaveBeenCalledWith('sess-1', false)
+      expect(mockSessionManager.setRunning).toHaveBeenCalledWith('sess-1', true)
+      expect(mockSessionManager.addMessage).toHaveBeenCalled()
     })
 
     it('should NOT start turn when no queued messages', () => {
@@ -366,6 +386,8 @@ describe('QueueProcessor', () => {
 
     it('does NOT start turn when already running', () => {
       sessionState = { id: 'sess-1', isRunning: true, metadata: { title: undefined } }
+      queueItems = [{ queueId: 'q-1', mode: 'asap', content: 'hello', queuedAt: '2024-01-01' }]
+      registerActiveTurn('sess-1', new AbortController())
 
       queueProcessor.start()
 
@@ -452,6 +474,34 @@ describe('QueueProcessor', () => {
 
       expect(mockSessionManager.cancelWorkflow).not.toHaveBeenCalled()
       expect(mockSessionManager.setRunning).toHaveBeenCalledWith('sess-1', true)
+    })
+  })
+
+  describe('turn idle watchdog', () => {
+    it('aborts a stalled turn and releases the session so queued messages run', async () => {
+      vi.doMock('../chat/orchestrator.js', () => ({
+        runChatTurn: vi.fn(() => new Promise(() => {})),
+      }))
+      sessionState = { id: 'sess-1', isRunning: false, metadata: { title: undefined } }
+      queueItems = [
+        { queueId: 'q-1', mode: 'asap', content: 'first', queuedAt: '2024-01-01' },
+        { queueId: 'q-2', mode: 'asap', content: 'second', queuedAt: '2024-01-02' },
+      ]
+
+      queueProcessor.start()
+      const callback = mockSessionManager.subscribe.mock.calls[0][0]
+      callback({ type: 'queue_added', sessionId: 'sess-1', queueId: 'q-1', mode: 'asap', content: 'first' })
+
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(hasActiveTurn('sess-1')).toBe(true)
+
+      // Nothing happened for longer than the idle threshold → the watchdog aborts.
+      const aborted = sweepIdleTurns(1, Date.now() + 60_000)
+
+      expect(aborted).toContain('sess-1')
+      expect(mockSessionManager.setRunning).toHaveBeenCalledWith('sess-1', false)
+      // The next queued message gets its turn.
+      expect(mockSessionManager.addMessage).toHaveBeenCalledTimes(2)
     })
   })
 })

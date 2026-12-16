@@ -20,6 +20,7 @@ import type { TurnEvent, StoredEvent, SessionSnapshot, SnapshotMessage } from '.
 import { logger } from '../utils/logger.js'
 import { foldSessionState, buildSnapshot, trimSnapshotStreamingOutput } from './folding.js'
 import { SETTINGS_KEYS } from '../db/settings.js'
+import { touchActiveTurn } from '../session/active-turns.js'
 
 // Rollback backups (.pre-de-dup.bak) are held for 10 days after creation, then
 // auto-pruned on the next migration invocation (startup auto-run or manual
@@ -462,6 +463,10 @@ export class EventStore {
     }
 
     this.notifySubscribers(sessionId, stored)
+
+    // Any event appended for a session is proof its turn is making progress:
+    // feed the idle watchdog so a long-but-working turn is never aborted.
+    touchActiveTurn(sessionId, timestamp)
 
     return stored
   }

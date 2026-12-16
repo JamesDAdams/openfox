@@ -19,6 +19,96 @@ const TOOL_CALL_TIMEOUT_MARGIN_SECONDS = 30
 const TOOL_CALL_TIMEOUT_DEFAULT_SECONDS = 60
 const TOOL_CALL_TIMEOUT_MAX_SECONDS = 3600
 
+/** Default bound for each connection phase (initialize + tools/list) when the server sets no timeout. */
+const CONNECT_TIMEOUT_DEFAULT_SECONDS = 30
+
+/**
+ * Timeout for one connection phase (initialize or tools/list). Uses the server's configured
+ * timeout when set, otherwise 30s, so a silent or wedged server fails fast instead of hanging
+ * the handshake for the SDK's request default.
+ */
+function connectTimeoutMs(configTimeout: number | undefined): number {
+  const seconds =
+    typeof configTimeout === 'number' && Number.isFinite(configTimeout) && configTimeout > 0
+      ? configTimeout
+      : CONNECT_TIMEOUT_DEFAULT_SECONDS
+  return seconds * 1000
+}
+
+/**
+ * Race a connection phase against a deadline. The losing promise gets a no-op catch so a late
+ * rejection after the timeout never surfaces as an unhandled rejection.
+ */
+async function withConnectTimeout<T>(phase: Promise<T>, ms: number, label: string): Promise<T> {
+  phase.catch(() => {})
+  let timer: NodeJS.Timeout | undefined
+  try {
+    return await Promise.race([
+      phase,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms)
+        timer.unref?.()
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+async function closeQuietly(client: Client | undefined, transport: Transport | null): Promise<void> {
+  try {
+    await client?.close()
+  } catch {
+    /* ignore close errors */
+  }
+  try {
+    await transport?.close()
+  } catch {
+    /* ignore close errors */
+  }
+}
+
+/** Max characters kept from a single stderr line before truncation (log noise guard). */
+const STDERR_LINE_MAX_CHARS = 2000
+/** Max stderr lines logged per server (a chatty server cannot flood the host log). */
+const STDERR_LOG_LINE_BUDGET = 200
+
+/**
+ * Continuously drain a stdio transport's stderr pipe.
+ *
+ * A piped stderr with no reader deadlocks a chatty server once the OS pipe buffer fills:
+ * the child blocks on write, stops answering JSON-RPC, and every call times out. Reading
+ * forever keeps the pipe empty; logging is bounded (line length + line budget) so a noisy
+ * server cannot flood the host log or grow memory.
+ */
+export function drainStderr(transport: Transport, name: string): void {
+  // The SDK exposes the PassThrough synchronously when `stderr: 'pipe'` is set.
+  const stream = (transport as unknown as { stderr?: NodeJS.ReadableStream | null }).stderr
+  if (!stream || typeof stream.on !== 'function') return
+  let buffered = ''
+  let logged = 0
+  const emit = (line: string): void => {
+    if (logged >= STDERR_LOG_LINE_BUDGET) return
+    logged++
+    const text = line.length > STDERR_LINE_MAX_CHARS ? `${line.slice(0, STDERR_LINE_MAX_CHARS)}…` : line
+    logger.debug('MCP server stderr', { name, line: text })
+  }
+  stream.on('data', (chunk: Buffer | string) => {
+    buffered += chunk.toString()
+    const lines = buffered.split(/\r?\n/)
+    buffered = lines.pop() ?? ''
+    for (const line of lines) emit(line)
+    // A server writing without newlines must not grow the buffer without bound.
+    if (buffered.length > STDERR_LINE_MAX_CHARS) {
+      emit(buffered)
+      buffered = ''
+    }
+  })
+  stream.on('error', () => {
+    /* stderr stream closed — nothing to drain */
+  })
+}
+
 /**
  * Effective SDK request timeout in seconds.
  *
@@ -104,20 +194,26 @@ export class McpManager {
     const entry = this.servers.get(name)
     if (!entry) return
 
+    let client: Client | undefined
+    let transport: Transport | null = null
     try {
       await this.disconnectServer(name)
 
-      const client = new Client({ name: 'openfox-mcp', version: '2.0.0' })
-      let transport: Transport | null = null
+      client = new Client({ name: 'openfox-mcp', version: '2.0.0' })
 
       if (entry.config.transport === 'stdio') {
         if (!entry.config.command) throw new Error('command is required for stdio transport')
-        transport = new StdioClientTransport({
+        const stdioTransport = new StdioClientTransport({
           command: entry.config.command,
           ...(entry.config.args ? { args: entry.config.args } : {}),
           ...(entry.config.env ? { env: entry.config.env } : {}),
+          // Pipe stderr so it can be drained: an unread pipe deadlocks a chatty
+          // server once the OS buffer fills (the child blocks on write and stops
+          // answering JSON-RPC). drainStderr reads it forever, bounded in logging.
           stderr: 'pipe',
         })
+        drainStderr(stdioTransport as unknown as Transport, name)
+        transport = stdioTransport
       } else if (entry.config.transport === 'http') {
         if (!entry.config.url) throw new Error('url is required for http transport')
         const httpOpts: StreamableHTTPClientTransportOptions = {}
@@ -165,9 +261,14 @@ export class McpManager {
         configurable: true,
       })
 
-      await client.connect(transport)
+      const connectTimeout = connectTimeoutMs(entry.config.timeout)
+      await withConnectTimeout(client.connect(transport, { timeout: connectTimeout }), connectTimeout, 'MCP connect')
 
-      const { tools: mcpTools } = await client.listTools()
+      const { tools: mcpTools } = await withConnectTimeout(
+        client.listTools(undefined, { timeout: connectTimeout }),
+        connectTimeout,
+        'MCP tools/list',
+      )
 
       const disabledSet = new Set(entry.config.disabledTools ?? [])
       const tools: McpToolInfo[] = mcpTools.map((t) => {
@@ -186,6 +287,28 @@ export class McpManager {
       entry.transport = transport
       entry.state = { name, config: entry.config, status: 'connected', tools, estimatedTokens: totalTokens }
 
+      // A server that dies after a successful handshake must not keep a dead client around:
+      // clear it on close so tool calls fail immediately (`is not connected`) instead of
+      // hanging until their timeout. disconnectServer clears entry.client first, so a
+      // user-initiated disconnect does not trip this.
+      const connectedClient = client
+      connectedClient.onclose = () => {
+        if (entry.client !== connectedClient) return
+        entry.client = undefined
+        entry.transport = null
+        const previous = entry.state
+        entry.state = {
+          name,
+          config: entry.config,
+          status: 'error',
+          tools: previous.tools,
+          estimatedTokens: previous.estimatedTokens,
+          error: 'Connection closed',
+        }
+        logger.warn('MCP server connection closed', { name })
+        this.onServersChanged?.()
+      }
+
       // Update cache with raw tool definitions (without enabled state)
       const cachedTools: CachedToolInfo[] = tools.map((t) => ({
         name: t.name,
@@ -202,6 +325,9 @@ export class McpManager {
       const msg = error instanceof Error ? error.message : String(error)
       logger.error('Failed to connect MCP server', { name, error: msg })
 
+      await closeQuietly(client, transport)
+      entry.client = undefined
+      entry.transport = null
       // Fall back to cached tools if available
       const cachedTools = entry.config.cachedTools
       if (cachedTools && cachedTools.length > 0) {
@@ -225,13 +351,21 @@ export class McpManager {
   async disconnectServer(name: string): Promise<void> {
     const entry = this.servers.get(name)
     if (!entry) return
+    // Detach first so the client's onclose handler (which reports a dropped connection)
+    // does not treat a deliberate disconnect as an unexpected error.
+    const client = entry.client
+    const transport = entry.transport
+    entry.client = undefined
+    entry.transport = null
     try {
-      await entry.client?.close()
+      if (client) {
+        await client.close()
+      } else if (transport) {
+        await closeQuietly(undefined, transport)
+      }
     } catch {
       /* ignore close errors */
     }
-    entry.client = undefined
-    entry.transport = null
     entry.state = { name, config: entry.config, status: 'disconnected', tools: [], estimatedTokens: 0 }
   }
 
@@ -288,15 +422,29 @@ export class McpManager {
     serverName: string,
     toolName: string,
     args: Record<string, unknown>,
+    signal?: AbortSignal,
   ): Promise<{ success: boolean; output?: string; error?: string }> {
     const entry = this.servers.get(serverName)
     if (!entry) return { success: false, error: `MCP server '${serverName}' not found` }
 
     if (!entry.client) return { success: false, error: `MCP server '${serverName}' is not connected` }
+    if (signal?.aborted) return { success: false, error: 'Tool execution was interrupted by user' }
     const timeoutSeconds = effectiveRequestTimeoutSeconds(entry.config.timeout, args)
     const timeoutMs = timeoutSeconds * 1000
     const controller = new AbortController()
     let timer: NodeJS.Timeout | undefined
+    let rejectSignal: ((reason: Error) => void) | undefined
+    const signalPromise = signal
+      ? new Promise<never>((_, reject) => {
+          rejectSignal = reject
+        })
+      : undefined
+    const onCallerAbort = () => {
+      const reason = new Error('Tool execution was interrupted by user')
+      controller.abort(reason)
+      rejectSignal?.(reason)
+    }
+    signal?.addEventListener('abort', onCallerAbort, { once: true })
     const timeoutPromise = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         // Aborting makes the SDK cancel the in-flight request (cancelled notification to the
@@ -315,9 +463,11 @@ export class McpManager {
             signal: controller.signal,
           }),
           timeoutPromise,
+          ...(signalPromise ? [signalPromise] : []),
         ])
       } finally {
         if (timer) clearTimeout(timer)
+        signal?.removeEventListener('abort', onCallerAbort)
       }
       const content = result.content as Array<{ type: string; text?: string }>
       const textParts = content.filter((c) => c.type === 'text').map((c) => c.text)
