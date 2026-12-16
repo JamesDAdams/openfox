@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.1.0 - 2026-12-16
+
+### Features
+
+- **Storage section in Advanced settings** — shows the disk usage of the OpenFox data directory, broken down by category (conversations, database, backups, plugins, config, …).
+- **Per-plugin storage detail** — the Plugins row expands to list each installed plugin with its own size, largest first.
+- **Safe conversation pruning** — old conversations can be deleted from the UI after a confirmation: a backup is taken first, the current session and sessions with a live turn are kept, and `olderThanDays` has a 7-day floor.
+- **Pruning is operator-only** — agent tools cannot reach the prune flow (blocked in shell, background processes and web_fetch, plus a single-use confirmation token required by the endpoint).
+
+### Enhancements
+
+- **Disk space is reclaimed in the background** — the post-delete VACUUM runs after the response instead of locking the live database during the request.
+- **Prune results are auditable** — the response reports the deleted ids, the kept (protected) ids, the backup id and whether the reclaim was scheduled.
+
 ## 3.0.3 - 2026-12-16
 
 ### Bug Fixes
