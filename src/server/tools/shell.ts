@@ -12,6 +12,7 @@ import {
 } from './path-security.js'
 import { terminateProcessTree } from '../utils/process-tree.js'
 import { stripTailPipe } from './shell-tail.js'
+import { AGENT_ORIGIN_ENV, PRUNE_NOT_ALLOWED_MESSAGE, referencesPruneEndpoint } from '../backup/prune-guard.js'
 
 /**
  * Check if a command performs a Git mutation that changes branches or workspace state.
@@ -101,6 +102,10 @@ export const runCommandTool = createTool<RunCommandArgs>(
         // LLM-facing (rendered into the tool content) — English by design.
         'Use background_process tool (action: "start") for background/long-running commands instead of \'&\'. See the tool description for details.',
       )
+    }
+
+    if (referencesPruneEndpoint(args.command)) {
+      return helpers.error(PRUNE_NOT_ALLOWED_MESSAGE)
     }
 
     // Detect Git mutations (checkout, switch, branch creation, etc.)
@@ -228,7 +233,7 @@ function executeCommand(
       return
     }
 
-    const proc = spawnShellProcess(command, cwd, signal, true)
+    const proc = spawnShellProcess(command, cwd, signal, true, { [AGENT_ORIGIN_ENV]: '1' })
     const stdoutDecoder = createUtf8StreamDecoder()
     const stderrDecoder = createUtf8StreamDecoder()
     let stdout = ''

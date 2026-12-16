@@ -14,6 +14,7 @@ import { useUpdateStore } from '../../../stores/update'
 import { AutoUpdateModal } from '../../AutoUpdateModal'
 import { ChangelogModal } from '../../ChangelogModal'
 import { BackupsSection } from '../BackupsSection'
+import { StorageUsageSection } from '../StorageUsageSection'
 import { UpdateChannelSection } from '../UpdateChannelSection'
 import { useAgents } from '../../../hooks/useAgents'
 
@@ -284,6 +285,8 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
       <ChangelogModal isOpen={showChangelogModal} onClose={() => setShowChangelogModal(false)} />
       <hr className="border-border" />
       <BackupsSection channel={updateChannel} />
+      <hr className="border-border" />
+      <StorageUsageSection />
       <hr className="border-border" />
       <div>
         <h3 className="text-sm font-medium text-text-primary mb-1">

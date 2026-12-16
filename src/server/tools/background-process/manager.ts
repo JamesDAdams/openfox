@@ -1,6 +1,7 @@
 import type { ServerMessage, BackgroundProcess } from '../../../shared/protocol.js'
 import * as store from './store.js'
 import { spawnShell } from '../../utils/shell.js'
+import { AGENT_ORIGIN_ENV } from '../../backup/prune-guard.js'
 import { killProcessTree } from '../../utils/process-tree.js'
 import { createUtf8StreamDecoder } from '../../utils/utf8.js'
 
@@ -49,6 +50,7 @@ export function startProcessCommand(processId: string, sessionId: string, comman
   const child = spawnShell(command, {
     cwd,
     detached: true,
+    env: { [AGENT_ORIGIN_ENV]: '1' },
   })
 
   proc.pid = child.pid ?? null

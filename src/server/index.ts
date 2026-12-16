@@ -15,7 +15,7 @@ import { initEventStore, getEventStore, combineEventsWithSnapshot } from './even
 import { buildMessagesFromStoredEvents } from './events/folding.js'
 import { provideAnswer, getPendingQuestionsForSession } from './tools/ask.js'
 import { providePathConfirmation, getPendingConfirmationsBySession } from './tools/path-security.js'
-import { setIdleSkipPredicate } from './session/active-turns.js'
+import { listActiveTurnSessionIds, setIdleSkipPredicate } from './session/active-turns.js'
 import './llm/proxy.js'
 import { detectModel, getLlmStatus, getBackendDisplayName } from './llm/index.js'
 import { detectBackendFromUrl } from './llm/backend.js'
@@ -3576,6 +3576,27 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
           return null
         }
       },
+      deleteSession: (sessionId) => {
+        try {
+          sessionManager.deleteSession(sessionId)
+        } catch (err) {
+          logger.error('Failed to delete session during prune', {
+            sessionId,
+            error: err instanceof Error ? err.message : String(err),
+          })
+          throw err
+        }
+      },
+      onSessionsDeleted: (sessionIds) => {
+        for (const sessionId of sessionIds) {
+          wssExports.broadcastAll({
+            type: 'session.deleted',
+            sessionId,
+            payload: { sessionId },
+          })
+        }
+      },
+      getActiveTurnSessionIds: () => listActiveTurnSessionIds(),
     }),
   )
 

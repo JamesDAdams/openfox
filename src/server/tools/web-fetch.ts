@@ -2,6 +2,7 @@ import TurndownService from 'turndown'
 import { createTool, buildSignal } from './tool-helpers.js'
 import { OUTPUT_LIMITS } from './types.js'
 import { isPdfBuffer, extractPdfText, processPdfContent, formatPdfErrorMessage } from './pdf-utils.js'
+import { AGENT_ORIGIN_HEADER, PRUNE_NOT_ALLOWED_MESSAGE, PRUNE_ENDPOINT_FRAGMENT } from '../backup/prune-guard.js'
 
 const MAX_RESPONSE_SIZE = 5 * 1024 * 1024 // 5MB
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -92,6 +93,10 @@ export const webFetchTool = createTool<WebFetchArgs>(
       return helpers.error('URL must start with http:// or https://')
     }
 
+    if (url.includes(PRUNE_ENDPOINT_FRAGMENT)) {
+      return helpers.error(PRUNE_NOT_ALLOWED_MESSAGE)
+    }
+
     const timeoutMs = (args.timeout ?? DEFAULT_TIMEOUT_MS / 1000) * 1000
     const signal = buildSignal(timeoutMs, context.signal)
 
@@ -99,6 +104,7 @@ export const webFetchTool = createTool<WebFetchArgs>(
       'User-Agent': USER_AGENT,
       Accept: buildAcceptHeader(format),
       'Accept-Language': 'en-US,en;q=0.9',
+      [AGENT_ORIGIN_HEADER]: '1',
     }
 
     const initial = await fetch(url, { signal, headers })

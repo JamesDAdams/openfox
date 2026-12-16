@@ -1,6 +1,7 @@
 import { createTool } from '../tool-helpers.js'
 import * as manager from './manager.js'
 import * as store from './store.js'
+import { PRUNE_NOT_ALLOWED_MESSAGE, referencesPruneEndpoint } from '../../backup/prune-guard.js'
 
 export interface BackgroundProcessToolArgs {
   action: 'start' | 'stop' | 'list' | 'status' | 'logs'
@@ -86,6 +87,10 @@ These processes run independently of agent turns and persist across session comp
 
     switch (args.action) {
       case 'start': {
+        if (args.command && referencesPruneEndpoint(args.command)) {
+          return helpers.error(PRUNE_NOT_ALLOWED_MESSAGE)
+        }
+
         const count = store.getSessionProcessCount(sessionId)
         const maxPerSession = store.getMaxPerSession()
 

@@ -33,6 +33,8 @@ import type {
 } from '@shared/types.js'
 import type { WorkspaceConfig as SharedWorkspaceConfig } from '@shared/workspace.js'
 import type { DevServerConfig, DevServerStatus } from '@shared/dev-server.js'
+import type { ConversationsStorage, StorageBreakdownEntry, StoragePruneResult } from '@shared/storage.js'
+import { PRUNE_CALLER_SESSION_HEADER } from '@shared/storage.js'
 
 export interface AgentsData {
   defaults: AgentInfo[]
@@ -638,6 +640,49 @@ export async function restoreBackupById(id: string): Promise<{ requiresRestart: 
   if (!res.ok) throw new Error(`Failed to restore backup (${res.status})`)
   const data = (await res.json()) as { requiresRestart?: boolean }
   return { requiresRestart: data.requiresRestart ?? false }
+}
+
+export interface StorageUsageData {
+  totalBytes: number
+  rootDir: string
+  breakdown: StorageBreakdownEntry[]
+  conversations: ConversationsStorage
+  plugins: { name: string; bytes: number }[]
+}
+
+export async function fetchStorageUsage(): Promise<StorageUsageData> {
+  const res = await authFetch('/api/backups/storage')
+  if (!res.ok) throw new Error(`Failed to load storage usage (${res.status})`)
+  return (await res.json()) as StorageUsageData
+}
+
+/** Disk usage breakdown of the OpenFox data dir, consumed by Advanced settings. */
+export const storageUsageResource = resource<StorageUsageData, []>({
+  key: () => 'backups:storage',
+  fetch: fetchStorageUsage,
+})
+
+export async function pruneOldSessionsByAge(
+  olderThanDays: number,
+  callerSessionId?: string | null,
+): Promise<StoragePruneResult> {
+  const confirmRes = await authFetch('/api/backups/storage/prune/confirmation', { method: 'POST' })
+  if (!confirmRes.ok) throw new Error(`Failed to confirm prune (${confirmRes.status})`)
+  const { token } = (await confirmRes.json()) as { token: string }
+
+  const res = await authFetch('/api/backups/storage/prune', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-openfox-prune-confirmation': token,
+      ...(callerSessionId ? { [PRUNE_CALLER_SESSION_HEADER]: callerSessionId } : {}),
+    },
+    body: JSON.stringify({ olderThanDays }),
+  })
+  if (!res.ok) throw new Error(`Failed to prune old sessions (${res.status})`)
+  const result = (await res.json()) as StoragePruneResult
+  await Promise.all([storageUsageResource.refresh(), backupsResource.refresh()])
+  return result
 }
 
 /** Persist a setting: PUT, then write the server-confirmed value through so

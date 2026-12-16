@@ -420,6 +420,36 @@ describe('run_command LLM-facing errors under fr locale (module mock forces disp
   }, 15000)
 })
 
+describe('run_command refuses operator-only storage prune endpoint', () => {
+  let tempDir: string
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'shell-prune-guard-test-'))
+  })
+
+  afterEach(async () => {
+    await rm(tempDir, { recursive: true, force: true })
+  })
+
+  it('refuses a curl call to the prune endpoint before spawning anything', async () => {
+    const result = await runCommandTool.execute(
+      { command: 'curl -X POST http://localhost:3111/api/backups/storage/prune -d "{}"', timeout: 10000 },
+      baseContext(tempDir),
+    )
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('reserved to the operator')
+  })
+
+  it('marks spawned shells with the agent-origin env var', async () => {
+    const result = await runCommandTool.execute(
+      { command: 'node -e "console.log(process.env.OPENFOX_AGENT_ORIGIN)"', timeout: 10000 },
+      baseContext(tempDir),
+    )
+    expect(result.success).toBe(true)
+    expect(result.output).toContain('1')
+  })
+})
+
 function baseContext(tempDir: string): ToolContext {
   return {
     sessionManager: {

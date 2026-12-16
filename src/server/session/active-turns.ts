@@ -53,6 +53,11 @@ export function hasActiveTurn(sessionId: string): boolean {
   return activeTurns.has(sessionId)
 }
 
+/** Session ids with a live turn right now — protected from pruning. */
+export function listActiveTurnSessionIds(): string[] {
+  return [...activeTurns.keys()]
+}
+
 export function getActiveTurn(sessionId: string): { startedAt: number; lastActivityAt: number } | undefined {
   const turn = activeTurns.get(sessionId)
   if (!turn) return undefined
