@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.2.0 - 2026-12-16
+
+### Features
+
+- **Whitelist danger levels are built in** — `whitelist` and `whitelist_only` now ship in the core with no plugin to install, and are listed alongside Normal and Dangerous in the selector, quick actions and project settings.
+- **Whitelist settings live in the core** — the allowed external paths and the AI-facing rejection message are core settings, edited from the Project Settings modal and exposed at `GET/PUT /api/whitelist`.
+- **Built-in levels cannot be shadowed** — a plugin registering `whitelist` or `whitelist_only` is ignored, so the core evaluation always applies.
+- **Automatic migration from the plugin** — `openfox-whitelist` settings are copied into the core keys and the superseded plugin is disabled on upgrade.
+- **`openfox-whitelist` is gone from the plugin registry** — it is no longer offered for installation now that the core provides the levels.
+
+### Bug Fixes
+
+- **`whitelist_only` no longer asks for confirmation** — access outside the project and the whitelist is now denied automatically with the configured message instead of popping up the approval dialog.
+- **Whitelisted paths match again** — entries are compared after symlink canonicalization on both sides, so `~`-relative, symlinked and `/tmp` ↔ `/private/tmp` paths are recognised.
+- **Project settings apply without a round-trip** — the project is resolved from the session when the caller does not pass it, so project-scoped whitelists no longer fall back to the global one.
+
+### Enhancements
+
+- **Settings forms share one save row** — the Save/Saved button is a single component reused by plugin and whitelist settings.
+
 ## 3.1.0 - 2026-12-16
 
 ### Features
