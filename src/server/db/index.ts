@@ -496,5 +496,83 @@ function runMigrations(db: Database.Database): void {
     )
   `)
 
+  // Migration: whitelist settings used to live in the openfox-whitelist plugin.
+  // They are now core settings; copy the plugin rows over so existing
+  // installations keep their configured paths and rejection message.
+  migrateWhitelistPluginSettings(db)
+
   logger.info('Database migrations completed')
+}
+
+/**
+ * Copy `plugin.openfox-whitelist.<scope>.(whitelistPaths|rejectionMessage)`
+ * rows into the core whitelist settings keys. Idempotent: an existing core
+ * value always wins, and the legacy rows are left in place so a downgrade
+ * still finds them.
+ */
+function migrateWhitelistPluginSettings(db: Database.Database): void {
+  const LEGACY_PREFIX = 'plugin.openfox-whitelist.'
+  const LEGACY_KEY_MAP: Record<string, string> = {
+    whitelistPaths: 'whitelist.paths',
+    rejectionMessage: 'whitelist.rejectionMessage',
+  }
+
+  const rows = db.prepare(`SELECT key, value FROM settings WHERE key LIKE ?`).all(`${LEGACY_PREFIX}%`) as {
+    key: string
+    value: string
+  }[]
+
+  // Only an installation that actually configured the plugin needs the
+  // superseded entry disabled; a fresh database has nothing to clean up.
+  if (rows.length === 0) return
+
+  for (const row of rows) {
+    // plugin.openfox-whitelist.<global|project.<id>>.<field>
+    const rest = row.key.slice(LEGACY_PREFIX.length)
+    const fieldStart = rest.lastIndexOf('.')
+    if (fieldStart <= 0) continue
+    const field = rest.slice(fieldStart + 1)
+    const scopeSegment = rest.slice(0, fieldStart)
+    const coreField = LEGACY_KEY_MAP[field]
+    if (!coreField || !scopeSegment) continue
+    if (scopeSegment !== 'global' && !scopeSegment.startsWith('project.')) continue
+
+    const targetKey = `${coreField}.${scopeSegment}`
+    const existing = db.prepare(`SELECT value FROM settings WHERE key = ?`).get(targetKey) as
+      { value: string } | undefined
+    if (existing) continue
+
+    const now = new Date().toISOString()
+    db.prepare(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)`).run(targetKey, row.value, now)
+  }
+
+  disableSupersededWhitelistPlugin(db)
+}
+
+/**
+ * The core now ships the whitelist danger levels, so the `openfox-whitelist`
+ * plugin is superseded: any installed copy would only re-register levels the
+ * registry already owns. Add it to `plugin.disabled` once, so it stops loading
+ * without touching the user's files. Idempotent.
+ */
+function disableSupersededWhitelistPlugin(db: Database.Database): void {
+  const SUPERSEDED = 'openfox-whitelist'
+  const DISABLED_KEY = 'plugin.disabled'
+  const row = db.prepare(`SELECT value FROM settings WHERE key = ?`).get(DISABLED_KEY) as { value: string } | undefined
+  let disabled: string[] = []
+  if (row) {
+    try {
+      const parsed = JSON.parse(row.value) as unknown
+      if (Array.isArray(parsed)) disabled = parsed.filter((id): id is string => typeof id === 'string')
+    } catch {
+      return
+    }
+  }
+  if (disabled.includes(SUPERSEDED)) return
+  const now = new Date().toISOString()
+  db.prepare(
+    `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+  ).run(DISABLED_KEY, JSON.stringify([...disabled, SUPERSEDED]), now)
+  logger.info('Disabled superseded openfox-whitelist plugin: whitelist danger levels are built in')
 }

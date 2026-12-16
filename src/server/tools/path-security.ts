@@ -6,6 +6,8 @@ import { createChatPathConfirmationMessage } from '../ws/protocol.js'
 import { getEventStore } from '../events/index.js'
 import { getPlatformShell } from '../utils/platform.js'
 import { evaluatePluginPathAccess } from '../plugins/danger-levels.js'
+import { evaluateWhitelistPathAccess } from './whitelist.js'
+import { getSessionProjectId } from '../db/sessions.js'
 
 // ===========================================================================
 // Constants
@@ -1441,6 +1443,43 @@ export function extractGitNoVerify(command: string): boolean {
 // ===========================================================================
 
 /**
+ * Resolve the project of a session, tolerating an uninitialized database
+ * (tests, early boot) by returning `undefined` instead of throwing.
+ */
+function resolveSessionProjectId(sessionId: string): string | undefined {
+  try {
+    return getSessionProjectId(sessionId)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Resolve the decision of a danger level for the paths that need confirmation.
+ * Built-in whitelist levels are evaluated first; plugin-provided levels are
+ * only consulted when the id is not a built-in one.
+ */
+async function evaluateDangerLevelDecision(
+  dangerLevelId: string,
+  context: {
+    paths: string[]
+    workdir: string
+    sessionId: string
+    projectId?: string | undefined
+    tool: string
+    command?: string | undefined
+  },
+): Promise<{ action: 'allow' } | { action: 'deny'; message?: string } | { action: 'ask' } | undefined> {
+  // Project-scoped whitelists (and plugin settings) need the project even when
+  // the caller did not thread it through — resolve it from the session row.
+  const projectId = context.projectId ?? resolveSessionProjectId(context.sessionId)
+  const resolved = { ...context, ...(projectId ? { projectId } : {}) }
+  const builtIn = await evaluateWhitelistPathAccess(dangerLevelId, resolved.paths, projectId)
+  if (builtIn) return builtIn
+  return evaluatePluginPathAccess(dangerLevelId, resolved)
+}
+
+/**
  * Auto-resolve path access without prompting (night mode and sub-agents).
  * Dangerous auto-approves and adds the paths to the session allowlist; a
  * plugin-provided danger level defers to the plugin's decision; anything else
@@ -1465,7 +1504,7 @@ async function autoResolvePathAccess(
   }
 
   if (dangerLevel && dangerLevel !== 'normal' && dangerLevel !== 'dangerous') {
-    const decision = await evaluatePluginPathAccess(dangerLevel, {
+    const decision = await evaluateDangerLevelDecision(dangerLevel, {
       paths: allPaths,
       workdir,
       sessionId,
@@ -1642,7 +1681,7 @@ export async function requestPathAccess(
 
   // Custom plugin danger level evaluation
   if (dangerLevel && dangerLevel !== 'normal') {
-    const decision = await evaluatePluginPathAccess(dangerLevel, {
+    const decision = await evaluateDangerLevelDecision(dangerLevel, {
       paths: allPathsNeedingConfirmation,
       workdir,
       sessionId,

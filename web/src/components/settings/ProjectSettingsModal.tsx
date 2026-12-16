@@ -22,6 +22,8 @@ import { useT } from '../../hooks/useT'
 import { usePlugins } from '../../hooks/usePlugins'
 import { useLocalizedString } from '../../hooks/useLocalizedString'
 import { PluginSettingsForm } from '../plugins/PluginSettingsForm'
+import { WhitelistSettingsForm } from './WhitelistSettingsForm'
+import { CORE_PLUGIN_ID } from '@shared/danger-levels.js'
 import { PluginZone } from '../plugins/PluginZone'
 
 interface ProjectSettingsModalProps {
@@ -515,6 +517,13 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
           {(() => {
             const activeDl = pluginDangerLevels.find((d) => d.id === dangerLevel)
             if (!activeDl) return null
+            if (activeDl.pluginId === CORE_PLUGIN_ID) {
+              return (
+                <div className="mt-3 p-3 bg-bg-secondary border border-border rounded-lg">
+                  <WhitelistSettingsForm projectId={project.id} dangerLevel={dangerLevel} />
+                </div>
+              )
+            }
             return (
               <div className="mt-3 p-3 bg-bg-secondary border border-border rounded-lg">
                 <PluginSettingsForm

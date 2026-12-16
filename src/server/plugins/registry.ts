@@ -38,6 +38,7 @@ import type {
   PluginUiSection,
 } from '../../shared/plugin.js'
 import { EMPTY_PLUGIN_CONTRIBUTIONS } from '../../shared/plugin.js'
+import { builtInDangerLevelViews, isWhitelistDangerLevel } from '../../shared/danger-levels.js'
 import { registerPluginTransitionHandler, unregisterPluginTransitionHandlers } from './transition-handlers.js'
 
 type Kind =
@@ -204,6 +205,9 @@ export class PluginRegistry implements ProviderPluginRegistry, PluginRegistryCon
   }
 
   registerDangerLevel(dangerLevel: PluginDangerLevel): void {
+    // The core ships the whitelist levels itself; a plugin re-registering the
+    // same id would shadow the built-in evaluation and duplicate the UI entry.
+    if (isWhitelistDangerLevel(dangerLevel.id)) return
     this.register('dangerLevel', dangerLevel.id, dangerLevel)
   }
 
@@ -335,13 +339,16 @@ export class PluginRegistry implements ProviderPluginRegistry, PluginRegistryCon
         ...entry.value,
         pluginId: entry.pluginId,
       })),
-      dangerLevels: this.listOwned<PluginDangerLevel>('dangerLevel').map((entry) => ({
-        id: entry.value.id,
-        pluginId: entry.pluginId,
-        label: entry.value.label,
-        ...(entry.value.description ? { description: entry.value.description } : {}),
-        ...(entry.value.badgeTone ? { badgeTone: entry.value.badgeTone } : {}),
-      })),
+      dangerLevels: [
+        ...builtInDangerLevelViews(),
+        ...this.listOwned<PluginDangerLevel>('dangerLevel').map((entry) => ({
+          id: entry.value.id,
+          pluginId: entry.pluginId,
+          label: entry.value.label,
+          ...(entry.value.description ? { description: entry.value.description } : {}),
+          ...(entry.value.badgeTone ? { badgeTone: entry.value.badgeTone } : {}),
+        })),
+      ],
       workflowStepTypes: this.listOwned<PluginWorkflowStepType>('workflowStepType').map((entry) => ({
         id: entry.value.id,
         pluginId: entry.pluginId,

@@ -42,8 +42,9 @@ describe('Plugin Danger Levels & Security Policies', () => {
     expect(summary.dangerLevels).toBe(1)
 
     const ui = registry.getUiContributions()
-    expect(ui.dangerLevels).toHaveLength(1)
-    expect(ui.dangerLevels?.[0]).toEqual({
+    // The core ships the built-in whitelist levels; the plugin level is appended.
+    expect(ui.dangerLevels?.map((level) => level.id)).toEqual(['whitelist', 'whitelist_only', 'custom-safe'])
+    expect(ui.dangerLevels?.find((level) => level.id === 'custom-safe')).toEqual({
       id: 'custom-safe',
       pluginId: 'test-plugin',
       label: { en: 'Custom Safe', fr: 'Personnalisé Sûr' },

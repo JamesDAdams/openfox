@@ -10,6 +10,7 @@ import { Toggle } from '../shared/Toggle'
 import { InfoHint } from '../shared/InfoHint'
 import { PlusIcon, TrashIcon, OpenExternalIcon, FolderIcon } from '../shared/icons'
 import { DirectoryBrowser } from '../shared/DirectoryBrowser'
+import { SettingsSaveRow } from '../shared/SettingsSaveRow'
 import type {
   LocalizedString,
   PluginBadgeTone,
@@ -666,11 +667,7 @@ export function PluginSettingsForm({
         })}
       </div>
       {error ? <p className="text-xs text-accent-error">{error}</p> : null}
-      <div className="flex justify-end">
-        <Button variant="primary" size="sm" onClick={() => void saveValues(values)}>
-          {saved ? t({ en: 'Saved', fr: 'Enregistré' }) : t({ en: 'Save', fr: 'Enregistrer' })}
-        </Button>
-      </div>
+      <SettingsSaveRow saved={saved} onSave={() => void saveValues(values)} />
       {browsingField ? (
         <DirectoryBrowser
           onSelect={(selectedPath) => {

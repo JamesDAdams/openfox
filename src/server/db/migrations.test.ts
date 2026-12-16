@@ -320,4 +320,129 @@ describe('db migrations', () => {
 
     db.close()
   })
+
+  describe('whitelist settings migration', () => {
+    it('copies legacy plugin whitelist settings into core settings keys', () => {
+      const config = loadConfig()
+      config.database.path = dbPath
+      initDatabase(config)
+
+      const db = new Database(dbPath)
+      const now = new Date().toISOString()
+      const insert = db.prepare(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)`)
+      insert.run(
+        'plugin.openfox-whitelist.project.proj-1.whitelistPaths',
+        JSON.stringify('/Users/me/Library/Application Support/openfox-dev'),
+        now,
+      )
+      insert.run('plugin.openfox-whitelist.global.rejectionMessage', JSON.stringify('Legacy refusal'), now)
+      insert.run('unrelated.setting', 'keep-me', now)
+      db.close()
+
+      closeDatabase()
+      const config2 = loadConfig()
+      config2.database.path = dbPath
+      initDatabase(config2)
+
+      const migrated = new Database(dbPath)
+      const rows = migrated
+        .prepare(`SELECT key, value FROM settings WHERE key LIKE 'whitelist.%' ORDER BY key`)
+        .all() as { key: string; value: string }[]
+      expect(rows).toEqual([
+        {
+          key: 'whitelist.paths.project.proj-1',
+          value: JSON.stringify('/Users/me/Library/Application Support/openfox-dev'),
+        },
+        { key: 'whitelist.rejectionMessage.global', value: JSON.stringify('Legacy refusal') },
+      ])
+
+      // Legacy rows are preserved and unrelated settings untouched.
+      const legacy = migrated
+        .prepare(`SELECT COUNT(*) AS count FROM settings WHERE key LIKE 'plugin.openfox-whitelist.%'`)
+        .get() as { count: number }
+      expect(legacy.count).toBe(2)
+      const untouched = migrated.prepare(`SELECT value FROM settings WHERE key = 'unrelated.setting'`).get() as {
+        value: string
+      }
+      expect(untouched.value).toBe('keep-me')
+
+      // The superseded plugin is disabled so the core levels are not shadowed.
+      const disabled = migrated.prepare(`SELECT value FROM settings WHERE key = 'plugin.disabled'`).get() as {
+        value: string
+      }
+      expect(JSON.parse(disabled.value)).toContain('openfox-whitelist')
+
+      migrated.close()
+    })
+
+    it('keeps other disabled plugins when disabling the superseded whitelist plugin', () => {
+      const config = loadConfig()
+      config.database.path = dbPath
+      initDatabase(config)
+
+      const db = new Database(dbPath)
+      const now = new Date().toISOString()
+      // Seed a legacy plugin row plus an existing disabled entry, dropping the
+      // whitelist entry to simulate a pre-upgrade installation.
+      db.prepare(
+        `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      ).run('plugin.disabled', JSON.stringify(['some-other-plugin']), now)
+      db.prepare(
+        `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      ).run('plugin.openfox-whitelist.global.whitelistPaths', JSON.stringify('/legacy/path'), now)
+      db.close()
+
+      closeDatabase()
+      const config2 = loadConfig()
+      config2.database.path = dbPath
+      initDatabase(config2)
+
+      const migrated = new Database(dbPath)
+      const disabled = migrated.prepare(`SELECT value FROM settings WHERE key = 'plugin.disabled'`).get() as {
+        value: string
+      }
+      expect(JSON.parse(disabled.value)).toEqual(['some-other-plugin', 'openfox-whitelist'])
+
+      // Running the migration again does not duplicate the entry.
+      closeDatabase()
+      const config3 = loadConfig()
+      config3.database.path = dbPath
+      initDatabase(config3)
+      const again = new Database(dbPath)
+      const reRead = again.prepare(`SELECT value FROM settings WHERE key = 'plugin.disabled'`).get() as {
+        value: string
+      }
+      expect(JSON.parse(reRead.value)).toEqual(['some-other-plugin', 'openfox-whitelist'])
+      again.close()
+
+      migrated.close()
+    })
+
+    it('does not overwrite an existing core whitelist setting', () => {
+      const config = loadConfig()
+      config.database.path = dbPath
+      initDatabase(config)
+
+      const db = new Database(dbPath)
+      const now = new Date().toISOString()
+      const insert = db.prepare(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)`)
+      insert.run('whitelist.paths.global', JSON.stringify('/already/configured'), now)
+      insert.run('plugin.openfox-whitelist.global.whitelistPaths', JSON.stringify('/legacy/path'), now)
+      db.close()
+
+      closeDatabase()
+      const config2 = loadConfig()
+      config2.database.path = dbPath
+      initDatabase(config2)
+
+      const migrated = new Database(dbPath)
+      const row = migrated.prepare(`SELECT value FROM settings WHERE key = 'whitelist.paths.global'`).get() as {
+        value: string
+      }
+      expect(row.value).toBe(JSON.stringify('/already/configured'))
+      migrated.close()
+    })
+  })
 })

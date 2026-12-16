@@ -42,9 +42,9 @@ describe('Path Security with Plugin Danger Levels', () => {
   it('auto-approves outside paths when plugin danger level returns allow', async () => {
     setPluginDangerLevels([
       {
-        pluginId: 'whitelist-plugin',
+        pluginId: 'custom-policy-plugin',
         dangerLevel: {
-          id: 'whitelist',
+          id: 'custom_policy',
           label: { en: 'Whitelist Only', fr: 'Liste blanche' },
           evaluatePathAccess: vi.fn().mockResolvedValue({ action: 'allow' }),
         },
@@ -53,7 +53,7 @@ describe('Path Security with Plugin Danger Levels', () => {
 
     const onEvent = vi.fn()
     await expect(
-      requestPathAccess([OUTSIDE_PATH], WORKDIR, SESSION_ID, 'call-1', 'read_file', onEvent, 'whitelist'),
+      requestPathAccess([OUTSIDE_PATH], WORKDIR, SESSION_ID, 'call-1', 'read_file', onEvent, 'custom_policy'),
     ).resolves.toBeUndefined()
 
     // No modal event should be sent
@@ -66,9 +66,9 @@ describe('Path Security with Plugin Danger Levels', () => {
     const customMsg = 'Document outside project is strictly forbidden.'
     setPluginDangerLevels([
       {
-        pluginId: 'whitelist-plugin',
+        pluginId: 'custom-policy-plugin',
         dangerLevel: {
-          id: 'whitelist',
+          id: 'custom_policy',
           label: { en: 'Whitelist Only', fr: 'Liste blanche' },
           evaluatePathAccess: vi.fn().mockResolvedValue({ action: 'deny', message: customMsg }),
         },
@@ -77,14 +77,14 @@ describe('Path Security with Plugin Danger Levels', () => {
 
     const onEvent = vi.fn()
     await expect(
-      requestPathAccess([OUTSIDE_PATH], WORKDIR, SESSION_ID, 'call-2', 'read_file', onEvent, 'whitelist'),
+      requestPathAccess([OUTSIDE_PATH], WORKDIR, SESSION_ID, 'call-2', 'read_file', onEvent, 'custom_policy'),
     ).rejects.toThrow(PathAccessDeniedError)
 
     // No modal event should be sent (immediate rejection without popup)
     expect(onEvent).not.toHaveBeenCalled()
 
     try {
-      await requestPathAccess([OUTSIDE_PATH], WORKDIR, SESSION_ID, 'call-2', 'read_file', onEvent, 'whitelist')
+      await requestPathAccess([OUTSIDE_PATH], WORKDIR, SESSION_ID, 'call-2', 'read_file', onEvent, 'custom_policy')
     } catch (err) {
       expect(err).toBeInstanceOf(PathAccessDeniedError)
       expect((err as PathAccessDeniedError).customMessage).toBe(customMsg)
@@ -95,9 +95,9 @@ describe('Path Security with Plugin Danger Levels', () => {
   it('sub-agent: auto-approves outside paths when plugin danger level returns allow', async () => {
     setPluginDangerLevels([
       {
-        pluginId: 'whitelist-plugin',
+        pluginId: 'custom-policy-plugin',
         dangerLevel: {
-          id: 'whitelist',
+          id: 'custom_policy',
           label: { en: 'Whitelist Only', fr: 'Liste blanche' },
           evaluatePathAccess: vi.fn().mockResolvedValue({ action: 'allow' }),
         },
@@ -113,7 +113,7 @@ describe('Path Security with Plugin Danger Levels', () => {
         'call-sub',
         'read_file',
         onEvent,
-        'whitelist',
+        'custom_policy',
         undefined,
         true,
       ),
@@ -126,9 +126,9 @@ describe('Path Security with Plugin Danger Levels', () => {
     const customMsg = 'Sub-agent denied.'
     setPluginDangerLevels([
       {
-        pluginId: 'whitelist-plugin',
+        pluginId: 'custom-policy-plugin',
         dangerLevel: {
-          id: 'whitelist',
+          id: 'custom_policy',
           label: { en: 'Whitelist Only', fr: 'Liste blanche' },
           evaluatePathAccess: vi.fn().mockResolvedValue({ action: 'deny', message: customMsg }),
         },
@@ -144,7 +144,7 @@ describe('Path Security with Plugin Danger Levels', () => {
         'call-sub-deny',
         'read_file',
         onEvent,
-        'whitelist',
+        'custom_policy',
         undefined,
         true,
       )

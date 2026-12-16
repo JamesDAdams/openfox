@@ -240,6 +240,26 @@ tool at runtime with `available()` (hides it from the model when false), and ret
 step parameters and metadata from those declarative schemas — never add plugin-specific code
 to the core or the web.
 
+## Built-in danger levels
+
+`normal`, `dangerous`, and the built-in whitelist levels ship in the core — no plugin needed:
+
+- `whitelist` and `whitelist_only` are evaluated in `src/server/tools/path-security.ts`
+  (`evaluateDangerLevelDecision`) via `src/server/tools/whitelist.ts`, **before** any
+  plugin-provided level of the same id. A plugin cannot shadow them
+  (`PluginRegistry.registerDangerLevel` ignores those ids).
+- Settings are core settings: `whitelist.paths` / `whitelist.rejectionMessage`, scoped
+  `.global` or `.project.<id>` (project wins). They are exposed through `GET/PUT
+/api/whitelist` (`src/server/routes/whitelist.ts`) and edited in the Project Settings
+  modal (`web/src/components/settings/WhitelistSettingsForm.tsx`).
+- The definitions shared by server and web live in `src/shared/danger-levels.ts`
+  (`BUILT_IN_DANGER_LEVELS`, `CORE_PLUGIN_ID`); the registry prepends them to
+  `contributions.dangerLevels` so the selector/modal pick them up.
+- Whitelist paths are compared after `realpath` canonicalization on **both** sides, so a
+  symlinked or aliased entry (`/tmp` ↔ `/private/tmp`) still matches.
+- The retired `openfox-whitelist` plugin is migrated: its `plugin.openfox-whitelist.*`
+  rows are copied into the core keys and the plugin is appended to `plugin.disabled`.
+
 ## TDD Workflow
 
 When fixing or refactoring: write/update the failing test FIRST, then make it pass.
