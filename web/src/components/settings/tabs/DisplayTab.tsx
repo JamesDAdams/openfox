@@ -166,6 +166,21 @@ const PERF_TOGGLES: ToggleDefinition[] = [
   },
 ]
 
+const SIDEBAR_TOGGLES: ToggleDefinition[] = [
+  {
+    key: SETTINGS_KEYS.DISPLAY_SIDEBAR_EDGE_HOVER,
+    label: {
+      en: 'Reveal collapsed sidebars on screen edge hover',
+      fr: 'Afficher les barres latérales repliées au survol du bord de l’écran',
+    },
+    description: {
+      en: 'When a sidebar is collapsed, hovering the screen edge it sits on reveals it as a floating overlay',
+      fr: 'Lorsqu’une barre latérale est repliée, survoler le bord de l’écran correspondant l’affiche en superposition',
+    },
+    defaultValue: 'false',
+  },
+]
+
 const COMPOSER_TOGGLES: ToggleDefinition[] = [
   {
     key: SETTINGS_KEYS.DISPLAY_MOBILE_FULLSCREEN_COMPOSER,
@@ -190,6 +205,7 @@ export function DisplayTab() {
   const showAgentDefinitions = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_AGENT_DEFINITIONS, 'true')
   const showWorkflowBars = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_WORKFLOW_BARS, 'true')
   const showProjectsAboveSessions = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_PROJECTS_ABOVE_SESSIONS, 'false')
+  const sidebarEdgeHover = useSetting(SETTINGS_KEYS.DISPLAY_SIDEBAR_EDGE_HOVER, 'false')
   const showToolCallStreaming = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_TOOL_CALL_STREAMING, 'false')
   const fullscreenSlashCommand = useSetting(SETTINGS_KEYS.DISPLAY_FULLSCREEN_SLASH_COMMAND, 'false')
   const nativeScrollbars = useSetting(SETTINGS_KEYS.DISPLAY_USE_NATIVE_SCROLLBARS, 'false')
@@ -219,10 +235,11 @@ export function DisplayTab() {
     void setSetting(SETTINGS_KEYS.DISPLAY_MAX_VISIBLE_ITEMS, String(clamped))
   }
 
-  const allToggles = [...FEED_TOGGLES, ...PERF_TOGGLES, ...COMPOSER_TOGGLES]
+  const allToggles = [...FEED_TOGGLES, ...PERF_TOGGLES, ...SIDEBAR_TOGGLES, ...COMPOSER_TOGGLES]
 
   const localValues: Record<string, string> = {
     [SETTINGS_KEYS.DISPLAY_SHOW_PROJECTS_ABOVE_SESSIONS]: showProjectsAboveSessions.value,
+    [SETTINGS_KEYS.DISPLAY_SIDEBAR_EDGE_HOVER]: sidebarEdgeHover.value,
     [SETTINGS_KEYS.DISPLAY_SHOW_TOOL_CALL_STREAMING]: showToolCallStreaming.value,
     [SETTINGS_KEYS.DISPLAY_SHOW_THINKING]: showThinking.value,
     [SETTINGS_KEYS.DISPLAY_SHOW_VERBOSE_TOOL_OUTPUT]: showVerboseToolOutput.value,
@@ -294,6 +311,11 @@ export function DisplayTab() {
           {t({ en: 'Model Selector', fr: 'Sélecteur de modèles' })}
         </h3>
         <ModelSelectorEditor />
+      </div>
+
+      <div className="border-t border-border pt-4">
+        <h3 className="text-sm font-medium text-text-primary mb-4">{t({ en: 'Sidebars', fr: 'Barres latérales' })}</h3>
+        <ToggleList toggles={SIDEBAR_TOGGLES} local={local} onToggle={handleToggle} />
       </div>
 
       <div className="border-t border-border pt-4">

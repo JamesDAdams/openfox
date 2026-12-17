@@ -1,7 +1,7 @@
 # Release Process
 
 > Playbook for AI agents publishing OpenFox releases.
-> Read this before every release to ensure CHANGELOG.md stays accurate and useful.
+> Read this before every release to ensure CHANGELOG.md and CHANGELOG-FR.md stay accurate and useful.
 
 ## Fork releases (`@james_d_adams/openfox`)
 
@@ -27,9 +27,16 @@ package. Everything below still applies, with four differences:
    ```
 
    `.github/workflows/publish.yml` runs typecheck, lint, format, duplicate check, unit
-   tests, build and `verify:pack`, then `npm publish --access public` and creates the
-   GitHub release. `workflow_dispatch` with `dry_run: true` runs everything except the
-   publish.
+   tests, build and `verify:pack`, then `npm publish --access public`, creates the
+   GitHub release and posts the French changelog section (`CHANGELOG-FR.md`) to the
+   Teams channel as an Adaptive Card. `workflow_dispatch` with `dry_run: true` runs
+   everything except the publish.
+
+   The Teams notification needs a second repository secret, `TEAMS_WEBHOOK_URL` — the
+   URL of a Teams Workflow ("When a webhook request is received", `...logic.azure.com/workflows/...`)
+   that posts a card to the release channel. When the secret is empty the step logs and
+   skips without failing the workflow. A tag whose version has no `## X.Y.Z` section in
+   `CHANGELOG-FR.md` fails the step, so write the French section before tagging.
 
    For a local dry run of the packaging steps:
 
@@ -57,13 +64,21 @@ gh release create "$(git describe --tags --abbrev=0)" --generate-notes
 ## Overview
 
 OpenFox ships frequently — 2–3 patch versions per day.
-Each release gets its own section in CHANGELOG.md with three categories:
+Each release gets its own section in **both** changelogs — `CHANGELOG.md` (English,
+shown in the app when the UI locale is English) and `CHANGELOG-FR.md` (French, shown
+in the app when the UI locale is French and posted to the Teams release channel).
+Both use the same three categories, mapped in French:
 
-| Category         | What goes here                                           |
-| ---------------- | -------------------------------------------------------- |
-| **Features**     | Brand-new capabilities, new commands, new UI panels      |
-| **Enhancements** | Improvements to existing features, refactors, perf, docs |
-| **Bug Fixes**    | Defect resolutions, crash fixes, incorrect behavior      |
+| Category         | French heading            | What goes here                                           |
+| ---------------- | ------------------------- | -------------------------------------------------------- |
+| **Features**     | `### Fonctionnalités`     | Brand-new capabilities, new commands, new UI panels      |
+| **Enhancements** | `### Améliorations`       | Improvements to existing features, refactors, perf, docs |
+| **Bug Fixes**    | `### Corrections de bugs` | Defect resolutions, crash fixes, incorrect behavior      |
+
+The in-app changelog (`GET /api/changelog`) serves `CHANGELOG-FR.md` when the
+`display.locale` setting is `fr` (or the client asks `?locale=fr`), otherwise
+`CHANGELOG.md`. A release whose `CHANGELOG-FR.md` section is missing would fall back
+to English in the app and fail the Teams notification step, so never skip it.
 
 ## Workflow
 
@@ -119,7 +134,7 @@ Return ONLY the raw markdown below. No commentary, no summaries.
 
 **Note:** The sub-agent produces a first draft. Expect to adjust categories, merge/split bullets, and trim noise during the validation step — that's normal.
 
-### 3. Write the changelog entry
+### 3. Write the changelog entries (English + French)
 
 Take the sub-agent's output and wrap it in a version heading with the tag's date. Get the date from `git log -1 --format=%as <tag_name>`:
 
@@ -130,6 +145,12 @@ Take the sub-agent's output and wrap it in a version heading with the tag's date
 
 - PDFs with embedded images are now fully understood by the AI...
 ```
+
+Then translate every bullet and category heading into `CHANGELOG-FR.md` (same
+version heading, same order, same bullet count — the French file is a faithful
+translation, not a shorter summary). Keep technical identifiers (`file`, `API`
+names) as-is; translate the user-facing wording. The Teams release message posts
+this French section verbatim.
 
 ### 4. Validate formatting consistency
 
@@ -150,9 +171,10 @@ Show the proposed changelog entry to the user before committing. Say something l
 
 Wait for the user to approve (or request edits). Only proceed once they sign off.
 
-### 6. Prepend to CHANGELOG.md
+### 6. Prepend to both changelogs
 
-Once approved, insert the entry at the top of `CHANGELOG.md` (right after `# Changelog`):
+Once approved, insert the entry at the top of `CHANGELOG.md` (right after `# Changelog`)
+and its French translation at the top of `CHANGELOG-FR.md` (right after `# Journal des modifications`):
 
 ```markdown
 ## 2.0.77 - 2026-07-20
@@ -181,10 +203,10 @@ Once approved, insert the entry at the top of `CHANGELOG.md` (right after `# Cha
 - If a section is empty, omit it entirely (don't write "Features" with nothing under it).
 - Every bullet must use **bold lead-in** followed by `—` (space, em dash, space) then the description. Match the existing formatting exactly — scan the previous entries to confirm consistency before proceeding.
 
-### 7. Commit the changelog
+### 7. Commit the changelogs
 
 ```bash
-git add CHANGELOG.md
+git add CHANGELOG.md CHANGELOG-FR.md
 git commit -m "docs: update changelog for upcoming release"
 ```
 

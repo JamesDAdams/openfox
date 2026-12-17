@@ -35,6 +35,68 @@ function gtVersion(a: string, b: string): boolean {
   return false
 }
 
+export type ChangelogLocale = 'en' | 'fr'
+
+/**
+ * Pick the changelog language: an explicit `locale` query wins, otherwise the
+ * stored `display.locale` setting only applies when it is explicit ('fr').
+ * 'automatic' resolves to 'en' — like the rest of the server, which cannot
+ * know the browser language.
+ */
+export function resolveChangelogLocale(requested: unknown, setting: string | null | undefined): ChangelogLocale {
+  const value = typeof requested === 'string' && requested !== '' ? requested : setting
+  return value === 'fr' ? 'fr' : 'en'
+}
+
+export function changelogFilename(locale: ChangelogLocale): string {
+  return locale === 'fr' ? 'CHANGELOG-FR.md' : 'CHANGELOG.md'
+}
+
+/**
+ * Pick the changelog to serve: the French file when the requested/setting
+ * locale is `fr` and it contains at least one `## X.Y.Z` section, otherwise the
+ * English file. `since` trims the chosen file to the versions newer than it.
+ * Missing/empty files fall back to the English content (never an error).
+ */
+export function selectChangelog(
+  files: { en: string | null; fr: string | null },
+  options: { locale?: unknown; setting?: string | null; since?: string },
+): string {
+  const { locale, setting, since } = options
+  const pick = (content: string | null): string | null => {
+    if (!content || !hasVersionSection(content)) return null
+    return since ? trimChangelog(content, since) : content
+  }
+  const resolved = resolveChangelogLocale(locale, setting)
+  return (resolved === 'fr' ? pick(files.fr) : null) ?? pick(files.en) ?? ''
+}
+
+/** True when the content contains at least one parseable `## X.Y.Z` section. */
+export function hasVersionSection(content: string): boolean {
+  return content.split('\n').some((line) => line.startsWith('## ') && parseVersionHeading(line) !== null)
+}
+
+/** Body of the `## <version>` section (heading included), or null when absent. */
+export function extractVersionSection(content: string, version: string): string | null {
+  const lines = content.split('\n')
+  let start = -1
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!
+    if (line.startsWith('## ') && parseVersionHeading(line) === version) {
+      start = i
+      break
+    }
+  }
+  if (start === -1) return null
+  const out: string[] = []
+  for (let i = start; i < lines.length; i++) {
+    const line = lines[i]!
+    if (i > start && line.startsWith('## ')) break
+    out.push(line)
+  }
+  return out.join('\n').trimEnd()
+}
+
 export function parseVersionHeading(line: string): string | null {
   const match = VERSION_HEADING_RE.exec(line.trimEnd())
   return match ? (match[1] ?? null) : null

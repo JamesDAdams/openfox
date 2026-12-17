@@ -6,6 +6,7 @@ import { useEffect } from 'react'
 import { useScopedPaneState } from '../../stores/session/session-scope'
 import { useResizable } from '../../hooks/useResizable'
 import { useSidebarStore } from '../../stores/sidebar'
+import { useEdgePeek } from '../../hooks/useEdgePeek'
 import { SessionSidebar } from '../plan/SessionSidebar'
 
 interface SessionLayoutProps {
@@ -42,6 +43,8 @@ export function SessionLayout({
   useEffect(() => {
     useSidebarStore.getState().setRightWidth(rightSidebarWidth)
   }, [rightSidebarWidth])
+
+  const edgePeek = useEdgePeek(!criteriaSidebarOpen && !criteriaSidebarOverlay)
 
   return (
     <div className="relative h-full overflow-hidden">
@@ -87,8 +90,31 @@ export function SessionLayout({
               <SessionSidebar workdir={session?.workspace ?? session?.workdir} />
             </ScrollArea>
           </aside>
+        ) : edgePeek.peeking ? (
+          /* Edge-hover peek - floating overlay, persisted state untouched */
+          <aside
+            data-testid="criteria-edge-peek"
+            className="absolute right-0 top-0 z-50 h-full bg-secondary border-l border-border"
+            style={{ width: rightSidebarWidth }}
+            onMouseLeave={edgePeek.hide}
+          >
+            <div className="h-full p-4">
+              <ScrollArea className="h-full [&_.os-viewport]:!flex [&_.os-viewport]:!flex-col">
+                <SessionSidebar workdir={session?.workspace ?? session?.workdir} />
+              </ScrollArea>
+            </div>
+          </aside>
         ) : (
           <aside className="w-0 shrink-0 overflow-hidden border-l-0" />
+        )}
+
+        {edgePeek.active && !edgePeek.peeking && (
+          <div
+            data-testid="criteria-edge-trigger"
+            className="absolute right-0 top-0 h-full w-1 z-40"
+            onMouseEnter={edgePeek.reveal}
+            onMouseLeave={edgePeek.cancelReveal}
+          />
         )}
       </div>
     </div>

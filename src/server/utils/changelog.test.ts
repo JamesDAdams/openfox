@@ -5,7 +5,15 @@
  */
 
 import { describe, it, expect } from 'vitest'
-import { parseVersionHeading, trimChangelog } from './changelog.js'
+import {
+  changelogFilename,
+  extractVersionSection,
+  hasVersionSection,
+  parseVersionHeading,
+  resolveChangelogLocale,
+  selectChangelog,
+  trimChangelog,
+} from './changelog.js'
 
 const FULL = `# Changelog
 
@@ -89,5 +97,80 @@ describe('trimChangelog', () => {
     expect(trimmed).toContain('- Next')
     expect(trimmed).toContain('## Unreleased')
     expect(trimmed).toContain('- Coming soon')
+  })
+})
+
+describe('resolveChangelogLocale', () => {
+  it('honours an explicit request locale over the setting', () => {
+    expect(resolveChangelogLocale('fr', 'en')).toBe('fr')
+    expect(resolveChangelogLocale('en', 'fr')).toBe('en')
+  })
+
+  it('falls back to the display.locale setting when explicit', () => {
+    expect(resolveChangelogLocale(undefined, 'fr')).toBe('fr')
+    expect(resolveChangelogLocale(undefined, 'en')).toBe('en')
+  })
+
+  it('resolves automatic to English, like the rest of the server', () => {
+    expect(resolveChangelogLocale(undefined, 'automatic')).toBe('en')
+    expect(resolveChangelogLocale(undefined, null)).toBe('en')
+    expect(resolveChangelogLocale('', 'automatic')).toBe('en')
+  })
+})
+
+describe('changelogFilename', () => {
+  it('maps each locale to its changelog file', () => {
+    expect(changelogFilename('en')).toBe('CHANGELOG.md')
+    expect(changelogFilename('fr')).toBe('CHANGELOG-FR.md')
+  })
+})
+
+describe('hasVersionSection', () => {
+  it('detects whether the content has a parseable version section', () => {
+    expect(hasVersionSection(FULL)).toBe(true)
+    expect(hasVersionSection('# Journal des modifications')).toBe(false)
+  })
+})
+
+describe('extractVersionSection', () => {
+  it('returns only the requested version section', () => {
+    const section = extractVersionSection(FULL, '2.0.114')
+    expect(section).toBe('## 2.0.114 - 2026-08-10\n\n### Bug Fixes\n\n- Bullet 114')
+  })
+
+  it('returns null for an absent version', () => {
+    expect(extractVersionSection(FULL, '9.9.9')).toBeNull()
+  })
+})
+
+describe('selectChangelog', () => {
+  const EN = '# Changelog\n\n## 3.3.0 - 2026-12-16\n\n### Features\n\n- English bullet\n'
+  const FR = '# Journal des modifications\n\n## 3.3.0 - 2026-12-16\n\n### Fonctionnalités\n\n- Puce française\n'
+
+  it('serves the French file when the resolved locale is fr', () => {
+    expect(selectChangelog({ en: EN, fr: FR }, { locale: 'fr' })).toBe(FR)
+    expect(selectChangelog({ en: EN, fr: FR }, { setting: 'fr' })).toBe(FR)
+  })
+
+  it('serves English when the locale is en or automatic', () => {
+    expect(selectChangelog({ en: EN, fr: FR }, { locale: 'en' })).toBe(EN)
+    expect(selectChangelog({ en: EN, fr: FR }, { setting: 'automatic' })).toBe(EN)
+  })
+
+  it('lets the request locale win over the stored setting', () => {
+    expect(selectChangelog({ en: EN, fr: FR }, { locale: 'fr', setting: 'en' })).toBe(FR)
+    expect(selectChangelog({ en: EN, fr: FR }, { locale: 'en', setting: 'fr' })).toBe(EN)
+  })
+
+  it('falls back to English when the French file is missing or has no version section', () => {
+    expect(selectChangelog({ en: EN, fr: null }, { locale: 'fr' })).toBe(EN)
+    expect(selectChangelog({ en: EN, fr: '# Journal des modifications' }, { locale: 'fr' })).toBe(EN)
+  })
+
+  it('trims the chosen file with since', () => {
+    const frTwo = FR + '\n## 3.2.0 - 2026-12-16\n\n### Améliorations\n\n- Ancienne puce\n'
+    const trimmed = selectChangelog({ en: EN, fr: frTwo }, { locale: 'fr', since: '3.2.0' })
+    expect(trimmed).toContain('- Puce française')
+    expect(trimmed).not.toContain('Ancienne puce')
   })
 })

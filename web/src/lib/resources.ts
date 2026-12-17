@@ -791,6 +791,7 @@ export const SETTINGS_KEYS = {
   DISPLAY_MODEL_FAVORITES: 'display.modelFavorites',
   DISPLAY_MOBILE_FULLSCREEN_COMPOSER: 'display.mobileFullscreenComposer',
   DISPLAY_SHOW_PROJECTS_ABOVE_SESSIONS: 'display.showProjectsAboveSessions',
+  DISPLAY_SIDEBAR_EDGE_HOVER: 'display.sidebarEdgeHover',
   DISPLAY_FULLSCREEN_SLASH_COMMAND: 'display.fullscreenSlashCommand',
   DISPLAY_DANGER_LEVEL_DISPLAY_MODE: 'display.dangerLevelDisplayMode',
   DISPLAY_DANGER_LEVEL_AUTO_LIST: 'display.dangerLevelAutoList',
@@ -836,23 +837,27 @@ export const DISPLAY_SETTINGS_KEYS = [
   SETTINGS_KEYS.DISPLAY_SHOW_TOOL_CALL_STREAMING,
   SETTINGS_KEYS.DISPLAY_FEED_VIRTUALIZATION,
   SETTINGS_KEYS.DISPLAY_SHOW_PROJECTS_ABOVE_SESSIONS,
+  SETTINGS_KEYS.DISPLAY_SIDEBAR_EDGE_HOVER,
   SETTINGS_KEYS.DISPLAY_FULLSCREEN_SLASH_COMMAND,
   SETTINGS_KEYS.DISPLAY_DANGER_LEVEL_DISPLAY_MODE,
   SETTINGS_KEYS.DISPLAY_DANGER_LEVEL_AUTO_LIST,
   SETTINGS_KEYS.DISPLAY_DANGER_LEVEL_AUTO_LIST_THRESHOLD,
 ] as const
 
-export async function fetchChangelog(since?: string): Promise<string> {
-  const url = since ? `/api/changelog?since=${encodeURIComponent(since)}` : '/api/changelog'
-  const res = await authFetch(url)
+export async function fetchChangelog(since?: string, locale?: string): Promise<string> {
+  const params = new URLSearchParams()
+  if (since) params.set('since', since)
+  if (locale) params.set('locale', locale)
+  const query = params.toString()
+  const res = await authFetch(query ? `/api/changelog?${query}` : '/api/changelog')
   if (!res.ok) throw new Error(`Failed to load changelog (${res.status})`)
   const data = (await res.json()) as { content?: string }
   return data.content ?? ''
 }
 
-/** On-demand changelog markdown, keyed by the "since" trim boundary. */
-export const changelogResource = resource<string, [string?]>({
-  key: (since) => `changelog:${since ?? ''}`,
+/** On-demand changelog markdown, keyed by the "since" trim boundary and locale. */
+export const changelogResource = resource<string, [string?, string?]>({
+  key: (since, locale) => `changelog:${since ?? ''}:${locale ?? ''}`,
   fetch: fetchChangelog,
   maxAgeMs: 0,
 })

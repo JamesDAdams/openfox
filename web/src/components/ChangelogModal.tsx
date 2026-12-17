@@ -5,6 +5,7 @@ import { Toggle } from './shared/Toggle'
 import { useT } from '../hooks/useT'
 import { changelogResource, SETTINGS_KEYS, setSetting } from '../lib/resources'
 import { useSetting } from '../hooks/useSetting'
+import { useLocaleStore } from '../stores/locale'
 
 interface ChangelogModalProps {
   isOpen: boolean
@@ -14,6 +15,7 @@ interface ChangelogModalProps {
 
 export function ChangelogModal({ isOpen, onClose, since }: ChangelogModalProps) {
   const t = useT()
+  const locale = useLocaleStore((state) => state.locale)
   const [content, setContent] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const showOnUpdate = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_CHANGELOG_ON_UPDATE, 'true', isOpen).value !== 'false'
@@ -26,11 +28,11 @@ export function ChangelogModal({ isOpen, onClose, since }: ChangelogModalProps) 
       fr: '# Journal des modifications\n\nÉchec du chargement du journal.',
     })
     changelogResource
-      .refresh(since)
+      .refresh(since, locale)
       .then((data) => setContent(data ?? fallback))
       .catch(() => setContent(fallback))
       .finally(() => setLoading(false))
-  }, [isOpen, since, t])
+  }, [isOpen, since, locale, t])
 
   const handleToggleShowOnUpdate = useCallback(() => {
     const newValue = showOnUpdate ? 'false' : 'true'

@@ -108,7 +108,7 @@ Never skip the hooks unless the user explicitly asks.
 
 ### Release
 
-**When asked to publish, read [docs/RELEASE.md](RELEASE.md) and follow the playbook.** It's the single source of truth: changelog generation, version bump, publish, and the merge to `main` (all release work happens on `develop`; `main` only ever receives a successful release).
+**When asked to publish, read [docs/RELEASE.md](RELEASE.md) and follow the playbook.** It's the single source of truth: changelog generation, version bump, publish, and the merge to `main` (all release work happens on `develop`; `main` only ever receives a successful release). Every release writes **both** changelogs — `CHANGELOG.md` (English) and `CHANGELOG-FR.md` (French); the app shows the French one when the UI locale is `fr`, and the Publish workflow posts the French section to the Teams channel (`TEAMS_WEBHOOK_URL` secret).
 
 ## Code Conventions
 
@@ -287,7 +287,7 @@ NEVER modify production configuration files (e.g., `~/.config/openfox/`). These 
 
 **Consumes**: OpenFox plugins (in `openfox-plugins/`), Agent Office (via `openfox-plugins/openfox-agent-office`).
 
-**Consumed by**: all OpenFox plugins (via `openfox/provider` or `openfox/plugin`), `openfox-plugins/openfox-agent-office` (runs Agent Office as a managed sub-process), `agent-office-plugins/agentoffice-openfox` (reverse bridge).
+**Consumed by**: all OpenFox plugins (via `openfox/provider` or `openfox/plugin`), `openfox-plugins/openfox-agent-office` (runs Agent Office as a managed sub-process), and Agent Office itself (`agent-office/src/server/openfox/`, the OpenFox floor/service/task integration and `openfox` agent provider built into its core).
 
 **Touchpoints**:
 

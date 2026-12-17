@@ -421,15 +421,24 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       const fs = await import('node:fs')
       const path = await import('node:path')
       const { fileURLToPath } = await import('node:url')
+      const { changelogFilename: nameFor, selectChangelog } = await import('./utils/changelog.js')
+      const { getSetting, SETTINGS_KEYS } = await import('./db/settings.js')
       const dirname = path.dirname(fileURLToPath(import.meta.url))
-      let changelogPath = path.resolve(dirname, '../CHANGELOG.md')
-      if (!fs.existsSync(changelogPath)) {
-        changelogPath = path.resolve(dirname, '../../CHANGELOG.md')
+      const readChangelog = (name: string): string | null => {
+        for (const candidate of [path.resolve(dirname, `../${name}`), path.resolve(dirname, `../../${name}`)]) {
+          if (fs.existsSync(candidate)) return fs.readFileSync(candidate, 'utf-8')
+        }
+        return null
       }
-      const content = fs.readFileSync(changelogPath, 'utf-8')
-      const since = typeof req.query['since'] === 'string' ? req.query['since'] : undefined
-      const { trimChangelog } = await import('./utils/changelog.js')
-      res.json({ content: since ? trimChangelog(content, since) : content })
+      const content = selectChangelog(
+        { en: readChangelog(nameFor('en')), fr: readChangelog(nameFor('fr')) },
+        {
+          locale: req.query['locale'],
+          setting: getSetting(SETTINGS_KEYS.DISPLAY_LOCALE),
+          ...(typeof req.query['since'] === 'string' ? { since: req.query['since'] } : {}),
+        },
+      )
+      res.json({ content })
     } catch {
       res.json({ content: '# Changelog\n\nUnable to load changelog.' })
     }

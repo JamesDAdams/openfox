@@ -34,6 +34,7 @@ import { hasStoredToken, downloadSessionExport, importSession } from '../../lib/
 import { useResizable } from '../../hooks/useResizable'
 import { ResizeHandle } from '../shared/ResizeHandle'
 import { useSidebarStore } from '../../stores/sidebar'
+import { useEdgePeek } from '../../hooks/useEdgePeek'
 import { PluginBadges } from '../plugins/PluginBadges'
 import { PluginZone } from '../plugins/PluginZone'
 
@@ -56,6 +57,9 @@ export function Sidebar({ projectId, isOpen = true, overlay = false, onClose }: 
   const [importError, setImportError] = useState<string | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
   const importFileInputRef = useRef<HTMLInputElement>(null)
+
+  // Edge-hover reveal for the collapsed inline sidebar (not mobile/overlay).
+  const edgePeek = useEdgePeek(!isOpen && !overlay)
 
   const sessions = useSessionStore((state) => state.sessions)
   const currentSession = useSessionStore((state) => state.currentSession)
@@ -245,8 +249,9 @@ export function Sidebar({ projectId, isOpen = true, overlay = false, onClose }: 
   }
 
   const handleSessionListClick = (e: React.MouseEvent) => {
-    if (!wasAutoOpenedRef.current) return
     const link = (e.target as HTMLElement).closest('a[href*="/s/"]')
+    if (link) edgePeek.hide()
+    if (!wasAutoOpenedRef.current) return
     if (link) {
       wasAutoOpenedRef.current = false
       onClose?.()
@@ -276,6 +281,7 @@ export function Sidebar({ projectId, isOpen = true, overlay = false, onClose }: 
         e.preventDefault()
         const session = allFiltered[focusedIndex]
         if (session) {
+          edgePeek.hide()
           navigate(`/p/${projectId}/s/${session.id}`)
           if (wasAutoOpenedRef.current) {
             wasAutoOpenedRef.current = false
@@ -302,6 +308,7 @@ export function Sidebar({ projectId, isOpen = true, overlay = false, onClose }: 
                   href={`/p/${projectId}/new`}
                   className="flex-1 block text-center rounded font-medium transition-colors bg-accent-primary/25 text-text-primary hover:bg-accent-primary/40 px-3 py-1.5 text-sm"
                   data-testid="sidebar-new-session-button"
+                  onClick={() => edgePeek.hide()}
                 >
                   {t({ en: '+ New Session', fr: '+ Nouvelle session' })}
                 </Link>
@@ -519,15 +526,35 @@ export function Sidebar({ projectId, isOpen = true, overlay = false, onClose }: 
             {sidebarContent}
           </aside>
         ) : (
-          <aside
-            className={`relative shrink-0 bg-secondary flex flex-col overflow-hidden ${
-              isOpen ? 'w-[var(--sidebar-w)] border-r border-border' : 'w-0 border-r-0'
-            }`}
-            style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
-          >
-            {sidebarContent}
-            {isOpen && <ResizeHandle side="right" onMouseDown={handleResizeMouseDown} />}
-          </aside>
+          <>
+            <aside
+              className={`relative shrink-0 bg-secondary flex flex-col overflow-hidden ${
+                isOpen ? 'w-[var(--sidebar-w)] border-r border-border' : 'w-0 border-r-0'
+              }`}
+              style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
+            >
+              {edgePeek.peeking ? null : sidebarContent}
+              {isOpen && <ResizeHandle side="right" onMouseDown={handleResizeMouseDown} />}
+            </aside>
+            {edgePeek.active && !edgePeek.peeking && (
+              <div
+                data-testid="sidebar-edge-trigger"
+                className="fixed left-0 top-8 h-[calc(100vh-32px)] w-1 z-40"
+                onMouseEnter={edgePeek.reveal}
+                onMouseLeave={edgePeek.cancelReveal}
+              />
+            )}
+            {edgePeek.peeking && (
+              <aside
+                data-testid="sidebar-edge-peek"
+                className="fixed left-0 top-8 z-50 h-[calc(100vh-32px)] bg-secondary border-r border-border flex flex-col overflow-hidden"
+                style={{ width: sidebarWidth }}
+                onMouseLeave={edgePeek.hide}
+              >
+                {sidebarContent}
+              </aside>
+            )}
+          </>
         )
       })()}
     </>

@@ -273,3 +273,31 @@ describe('DisplayTab Danger Level Selector settings', () => {
     expect(mockSetSetting).toHaveBeenCalledWith(SETTINGS_KEYS.DISPLAY_DANGER_LEVEL_AUTO_LIST_THRESHOLD, '5')
   })
 })
+
+describe('DisplayTab sidebar edge hover toggle', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    Object.keys(mockSettings).forEach((k) => delete mockSettings[k])
+    setLocale('en')
+  })
+
+  it('renders the sidebar edge hover toggle off by default', () => {
+    render(<DisplayTab />)
+
+    const label = screen.getByText('Reveal collapsed sidebars on screen edge hover').closest('label') as HTMLElement
+    expect(label).toBeTruthy()
+    const toggle = within(label).getByRole('button')
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('persists turning the sidebar edge hover toggle on', async () => {
+    const user = userEvent.setup()
+    render(<DisplayTab />)
+
+    const label = screen.getByText('Reveal collapsed sidebars on screen edge hover').closest('label') as HTMLElement
+    const toggle = within(label).getByRole('button')
+    await user.click(toggle)
+
+    expect(mockSetSetting).toHaveBeenCalledWith(SETTINGS_KEYS.DISPLAY_SIDEBAR_EDGE_HOVER, 'true')
+  })
+})

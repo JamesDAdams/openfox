@@ -1,0 +1,116 @@
+# Journal des modifications
+
+## 3.3.0 - 2026-12-16
+
+### Fonctionnalités
+
+- **Le dossier du projet s'ouvre dans l'application de votre choix** — le bouton dossier de l'en-tête est désormais un menu déroulant proposant Finder/Explorer, VS Code, Xcode, Android Studio, IntelliJ IDEA et Terminal, détectés sous macOS, Windows et Linux.
+- **API des cibles d'ouverture** — `GET /api/projects/:id/open-targets` liste les applications disponibles et `POST /api/projects/:id/open-in` lance celle qui est sélectionnée.
+
+## 3.2.0 - 2026-12-16
+
+### Fonctionnalités
+
+- **Les niveaux de danger `whitelist` sont intégrés au cœur** — `whitelist` et `whitelist_only` sont livrés avec le cœur, sans plugin à installer, et figurent à côté de Normal et Dangerous dans le sélecteur, les actions rapides et les paramètres du projet.
+- **Les réglages de liste blanche vivent dans le cœur** — les chemins externes autorisés et le message de refus destiné à l'IA sont des réglages du cœur, modifiables depuis la modale Paramètres du projet et exposés par `GET/PUT /api/whitelist`.
+- **Les niveaux intégrés ne peuvent pas être masqués** — un plugin qui enregistre `whitelist` ou `whitelist_only` est ignoré, l'évaluation du cœur s'applique toujours.
+- **Migration automatique depuis le plugin** — les réglages de `openfox-whitelist` sont recopiés dans les clés du cœur et le plugin remplacé est désactivé à la mise à jour.
+- **`openfox-whitelist` disparaît du registre de plugins** — il n'est plus proposé à l'installation maintenant que le cœur fournit les niveaux.
+
+### Corrections de bugs
+
+- **`whitelist_only` ne demande plus de confirmation** — un accès hors du projet et de la liste blanche est refusé automatiquement avec le message configuré, au lieu d'ouvrir la boîte de dialogue d'approbation.
+- **Les chemins autorisés correspondent à nouveau** — les entrées sont comparées après canonicalisation des liens symboliques des deux côtés, les chemins relatifs à `~`, les chemins symboliques et `/tmp` ↔ `/private/tmp` sont donc reconnus.
+- **Les réglages du projet s'appliquent sans aller-retour** — le projet est résolu depuis la session quand l'appelant ne le passe pas, les listes blanches par projet ne retombent plus sur celle globale.
+
+### Améliorations
+
+- **Un seul rang d'enregistrement pour les formulaires de réglages** — le bouton Enregistrer/Enregistré est un même composant réutilisé par les réglages de plugins et de liste blanche.
+
+## 3.1.0 - 2026-12-16
+
+### Fonctionnalités
+
+- **Section Stockage dans les paramètres avancés** — affiche l'espace disque du dossier de données d'OpenFox, détaillé par catégorie (conversations, base de données, sauvegardes, plugins, configuration, …).
+- **Détail du stockage par plugin** — la ligne Plugins se déplie pour lister chaque plugin installé avec sa propre taille, du plus gros au plus petit.
+- **Suppression sûre des conversations** — les anciennes conversations peuvent être supprimées depuis l'interface après confirmation : une sauvegarde est d'abord prise, la session courante et les sessions avec un tour en cours sont conservées, et `olderThanDays` a un plancher de 7 jours.
+- **La suppression est réservée à l'opérateur** — les outils de l'agent ne peuvent pas atteindre le flux de suppression (bloqué dans le shell, les processus en arrière-plan et web_fetch, plus un jeton de confirmation à usage unique exigé par l'endpoint).
+
+### Améliorations
+
+- **L'espace disque est récupéré en arrière-plan** — le VACUUM post-suppression s'exécute après la réponse au lieu de verrouiller la base live pendant la requête.
+- **Les résultats de suppression sont auditables** — la réponse indique les identifiants supprimés, les identifiants conservés (protégés), l'identifiant de sauvegarde et si la récupération a été planifiée.
+
+## 3.0.3 - 2026-12-16
+
+### Corrections de bugs
+
+- **Un serveur MCP bavard ne bloque plus** — les serveurs stdio avaient un stderr en pipe sans lecteur ; une fois le tampon rempli l'enfant bloquait à l'écriture et chaque appel expirait (`Request timed out`, puis `Connection closed`). stderr est maintenant drainé en continu, avec des logs bornés.
+- **Les tentatives de connexion MCP sont bornées** — `initialize` et `tools/list` ont chacun une échéance (le `timeout` configuré du serveur, sinon 30 s), un serveur muet échoue vite avec une erreur explicite `timed out after Ns` au lieu de bloquer la poignée de main.
+- **Les connexions MCP échouées ne fuient plus de transports** — le transport et le processus sont fermés quand une tentative de connexion échoue, aucun enfant orphelin ne subsiste.
+- **Une connexion MCP coupée est signalée immédiatement** — un serveur qui meurt après la connexion passe à `error` (`Connection closed`) et son client est libéré, les appels d'outils échouent tout de suite (`is not connected`) au lieu d'attendre leur expiration.
+- **Les appels d'outils MCP respectent le signal d'abandon du tour** — Stop (et le chien de garde d'inactivité) annule la requête en cours au lieu d'attendre l'expiration de l'outil.
+- **Les messages ne restent plus dans la file derrière un drapeau « running » périmé** — quand une session est marquée en cours mais qu'aucun tour ne la possède, le drapeau est réinitialisé et le message en file démarre ; un drapeau non possédé bloquait sinon tous les messages suivants.
+- **Les tours bloqués sont interrompus par un chien de garde d'inactivité** — un tour qui n'ajoute aucun événement pendant 15 minutes (`agent.turnIdleTimeoutMs`) est annulé, la session est libérée et la file se vide. Les tours attendant l'utilisateur (question ou confirmation de chemin) sont exclus.
+- **Un échec de chargement de plugin ne rend plus le serveur inutilisable** — l'import du module d'entrée d'un plugin est signalé comme un diagnostic `error` du plugin au lieu d'un échec non capturé.
+
+### Améliorations
+
+- **Démarrage plus rapide : le serveur écoute avant la fin du chargement des plugins** — les modules d'entrée des plugins sont importés en parallèle, et le chargement des plugins tourne en arrière-plan pendant que les requêtes API et WebSocket sont retenues jusqu'à sa fin. Un plugin lent ne retarde plus l'écouteur HTTP.
+- **Les clients de fournisseurs sont reconstruits après le chargement des plugins** — les fournisseurs adossés à des presets ou à des adaptateurs de transport sont résolus à nouveau une fois les presets/adaptateurs des plugins enregistrés, un fournisseur adossé à un adaptateur ne garde plus un client HTTP simple.
+
+## 3.0.2 - 2026-12-15
+
+### Améliorations
+
+- **Ouvrir une troisième conversation pendant que deux streament ne bloque plus** — le diffuseur WebSocket reconstruisait toute la session à chaque jeton diffusé ; il lit maintenant directement l'identifiant du projet.
+- **CPU bien plus bas pendant les longues conversations** — le cache des instantanés analysés survit aux deltas de flux, une session de plusieurs Mo n'est plus ré-analysée à chaque jeton.
+- **La liste des sessions de la barre latérale charge ~900x plus vite sur les grosses bases** — les derniers messages sont lus dans une table indexée au lieu d'analyser chaque instantané de session.
+- **Les messages d'instantané ont leur propre table** — la ligne d'instantané n'embarque plus toute la conversation, ce qui réduit ce qui doit être analysé au chargement. Les sessions existantes continuent de fonctionner sans changement.
+- **Moins de sous-processus git lors des rafales de mises à jour de session** — `git branch` + `git diff` sont limités par dossier de travail au lieu d'être lancés à chaque mise à jour.
+- **Historique de conversation incrémental dans la boucle de l'agent** — chaque tour LLM ne relit que les événements ajoutés depuis le précédent.
+
+### Corrections de bugs
+
+- **Les conversations ne restent plus bloquées « running » pour toujours** — le chemin de tour WebSocket ne remettait jamais `is_running` à zéro, chaque message suivant était refusé et l'interface tournait indéfiniment. Le drapeau est maintenant réinitialisé à la fin d'un tour.
+- **Un client ne reçoit plus les événements de toutes les sessions** — les événements sont filtrés sur la session affichée par l'onglet, au lieu de sérialiser et d'envoyer toutes les conversations à chaque onglet ouvert.
+- **Supprimer une session libère maintenant toute sa mémoire** — les caches par session (clients LLM, fichiers lus, drapeaux de contexte dynamique, état des sous-agents) étaient conservés toute la durée du processus.
+- **Les hooks d'arrêt des plugins tournent maintenant** — les plugins peuvent enregistrer `deactivate()`, appelé par l'hôte à l'arrêt ; le sidecar géré de Laya ne fuit plus de processus à chaque redémarrage.
+- **La tempête de `dlopen` des plugins est supprimée** — le constructeur SQLite est résolu une seule fois par processus.
+
+## 3.0.1 - 2026-12-14
+
+### Fonctionnalités
+
+- **Vérification des mises à jour de plugins depuis l'interface** — un bouton « Check for updates » en haut de la liste des plugins installés sonde tous les plugins d'un coup (git HEAD vs `origin`, ou le registre npm pour les plugins installés via npm) et indique combien de mises à jour sont disponibles.
+- **Bouton Update par plugin** — un plugin avec une version plus récente affiche un badge de version et un bouton Update dans sa carte, qui le réinstalle depuis sa propre source.
+
+### Corrections de bugs
+
+- **Plus de fausses alertes « accès au chemin » en restant dans le dossier de travail** — trois causes corrigées :
+  - un chemin absolu entre guillemets contenant une espace (chaque espace de travail vit sous « Application Support ») produisait aussi un préfixe tronqué à l'espace qui ressemblait à une évasion ;
+  - `grep`/`rg`/`find` cherchant _pour_ `.env`, `credentials.json` ou `*.pem` étaient pris pour des lectures de ces fichiers ;
+  - des valeurs de configuration qui ressemblent à des chemins (`--base=/app/`, `PREFIX=/usr/local`, variables de gabarit) étaient traitées comme des opérandes.
+- **Le vérificateur et le relecteur de code ne voient que les fichiers écrits par la session** — voir la correction correspondante du plugin multi-repo v1.2.1 livrée en même temps.
+
+## 3.0.0 - 2026-12-14
+
+Première version du fork `@james_d_adams/openfox` : mêmes fonctionnalités que le paquet officiel, plus une distribution qui maintient ce fork à jour.
+
+### Fonctionnalités
+
+- **Distribution du fork sur npm** — publiée sous `@james_d_adams/openfox`, exposant toujours les exécutables `openfox` et `openfox-dev`, les commandes existantes continuent de fonctionner.
+- **Source de mise à jour configurable** — un nouveau bloc `openfoxDistribution` dans `package.json` nomme le paquet npm, le dépôt et la branche derrière chaque canal de mise à jour ; le build l'inscrit en dur et aucune valeur propre au fork ne vit dans les sources.
+- **Canaux de mise à jour du fork** — `stable`, `pre-release` et `dev` pointent désormais vers le paquet npm et les branches de ce fork au lieu de ceux amont.
+
+### Améliorations
+
+- **La détection d'installation survit à la disposition construite** — le programme de mise à jour dépasse le `package.json` recopié dans `dist/` et trouve la vraie racine d'installation, une copie de sources est donc reconnue et mise à jour avec un git pull + build.
+- **Résolution du distant par dépôt** — le distant git utilisé pour les versions est celui qui pointe vers ce fork, quel que soit son nom et qu'il utilise ssh ou https.
+- **Le prompt de l'agent pointe vers ce dépôt** — le prompt de base nomme ce fork, les agents proposent donc leurs changements contre le bon projet.
+
+### Corrections de bugs
+
+- **Les mises à jour ne réinstallent plus silencieusement le paquet officiel** — chaque canal installe `@james_d_adams/openfox` ; une mise à jour ne peut plus rétrograder un utilisateur du fork vers le build amont.
+- **Le libellé des canaux ne parle plus de « versions officielles »** sur le canal stable.
+- **Les étapes shell de workflow reçoivent l'environnement de la session** — `openfox ask` depuis une étape shell de workflow peut à nouveau joindre le serveur en cours d'exécution.
