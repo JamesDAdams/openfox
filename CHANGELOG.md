@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.8.0 - 2026-12-18
+
+### Features
+
+- **Plugins can drive OpenFox user interactions** — a new `interactions` bridge on the plugin context answers questions, confirms paths and resumes workflows, so a plugin such as Telegram Bridge can resolve prompts without the UI.
+- **User interaction hooks for plugins** — `user.question`, `user.question.resolved`, `user.confirmation` and `user.confirmation.resolved` fire when an AI or script question is asked or answered and when a security confirmation is requested or resolved.
+- **`message.created` hooks carry role and assistant text** — the hook payload now includes the message role, a sub-agent flag, a system-generated flag and the concatenated assistant text, without thinking or tool calls.
+- **Guide fields in plugin settings** — a plugin can declare an `info` settings field rendered as a read-only callout, plus an optional `hint` per field shown behind an info icon.
+
+### Enhancements
+
+- **Links in setting descriptions are clickable** — URLs shown in settings hints, descriptions and info callouts open in a new tab.
+- **Status fields refresh after saving plugin settings** — a save re-runs the plugin's status RPCs immediately instead of waiting for a manual refresh.
+- **Callout text keeps its line breaks** — multi-line text in plugin UI callouts is rendered as written.
+
 ## 3.7.1 - 2026-12-17
 
 ### Bug Fixes

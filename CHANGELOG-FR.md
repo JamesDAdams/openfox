@@ -1,5 +1,20 @@
 # Journal des modifications
 
+## 3.8.0 - 2026-12-18
+
+### Fonctionnalités
+
+- **Les plugins peuvent piloter les interactions utilisateur d’OpenFox** — un nouveau pont `interactions` sur le contexte de plugin répond aux questions, confirme les chemins et reprend les workflows, ce qui permet à un plugin comme Telegram Bridge de résoudre les demandes sans passer par l’interface.
+- **Hooks d’interaction utilisateur pour les plugins** — `user.question`, `user.question.resolved`, `user.confirmation` et `user.confirmation.resolved` se déclenchent quand une question (IA ou script) est posée ou répondue et quand une confirmation de sécurité est demandée ou résolue.
+- **Les hooks `message.created` portent le rôle et le texte de l’assistant** — la charge utile inclut désormais le rôle du message, un drapeau sous-agent, un drapeau généré par le système et le texte concaténé de l’assistant, sans le raisonnement ni les appels d’outils.
+- **Champs guide dans les paramètres de plugin** — un plugin peut déclarer un champ `info` affiché comme encart en lecture seule, plus un `hint` optionnel par champ affiché derrière une icône d’information.
+
+### Améliorations
+
+- **Les liens dans les descriptions de réglages sont cliquables** — les URL affichées dans les astuces, descriptions et encarts d’information s’ouvrent dans un nouvel onglet.
+- **Les champs de statut se rafraîchissent après l’enregistrement des paramètres d’un plugin** — l’enregistrement relance immédiatement les RPC de statut du plugin au lieu d’attendre un rafraîchissement manuel.
+- **Le texte des encarts conserve ses retours à la ligne** — un texte multiligne dans un encart d’interface de plugin est rendu tel quel.
+
 ## 3.7.1 - 2026-12-17
 
 ### Corrections de bugs
