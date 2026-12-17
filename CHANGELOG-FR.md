@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 3.6.0 - 2026-12-17
+
+### Fonctionnalités
+
+- **Vérification périodique des mises à jour OpenFox** — OpenFox vérifie une nouvelle version au démarrage puis à intervalle configurable (5 min à 24 h, défaut 1 h, dans Paramètres → Avancé).
+- **Notification de mise à jour disponible** — quand une version plus récente est trouvée, une notification (toast et cloche) ouvre Paramètres → Avancé pour l’installer, une seule fois par version.
+- **Les vérifications respectent le proxy réseau configuré** — la vérification de version et `openfox update` transmettent `network.proxyUrl` à npm et git, la vérification répond en moins d’une seconde au lieu d’expirer après une minute.
+
 ## 3.5.0 - 2026-12-17
 
 ### Fonctionnalités

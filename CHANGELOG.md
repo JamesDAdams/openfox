@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.6.0 - 2026-12-17
+
+### Features
+
+- **Periodic OpenFox update checks** — OpenFox checks for a new version at startup and then on a configurable interval (5 min to 24 h, default 1 h, set in Settings → Advanced).
+- **Update-available notification** — when a newer version is found, a notification (toast and notification bell) opens Settings → Advanced to install it, once per version.
+- **Update checks honor the configured network proxy** — the version check and `openfox update` pass `network.proxyUrl` to npm and git, so checks answer in under a second instead of timing out for about a minute.
+
 ## 3.5.0 - 2026-12-17
 
 ### Features
