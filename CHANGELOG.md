@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.7.1 - 2026-12-17
+
+### Bug Fixes
+
+- **`openfox update` and every child process honor auto-detect when the proxy is off** — a configured `network.proxyUrl` that is not listening no longer gets injected as `HTTP_PROXY`/`HTTPS_PROXY` into npm, git, shell commands, LSP/MCP servers or the updater; they fall back to a direct connection like in-process requests, instead of hanging in npm retries.
+
 ## 3.7.0 - 2026-12-17
 
 ### Features
