@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.6.1 - 2026-12-17
+
+### Corrections de bugs
+
+- **La vérification des mises à jour de plugins fonctionne derrière le proxy réseau configuré** — la sonde git distante et les processus enfants git clone / npm install reçoivent désormais `HTTP_PROXY`/`HTTPS_PROXY` depuis `network.proxyUrl`, les plugins GitHub installés ne disparaissent plus silencieusement de « Vérifier les mises à jour ».
+
 ## 3.6.0 - 2026-12-17
 
 ### Fonctionnalités

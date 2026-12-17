@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.6.1 - 2026-12-17
+
+### Bug Fixes
+
+- **Plugin update checks work behind the configured network proxy** — the git remote probe and plugin git clone/npm install child processes now receive `HTTP_PROXY`/`HTTPS_PROXY` from `network.proxyUrl`, so installed GitHub plugins are no longer silently missing from "Check updates".
+
 ## 3.6.0 - 2026-12-17
 
 ### Features
