@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.4.0 - 2026-12-17
+
+### Fonctionnalités
+
+- **Les barres latérales repliées s'affichent au survol du bord de l'écran** — un nouveau réglage d'Affichage montre une barre latérale repliée en superposition quand le pointeur s'arrête sur le bord de l'écran correspondant, sans modifier l'état ouvert/replié enregistré.
+
 ## 3.3.0 - 2026-12-16
 
 ### Fonctionnalités

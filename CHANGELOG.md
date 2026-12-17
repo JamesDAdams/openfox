@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.4.0 - 2026-12-17
+
+### Features
+
+- **Collapsed sidebars reveal on screen-edge hover** — a new Display setting shows a collapsed sidebar as a floating overlay when the pointer rests on its screen edge, without changing the saved open/closed state.
+
 ## 3.3.0 - 2026-12-16
 
 ### Features
