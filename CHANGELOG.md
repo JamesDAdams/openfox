@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.5.0 - 2026-12-17
+
+### Features
+
+- **Left and right sidebar edge hover are separate settings** — each side has its own toggle in Display settings.
+- **Configurable edge trigger zone width** — each side takes a percentage of the screen width so the sidebar can open earlier.
+- **Sidebar edge hover ignores the composer area** — moving the pointer down to the chat input no longer pops the sidebar.
+
 ## 3.4.0 - 2026-12-17
 
 ### Features
