@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.3.0 - 2026-12-16
+
+### Features
+
+- **Project folder opens in the app you choose** — the header folder button is now a dropdown listing Finder/Explorer, VS Code, Xcode, Android Studio, IntelliJ IDEA and Terminal, detected on macOS, Windows and Linux.
+- **Open-in targets API** — `GET /api/projects/:id/open-targets` reports available applications and `POST /api/projects/:id/open-in` launches the selected one.
+
 ## 3.2.0 - 2026-12-16
 
 ### Features
