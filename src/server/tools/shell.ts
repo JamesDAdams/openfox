@@ -220,20 +220,20 @@ interface CommandResult {
   interrupted?: boolean
 }
 
-function executeCommand(
+async function executeCommand(
   command: string,
   cwd: string,
   timeout: number,
   signal?: AbortSignal,
   onProgress?: (message: string) => void,
 ): Promise<CommandResult> {
+  const proc = await spawnShellProcess(command, cwd, signal, true, { [AGENT_ORIGIN_ENV]: '1' })
   return new Promise((resolve, reject) => {
     if (checkAborted(signal)) {
       reject(new Error('Command aborted before execution'))
       return
     }
 
-    const proc = spawnShellProcess(command, cwd, signal, true, { [AGENT_ORIGIN_ENV]: '1' })
     const stdoutDecoder = createUtf8StreamDecoder()
     const stderrDecoder = createUtf8StreamDecoder()
     let stdout = ''

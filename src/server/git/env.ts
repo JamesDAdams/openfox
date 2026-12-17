@@ -44,8 +44,9 @@ const GIT_ENV_VARS = [
   'GIT_MERGE_AUTOEDIT',
 ]
 
-export function gitSpawnEnv(): Record<string, string | undefined> {
-  const env: Record<string, string | undefined> = { ...process.env }
+export async function gitSpawnEnv(): Promise<Record<string, string | undefined>> {
+  const { resolveProxyEnv } = await import('../utils/proxy-env.js')
+  const env: Record<string, string | undefined> = { ...process.env, ...(await resolveProxyEnv()) }
   for (const key of GIT_ENV_VARS) {
     delete env[key]
   }

@@ -1,98 +1,14 @@
 import { logger } from '../utils/logger.js'
 import { getSetting, SETTINGS_KEYS } from '../db/settings.js'
 import { fetch as undiciFetch, ProxyAgent } from 'undici'
-import { connect } from 'node:net'
+import { resolveProxyUrl } from '../utils/proxy-url.js'
+import { resetProxyProbeCache } from '../utils/proxy-probe.js'
+
+export { resolveProxyUrl } from '../utils/proxy-url.js'
+export { isProxyReachable } from '../utils/proxy-probe.js'
 
 let _cachedProxyUrl: string | undefined
 let _cachedAgent: ProxyAgent | undefined
-
-/** How long to wait for a TCP handshake before deciding the proxy is not running. */
-const PROXY_PROBE_TIMEOUT_MS = 1000
-
-/**
- * How long a *reachable* verdict stays usable.
- *
- * Only positive results are cached. A negative one is re-probed every time, because "the proxy is
- * not running" is exactly the state that changes while OpenFox is open: the user starts their work
- * VPN or proxy client and expects the next request to go through it, not thirty seconds later.
- */
-const PROXY_PROBE_TTL_MS = 30_000
-
-let _probeCache: { url: string; reachable: boolean; expiresAt: number } | undefined
-let _probeInFlight: { url: string; promise: Promise<boolean> } | undefined
-
-/** Host and port of a proxy URL, or undefined when the URL does not name a usable endpoint. */
-function proxyEndpoint(proxyUrl: string): { host: string; port: number } | undefined {
-  let parsed: URL
-  try {
-    parsed = new URL(proxyUrl)
-  } catch {
-    return undefined
-  }
-  const port = parsed.port
-    ? Number(parsed.port)
-    : parsed.protocol === 'https:'
-      ? 443
-      : parsed.protocol === 'http:'
-        ? 80
-        : NaN
-  if (!parsed.hostname || !Number.isInteger(port) || port <= 0) return undefined
-  return { host: parsed.hostname, port }
-}
-
-/**
- * Whether something is listening on the proxy endpoint.
- *
- * A TCP handshake is enough: it needs no protocol knowledge, costs one round trip on loopback, and
- * answers exactly the question that matters — is the proxy process up. Handshakes are coalesced and
- * cached so a page load does not turn into a flood of connect attempts.
- */
-export async function isProxyReachable(proxyUrl: string): Promise<boolean> {
-  const endpoint = proxyEndpoint(proxyUrl)
-  if (!endpoint) return false
-
-  if (_probeCache && _probeCache.url === proxyUrl && _probeCache.expiresAt > Date.now()) {
-    return _probeCache.reachable
-  }
-  if (_probeInFlight && _probeInFlight.url === proxyUrl) return _probeInFlight.promise
-
-  const promise = new Promise<boolean>((resolve) => {
-    const socket = connect({ host: endpoint.host, port: endpoint.port })
-    let settled = false
-    const finish = (reachable: boolean) => {
-      if (settled) return
-      settled = true
-      socket.destroy()
-      resolve(reachable)
-    }
-    socket.setTimeout(PROXY_PROBE_TIMEOUT_MS, () => finish(false))
-    socket.once('connect', () => finish(true))
-    socket.once('error', () => finish(false))
-  })
-
-  _probeInFlight = { url: proxyUrl, promise }
-  const reachable = await promise.finally(() => {
-    if (_probeInFlight?.url === proxyUrl) _probeInFlight = undefined
-  })
-  // A negative verdict is never cached: it is the one that goes stale the moment the proxy starts.
-  _probeCache = reachable ? { url: proxyUrl, reachable, expiresAt: Date.now() + PROXY_PROBE_TTL_MS } : undefined
-  if (!reachable) logger.info('[proxy] Proxy endpoint is not reachable, using a direct connection')
-  return reachable
-}
-
-/**
- * The proxy to route through right now, or undefined for a direct connection.
- *
- * With auto-detect on, a configured proxy that is not listening is skipped instead of failing every
- * request — the common case for people who switch between a work proxy and a personal machine.
- */
-export async function resolveProxyUrl(): Promise<string | undefined> {
-  const proxyUrl = getSetting(SETTINGS_KEYS.PROXY_URL) ?? undefined
-  if (!proxyUrl) return undefined
-  const autoDetect = getSetting(SETTINGS_KEYS.PROXY_AUTO_DETECT) === 'true'
-  if (!autoDetect) return proxyUrl
-  return (await isProxyReachable(proxyUrl)) ? proxyUrl : undefined
-}
 
 function getProxyAgent(proxyUrl: string | undefined): ProxyAgent | undefined {
   if (!proxyUrl) {
@@ -176,7 +92,7 @@ globalThis.fetch = async function (input: any, init?: any): Promise<Response> {
       // The proxy disappeared mid-flight: forget it and try once more, directly.
       logger.info('[proxy] Proxy refused the request, retrying with a direct connection')
       dropCachedAgent()
-      _probeCache = undefined
+      resetProxyProbeCache()
       return _originalFetch(input, init)
     }
   }
@@ -195,6 +111,5 @@ function dropCachedAgent(): void {
 
 export function __resetProxyCache(): void {
   dropCachedAgent()
-  _probeCache = undefined
-  _probeInFlight = undefined
+  resetProxyProbeCache()
 }

@@ -203,10 +203,11 @@ export class McpManager {
 
       if (entry.config.transport === 'stdio') {
         if (!entry.config.command) throw new Error('command is required for stdio transport')
+        const { resolveProxyEnv } = await import('../utils/proxy-env.js')
         const stdioTransport = new StdioClientTransport({
           command: entry.config.command,
           ...(entry.config.args ? { args: entry.config.args } : {}),
-          ...(entry.config.env ? { env: entry.config.env } : {}),
+          env: { ...process.env, ...(await resolveProxyEnv()), ...(entry.config.env ?? {}) } as Record<string, string>,
           // Pipe stderr so it can be drained: an unread pipe deadlocks a chatty
           // server once the OS buffer fills (the child blocks on write and stops
           // answering JSON-RPC). drainStderr reads it forever, bounded in logging.

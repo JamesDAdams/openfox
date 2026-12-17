@@ -39,7 +39,7 @@ export async function installPluginFromGithub(githubUrl: string, pluginsDir: str
   try {
     await execFileP('git', ['clone', '--depth', '1', cloneUrl, tmpDir], {
       timeout: 60000,
-      env: { ...process.env, ...buildProxyEnv() },
+      env: { ...process.env, ...(await buildProxyEnv()) },
     })
     await rm(targetDir, { recursive: true, force: true })
     await rename(tmpDir, targetDir)
@@ -55,7 +55,7 @@ export async function installPluginFromNpm(packageName: string, pluginsDir: stri
   await mkdir(pluginsDir, { recursive: true })
   await execFileP('npm', ['install', '--no-audit', '--no-fund', '--prefix', pluginsDir, packageName], {
     timeout: 180000,
-    env: { ...process.env, ...buildProxyEnv() },
+    env: { ...process.env, ...(await buildProxyEnv()) },
   })
   await removeNpmArtifacts(pluginsDir)
   return join(pluginsDir, 'node_modules', packageName)
@@ -100,11 +100,11 @@ export async function buildIfNeeded(directory: string): Promise<void> {
   await execFileP('npm', ['install', '--no-audit', '--no-fund'], {
     cwd: directory,
     timeout: 180000,
-    env: { ...process.env, ...buildProxyEnv() },
+    env: { ...process.env, ...(await buildProxyEnv()) },
   })
   await execFileP('npm', ['run', 'build'], {
     cwd: directory,
     timeout: 180000,
-    env: { ...process.env, ...buildProxyEnv() },
+    env: { ...process.env, ...(await buildProxyEnv()) },
   })
 }

@@ -22,20 +22,18 @@ export interface ShellOptions {
  * Execute a shell command with timeout and abort support.
  * Returns the exit code, stdout, and stderr.
  */
-export function executeShellCommand(
+export async function executeShellCommand(
   command: string,
   cwd: string,
   timeout: number,
   signal?: AbortSignal,
   options?: ShellOptions,
 ): Promise<ShellResult> {
+  if (checkAborted(signal)) {
+    throw new Error('Aborted')
+  }
+  const proc = await spawnShellProcess(command, cwd, signal, false, options?.env)
   return new Promise((resolve, reject) => {
-    if (checkAborted(signal)) {
-      reject(new Error('Aborted'))
-      return
-    }
-
-    const proc = spawnShellProcess(command, cwd, signal, false, options?.env)
     const stdoutChunks: Buffer[] = []
     const stderrChunks: Buffer[] = []
     let killed = false

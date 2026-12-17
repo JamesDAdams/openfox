@@ -99,14 +99,15 @@ async function getRemote(): Promise<string> {
 }
 
 /** `npm view <target> version`, or null when npm cannot answer. */
-function viewNpmVersion(target: string): Promise<string | null> {
+async function viewNpmVersion(target: string): Promise<string | null> {
+  const proxyEnv = await buildProxyEnv()
   return new Promise<string | null>((resolve) => {
     const win = process.platform === 'win32'
     const child = spawn(win ? `npm view ${target} version` : 'npm', win ? [] : ['view', target, 'version'], {
       stdio: ['ignore', 'pipe', 'pipe'],
       shell: win,
       windowsHide: true,
-      env: { ...process.env, ...buildProxyEnv() },
+      env: { ...process.env, ...proxyEnv },
     })
     let stdout = ''
     child.stdout?.on('data', (d) => {
@@ -119,12 +120,13 @@ function viewNpmVersion(target: string): Promise<string | null> {
 
 async function getLatestBranchVersion(branch: string): Promise<string> {
   const remote = await getRemote()
+  const proxyEnv = await buildProxyEnv()
 
   return new Promise<string>((resolve) => {
     const fetchChild = spawn('git', ['fetch', remote, branch, '--no-tags'], {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
-      env: { ...process.env, ...buildProxyEnv() },
+      env: { ...process.env, ...proxyEnv },
     })
 
     fetchChild.on('error', (err) => {
@@ -297,7 +299,7 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
         stdio: ['ignore', 'pipe', 'pipe'],
         shell: true,
         windowsHide: true,
-        env: { ...process.env, ...buildProxyEnv() },
+        env: { ...process.env, ...(await buildProxyEnv()) },
       })
 
       let stdout = ''

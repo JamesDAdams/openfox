@@ -343,7 +343,7 @@ class DevServerManager {
 
     const resolved = this.resolveWorkdir(workdir)
 
-    const proc = spawnShell(resolvedCommand, {
+    const proc = await spawnShell(resolvedCommand, {
       cwd: resolved,
       detached: true,
     })

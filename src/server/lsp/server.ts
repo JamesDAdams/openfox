@@ -261,11 +261,14 @@ export class LspServer {
       // keeps cmd.exe happy when the path contains spaces.
       const needsShell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(this.commandPath)
       const command = needsShell ? [`"${this.commandPath}"`, ...this.config.serverArgs].join(' ') : this.commandPath
+      const { resolveProxyEnv } = await import('../utils/proxy-env.js')
+      const proxyEnv = await resolveProxyEnv()
       this.process = spawn(command, needsShell ? [] : this.config.serverArgs, {
         cwd: this.workdir,
         stdio: ['pipe', 'pipe', 'pipe'],
         env: {
           ...process.env,
+          ...proxyEnv,
           HOME: process.env['HOME'],
           PATH: process.env['PATH'],
         },

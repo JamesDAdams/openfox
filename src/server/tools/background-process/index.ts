@@ -107,7 +107,7 @@ These processes run independently of agent turns and persist across session comp
           return helpers.error('Failed to create process. Maximum limit may have been reached.')
         }
 
-        const pid = manager.startProcessCommand(process.id, sessionId, args.command!, cwd)
+        const pid = await manager.startProcessCommand(process.id, sessionId, args.command!, cwd)
 
         if (!pid) {
           return helpers.error('Failed to start process.')

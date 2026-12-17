@@ -12,9 +12,9 @@ function toVcsContext(cwd: string, context?: { sessionId?: string; projectId?: s
   }
 }
 
-function nativeGetGitDiffFiles(cwd: string): Promise<GitDiffFile[]> {
+async function nativeGetGitDiffFiles(cwd: string): Promise<GitDiffFile[]> {
+  const env = await gitSpawnEnv()
   return new Promise((resolve) => {
-    const env = gitSpawnEnv()
     const diffProc = spawn('git', ['diff', '--ignore-submodules=none', '--name-status', 'HEAD'], {
       cwd,
       env,
@@ -126,11 +126,12 @@ export async function formatGitDiffFiles(
   return files.map((f) => `- ${f.path} (${f.status})`).join('\n')
 }
 
-export function nativeGetGitBranch(cwd: string): Promise<string | null> {
+export async function nativeGetGitBranch(cwd: string): Promise<string | null> {
+  const env = await gitSpawnEnv()
   return new Promise((resolve) => {
     const proc = spawn('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
       cwd,
-      env: gitSpawnEnv(),
+      env,
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
     })

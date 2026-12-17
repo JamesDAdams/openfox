@@ -8,9 +8,10 @@ import { gitSpawnEnv } from './env.js'
 import { loadWorkspaceConfig } from './workspace-config.js'
 import { getProjectByWorkdir } from '../db/projects.js'
 
-function captureStdout(cwd: string, args: string[]): Promise<string | null> {
+async function captureStdout(cwd: string, args: string[]): Promise<string | null> {
+  const env = await gitSpawnEnv()
   return new Promise((resolvePromise) => {
-    const proc = spawn('git', args, { cwd, env: gitSpawnEnv(), stdio: ['ignore', 'pipe', 'ignore'] })
+    const proc = spawn('git', args, { cwd, env, stdio: ['ignore', 'pipe', 'ignore'] })
     let out = ''
     proc.stdout.on('data', (d: Buffer) => {
       out += d.toString()
@@ -20,9 +21,10 @@ function captureStdout(cwd: string, args: string[]): Promise<string | null> {
   })
 }
 
-export function runGit(cwd: string, args: string[]): Promise<void> {
+export async function runGit(cwd: string, args: string[]): Promise<void> {
+  const env = await gitSpawnEnv()
   return new Promise((resolvePromise, reject) => {
-    const proc = spawn('git', args, { cwd, env: gitSpawnEnv(), stdio: ['ignore', 'pipe', 'pipe'] })
+    const proc = spawn('git', args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let stderr = ''
     proc.stderr.on('data', (d: Buffer) => {
       stderr += d.toString()
@@ -319,7 +321,8 @@ export async function ensureWorkspace(
     for (const cmd of config.setup) {
       logger.info('Running workspace setup command', { command: cmd, cwd: wsPath })
       try {
-        execSync(cmd, { cwd: wsPath, stdio: 'inherit', env: { ...process.env } })
+        const { resolveProxyEnv } = await import('../utils/proxy-env.js')
+        execSync(cmd, { cwd: wsPath, stdio: 'inherit', env: { ...process.env, ...(await resolveProxyEnv()) } })
       } catch (err) {
         logger.warn('Workspace setup command failed', { command: cmd, error: String(err) })
       }

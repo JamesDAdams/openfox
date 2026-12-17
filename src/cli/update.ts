@@ -6,6 +6,7 @@ import { VERSION } from '../constants.js'
 import { cliT } from './i18n.js'
 import type { Mode } from './main.js'
 import { createBackup } from '../server/backup/index.js'
+import { isProxyReachable } from '../server/utils/proxy-probe.js'
 import {
   getBranchForChannel,
   getInstallTarget,
@@ -176,7 +177,10 @@ async function resolveChannel(mode: Mode = 'production'): Promise<string> {
 
 async function resolveProxyEnv(mode: Mode = 'production'): Promise<Record<string, string>> {
   const proxyUrl = await readSetting('network.proxyUrl', mode)
-  return proxyUrl ? { HTTP_PROXY: proxyUrl, HTTPS_PROXY: proxyUrl } : {}
+  if (!proxyUrl) return {}
+  const autoDetect = (await readSetting('network.proxyAutoDetect', mode)) === 'true'
+  if (autoDetect && !(await isProxyReachable(proxyUrl))) return {}
+  return { HTTP_PROXY: proxyUrl, HTTPS_PROXY: proxyUrl }
 }
 
 export async function runUpdate(

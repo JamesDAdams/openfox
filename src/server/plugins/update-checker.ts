@@ -198,7 +198,7 @@ export class PluginUpdateChecker {
 
       const { stdout: remoteOut } = await execFileP('git', ['-C', packageDir, 'ls-remote', 'origin', 'HEAD'], {
         timeout: 10000,
-        env: { ...process.env, ...buildProxyEnv() },
+        env: { ...process.env, ...(await buildProxyEnv()) },
       })
       const remoteMatch = remoteOut.match(/^([0-9a-fA-F]{40})\s+/m)
       if (!remoteMatch) return null

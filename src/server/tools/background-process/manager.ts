@@ -43,11 +43,16 @@ export function createProcess(
   return process
 }
 
-export function startProcessCommand(processId: string, sessionId: string, command: string, cwd: string): number | null {
+export async function startProcessCommand(
+  processId: string,
+  sessionId: string,
+  command: string,
+  cwd: string,
+): Promise<number | null> {
   const proc = store.startProcess(processId, sessionId, 0)
   if (!proc) return null
 
-  const child = spawnShell(command, {
+  const child = await spawnShell(command, {
     cwd,
     detached: true,
     env: { [AGENT_ORIGIN_ENV]: '1' },
