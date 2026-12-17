@@ -91,7 +91,9 @@ async function main(): Promise<void> {
     console.log('[notify-teams] TEAMS_WEBHOOK_URL is not set — skipping the Teams notification')
     return
   }
-  const tag = process.env['GITHUB_REF_NAME'] ?? ''
+  // RELEASE_TAG lets a manual dispatch name the tag; GITHUB_REF_NAME is the
+  // fallback for the tag-triggered Publish workflow.
+  const tag = process.env['RELEASE_TAG'] ?? process.env['GITHUB_REF_NAME'] ?? ''
   const repo = process.env['GITHUB_REPOSITORY'] ?? ''
   const version = versionFromTag(tag)
   const section = version ? readSection(version) : null

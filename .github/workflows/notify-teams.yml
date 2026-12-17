@@ -27,5 +27,5 @@ jobs:
         run: npx --yes tsx scripts/notify-teams.ts
         env:
           TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
-          GITHUB_REF_NAME: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ inputs.tag }}
           GITHUB_REPOSITORY: ${{ github.repository }}
