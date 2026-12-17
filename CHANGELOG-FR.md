@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 3.5.0 - 2026-12-17
+
+### Fonctionnalités
+
+- **Survol du bord séparé pour les barres latérales gauche et droite** — chaque côté a son propre interrupteur dans les paramètres d’Affichage.
+- **Largeur de la zone de déclenchement configurable** — chaque côté prend un pourcentage de la largeur d’écran pour que la barre s’ouvre plus tôt.
+- **Le survol du bord ignore la zone de saisie** — descendre le pointeur jusqu’au chat n’ouvre plus la barre latérale.
+
 ## 3.4.0 - 2026-12-17
 
 ### Fonctionnalités
