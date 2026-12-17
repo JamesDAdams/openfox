@@ -8,6 +8,18 @@ import { setSetting } from '../db/settings.js'
 import { closeDatabase, initDatabase } from '../db/index.js'
 import { loadConfig } from '../config.js'
 
+const { execFileMock, execResponses } = vi.hoisted(() => {
+  const execFileMock: any = vi.fn()
+  const execResponses: Record<string, string> = {}
+  execFileMock[Symbol.for('nodejs.util.promisify.custom')] = async (command: string, args: string[], opts: unknown) => {
+    execFileMock(command, args, opts)
+    const key = args.includes('rev-parse') ? 'rev-parse' : args.includes('ls-remote') ? 'ls-remote' : ''
+    return { stdout: execResponses[key] ?? '', stderr: '' }
+  }
+  return { execFileMock, execResponses }
+})
+vi.mock('node:child_process', () => ({ execFile: execFileMock }))
+
 describe('PluginUpdateChecker', () => {
   let configDirectory: string
   let notifications: NotificationService
@@ -138,5 +150,26 @@ describe('PluginUpdateChecker', () => {
     const checker = new PluginUpdateChecker({ configDirectory, notifications, logger })
     checker.start()
     checker.stop()
+  })
+
+  it('passes the configured network proxy to git when probing a git-installed plugin', async () => {
+    const pluginDir = join(configDirectory, 'plugins', 'git-plugin')
+    await mkdir(join(pluginDir, '.git'), { recursive: true })
+    await writeFile(
+      join(pluginDir, 'package.json'),
+      JSON.stringify({ name: 'git-plugin', version: '1.0.0', openfox: { apiVersion: 2, displayName: 'Git Plugin' } }),
+    )
+    setSetting('network.proxyUrl', 'http://localhost:9000')
+    execResponses['rev-parse'] = 'a'.repeat(40) + '\n'
+    execResponses['ls-remote'] = 'b'.repeat(40) + '\tHEAD\n'
+
+    const checker = new PluginUpdateChecker({ configDirectory, notifications, logger })
+    const results = await checker.checkUpdates()
+
+    const lsRemoteCall = execFileMock.mock.calls.find((call: unknown[]) => (call[1] as string[]).includes('ls-remote'))
+    expect(lsRemoteCall?.[2]).toMatchObject({
+      env: expect.objectContaining({ HTTP_PROXY: 'http://localhost:9000', HTTPS_PROXY: 'http://localhost:9000' }),
+    })
+    expect(results.find((r) => r.packageName === 'git-plugin')?.updateAvailable).toBe(true)
   })
 })
