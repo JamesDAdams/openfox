@@ -1,0 +1,31 @@
+name: Notify Teams
+
+# Manual re-send of the Teams release announcement (Adaptive Card built from
+# CHANGELOG-FR.md on master). Used when the Publish workflow's Notify Teams
+# step failed — e.g. the French changelog section was added after the tag.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to announce (e.g. v3.5.0)
+        required: true
+
+jobs:
+  notify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Post release card
+        run: npx --yes tsx scripts/notify-teams.ts
+        env:
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          GITHUB_REF_NAME: ${{ inputs.tag }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
