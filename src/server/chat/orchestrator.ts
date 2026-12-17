@@ -41,6 +41,7 @@ import { runTopLevelAgentLoop } from './agent-loop.js'
 import { loadAllAgentsDefault, findAgentById, resolveDefaultAgentId, getSubAgents } from '../agents/registry.js'
 import { getAllInstructions } from '../context/instructions.js'
 import { getEnabledSkillMetadata } from '../skills/registry.js'
+import { buildAgentAutoSkillsSection } from '../skills/auto.js'
 import { getRuntimeConfig } from '../runtime-config.js'
 import { getGlobalConfigDir } from '../../cli/paths.js'
 import { logger } from '../utils/logger.js'
@@ -365,7 +366,7 @@ export async function runChatTurn(options: OrchestratorOptions): Promise<void> {
  * Always appends — never skips. Ground truth from events only, no
  * in-memory state tracking.
  */
-function injectAgentReminder(sessionId: string, agentDef: AgentDefinition): void {
+function injectAgentReminder(sessionId: string, agentDef: AgentDefinition, autoSkillsSection?: string): void {
   const eventStore = getEventStore()
   const currentWindowId = getCurrentContextWindowId(sessionId)
 
@@ -396,7 +397,9 @@ function injectAgentReminder(sessionId: string, agentDef: AgentDefinition): void
   const currentAgentName = agentDef.metadata.name ?? agentDef.metadata.id
 
   const isSmallReminder = latestAgentName === currentAgentName
-  const content = isSmallReminder ? buildAgentSmallReminder(currentAgentName) : buildAgentReminder(agentDef)
+  const content = isSmallReminder
+    ? buildAgentSmallReminder(currentAgentName)
+    : buildAgentReminder(agentDef, autoSkillsSection)
 
   const reminderMsgId = crypto.randomUUID()
   const currentWindowMessageOptions = currentWindowId ? { contextWindowId: currentWindowId } : undefined
@@ -450,15 +453,21 @@ export async function runAgentTurn(
   const agentLlmClient = resolveAgentClient()
   const statsIdentity = resolveStatsIdentity({ ...options, llmClient: agentLlmClient })
 
+  const runtimeConfig = getRuntimeConfig()
+  const configDir = getGlobalConfigDir(runtimeConfig.mode ?? 'production')
+  const autoSkillsSection = await buildAgentAutoSkillsSection(
+    agentDef,
+    configDir,
+    options.sessionManager.getProjectWorkdir(options.sessionId),
+  )
+
   if (!options.warmup && !options.skipAgentReminder) {
-    injectAgentReminder(options.sessionId, agentDef)
+    injectAgentReminder(options.sessionId, agentDef, autoSkillsSection)
   }
 
   const session = options.sessionManager.requireSession(options.sessionId)
 
   const { content: instructionContent } = await getAllInstructions(session.workdir, session.projectId)
-  const runtimeConfig = getRuntimeConfig()
-  const configDir = getGlobalConfigDir(runtimeConfig.mode ?? 'production')
   const skills = await getEnabledSkillMetadata(configDir, options.sessionManager.getProjectWorkdir(options.sessionId))
 
   if (!options.warmup) {
@@ -548,7 +557,7 @@ export async function runAgentTurn(
       },
       getToolRegistry: () => getToolRegistryForAgent(agentDef, options.sessionId),
       getConversationMessages: buildGetConversationMessages(options.sessionId, resolveAgentClient, append),
-      injectAgentReminder: () => injectAgentReminder(options.sessionId, agentDef),
+      injectAgentReminder: () => injectAgentReminder(options.sessionId, agentDef, autoSkillsSection),
       rebuildCachedContext: async () => {
         const { applyDynamicContext } = await import('./dynamic-context.js')
         await applyDynamicContext(options.sessionManager, options.sessionId, agentLlmClient.getModel())

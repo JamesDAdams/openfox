@@ -173,6 +173,26 @@ describe('CRUD', () => {
     expect(loaded!.prompt).toBe('Do the thing.')
   })
 
+  it('should round-trip autoSkills metadata', async () => {
+    const agent: AgentDefinition = {
+      metadata: {
+        id: 'skills_agent',
+        name: 'Skills Agent',
+        description: 'Uses auto skills',
+        subagent: false,
+        allowedTools: [],
+        autoSkills: ['ponytail', 'scripts'],
+      },
+      prompt: 'Load skills automatically.',
+    }
+
+    await saveAgent(tempDir, agent)
+
+    const loaded = (await loadAllAgents(tempDir)).find((a) => a.metadata.id === 'skills_agent')
+
+    expect(loaded!.metadata.autoSkills).toEqual(['ponytail', 'scripts'])
+  })
+
   it('should delete a user agent', async () => {
     const agent: AgentDefinition = {
       metadata: {

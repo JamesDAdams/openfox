@@ -51,6 +51,8 @@ vi.mock('../context/instructions.js', () => ({
 
 vi.mock('../skills/registry.js', () => ({
   getEnabledSkillMetadata: vi.fn(async () => []),
+  loadAllSkills: vi.fn(async () => []),
+  isSkillEnabled: vi.fn(() => true),
 }))
 
 vi.mock('../runtime-config.js', () => ({
@@ -119,6 +121,7 @@ vi.mock('../agents/registry.js', () => {
           'call_sub_agent',
           'load_skill',
         ],
+        autoSkills: ['ponytail'],
       },
       prompt:
         '# Plan Mode\n\nCRITICAL: Plan mode ACTIVE - you are in read-only phase.\n\nYou may only inspect, analyze, ask clarifying questions, and propose, refine and/or add acceptance criteria.\nYou MUST NOT make any edits, implementations, commits, config changes, or other system modifications.',
@@ -169,7 +172,7 @@ vi.mock('../agents/registry.js', () => {
 })
 
 import { PathAccessDeniedError } from '../tools/path-security.js'
-import { getEnabledSkillMetadata } from '../skills/registry.js'
+import { getEnabledSkillMetadata, loadAllSkills } from '../skills/registry.js'
 import { TurnMetrics, buildRetryPatterns, runAgentTurn, runChatTurn } from './orchestrator.js'
 
 function createEventStore() {
@@ -1960,5 +1963,64 @@ describe('buildRetryPatterns', () => {
     getSettingMock.mockReturnValue('false')
     const { retryPatterns } = await buildRetryPatterns()
     expect(retryPatterns).toEqual([])
+  })
+})
+
+describe('runAgentTurn agent autoSkills', () => {
+  it('injects the auto-loaded skill content into the first agent reminder', async () => {
+    const eventStore = createEventStore()
+    getEventStoreMock.mockReturnValue(eventStore)
+    getAllInstructionsMock.mockResolvedValue({ content: '', files: [] })
+    vi.mocked(loadAllSkills).mockResolvedValue([
+      {
+        metadata: { id: 'ponytail', name: 'Ponytail', description: 'Lazy', version: '1.0.0' },
+        prompt: 'PONYTAIL_BODY',
+      } as never,
+    ])
+    getToolRegistryForModeMock.mockReturnValue({ tools: [], definitions: [], execute: vi.fn() })
+    streamLLMPureMock.mockReturnValue({ kind: 'stream' })
+    consumeStreamGeneratorMock.mockResolvedValue({
+      content: 'done',
+      toolCalls: [],
+      segments: [{ type: 'text', content: 'done' }],
+      usage: { promptTokens: 5, completionTokens: 2 },
+      timing: { ttft: 1, completionTime: 1, tps: 2, prefillTps: 5 },
+      aborted: false,
+    })
+
+    const sessionManager = createSessionManager({
+      current: {
+        id: 'session-1',
+        projectId: 'project-1',
+        workdir: '/tmp/project',
+        mode: 'planner',
+        phase: 'plan',
+        isRunning: true,
+        criteria: [],
+        executionState: {},
+        messages: [],
+      },
+    })
+
+    await runAgentTurn(
+      {
+        sessionManager: sessionManager as never,
+        sessionId: 'session-1',
+        llmClient: { getModel: () => 'qwen3-32b' } as never,
+        onMessage: vi.fn(),
+      },
+      new TurnMetrics(),
+      'planner',
+      vi.fn(),
+    )
+
+    const reminderEvent = eventStore.append.mock.calls.find(([, event]) => {
+      if (event.type !== 'message.start') return false
+      const data = event.data as { messageKind?: string; content?: string }
+      return data.messageKind === 'auto-prompt'
+    })
+    expect(reminderEvent).toBeDefined()
+    expect((reminderEvent![1].data as { content?: string }).content).toContain('PONYTAIL_BODY')
+    vi.mocked(loadAllSkills).mockResolvedValue([])
   })
 })

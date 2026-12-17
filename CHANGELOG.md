@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.7.0 - 2026-12-17
+
+### Features
+
+- **Auto-loaded skills per project and per agent** — Project Settings and the agent create/edit modal gain a skill picker (global and project skills, grouped by folder with a Global/Project separator); checked skills are injected in full at the start of every conversation without the agent calling `load_skill`.
+
 ## 3.6.1 - 2026-12-17
 
 ### Bug Fixes

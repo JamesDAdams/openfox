@@ -323,9 +323,10 @@ function buildToolPermissionsSection(allowedTools: string[] | undefined, isSubAg
  * Build a runtime reminder from an agent definition's prompt body.
  * Used for top-level agents to inject mode-specific behavior via user messages.
  */
-export function buildAgentReminder(agentDef: AgentDefinition): string {
+export function buildAgentReminder(agentDef: AgentDefinition, autoSkillsSection?: string): string {
   const toolPermissions = buildToolPermissionsSection(agentDef.metadata.allowedTools, agentDef.metadata.subagent)
-  return `<system-reminder>\n${agentDef.prompt}${toolPermissions}\n</system-reminder>`
+  const skillsSection = autoSkillsSection ? `\n\n${autoSkillsSection}` : ''
+  return `<system-reminder>\n${agentDef.prompt}${skillsSection}${toolPermissions}\n</system-reminder>`
 }
 
 export function buildAgentSmallReminder(name: string): string {

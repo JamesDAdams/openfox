@@ -86,6 +86,19 @@ describe('db projects', () => {
     expect(getProject(project.id)?.defaultAgent).toBeUndefined()
   })
 
+  it('sets, updates, and clears project autoSkills', () => {
+    const project = createProject('Auto Skills', workdirA)
+    expect(project.autoSkills).toBeUndefined()
+
+    const withSkills = updateProject(project.id, { autoSkills: ['ponytail', 'scripts'] })
+    expect(withSkills).toMatchObject({ id: project.id, autoSkills: ['ponytail', 'scripts'] })
+    expect(getProject(project.id)?.autoSkills).toEqual(['ponytail', 'scripts'])
+
+    const cleared = updateProject(project.id, { autoSkills: null })
+    expect(cleared && 'autoSkills' in cleared).toBe(false)
+    expect(getProject(project.id)?.autoSkills).toBeUndefined()
+  })
+
   it('returns existing project when creating with duplicate workdir', () => {
     const original = createProject('Original', workdirA)
     const duplicate = createProject('Duplicate', workdirA)

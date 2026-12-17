@@ -42,6 +42,22 @@ vi.mock('../../lib/api', () => ({
         json: async () => ({ defaults: [], userItems: [], projectItems: [], modelOverrides: {} }),
       }
     }
+    if (url.startsWith('/api/skills')) {
+      return {
+        ok: true,
+        json: async () => ({
+          defaults: [],
+          userItems: [],
+          projectItems: [],
+          items: [
+            { id: 'ponytail', name: 'Ponytail', description: 'Lazy skill', enabled: true },
+            { id: 'scripts', name: 'Scripts', description: 'Scripts skill', enabled: true },
+          ],
+          selectedDirectory: null,
+          diagnostics: [],
+        }),
+      }
+    }
     return { ok: true, json: async () => ({ providerId: null, model: null }) }
   }),
 }))
@@ -113,5 +129,27 @@ describe('AgentsModal', () => {
     await user.click(screen.getByRole('button', { name: /Save/i }))
 
     expect(screen.getByRole('button', { name: /New/i })).toBeTruthy()
+  })
+})
+
+describe('AgentsModal — auto-loaded skills', () => {
+  it('saves selected skills as metadata.autoSkills', async () => {
+    mockCreateAgent.mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    render(<AgentsModal isOpen onClose={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: /New/i }))
+    await user.type(screen.getByPlaceholderText('My Agent'), 'Helper')
+    await user.type(screen.getByPlaceholderText('Instructions for this agent...'), 'Helps.')
+    await user.click(screen.getByRole('switch', { name: 'Auto-load Ponytail' }))
+    await user.click(screen.getByRole('button', { name: /Save/i }))
+
+    expect(mockCreateAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ autoSkills: ['ponytail'] }),
+      }),
+      'user',
+      undefined,
+    )
   })
 })

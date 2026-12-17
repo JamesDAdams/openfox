@@ -21,10 +21,9 @@ import { NameIdFields } from './FormFields'
 import { useCRUDForm } from './useCRUDForm'
 import { SkillLibraryPanel } from './SkillLibraryPanel'
 import { SkillListItem } from './SkillListItem'
+import { SkillFolder, useExpandedGroups } from './SkillFolder'
 import { SkillDeleteModal } from './SkillDeleteModal'
 import { useT } from '../../hooks/useT'
-import { Toggle } from '../shared/Toggle'
-import { formatTokens } from '../../lib/mcp-utils'
 
 type SkillFormData = {
   name: string
@@ -305,16 +304,7 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
   function GroupedSkillItems({ items, isBuiltIn }: { items: SkillInfo[]; isBuiltIn?: boolean }) {
     const ungrouped = items.filter((s) => !s.group)
     const grouped = items.filter((s) => Boolean(s.group))
-    const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set())
-
-    const toggleGroup = (group: string) => {
-      setExpandedGroups((prev) => {
-        const next = new Set(prev)
-        if (next.has(group)) next.delete(group)
-        else next.add(group)
-        return next
-      })
-    }
+    const { expandedGroups, toggleGroup } = useExpandedGroups()
 
     const groups = grouped.reduce<Record<string, SkillInfo[]>>((acc, skill) => {
       const g = skill.group!
@@ -352,10 +342,7 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
         {ungrouped.map(renderItem)}
         {groupNames.map((g) => {
           const groupSkills = groups[g]!
-          const isExpanded = expandedGroups.has(g)
-          const totalGroupTokens = groupSkills.reduce((sum, s) => sum + (s.estimatedTokens ?? 0), 0)
           const allEnabled = groupSkills.length > 0 && groupSkills.every((s) => s.enabled)
-
           const handleToggleFolder = () => {
             const targetState = !allEnabled
             for (const s of groupSkills) {
@@ -364,56 +351,19 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
               }
             }
           }
-
           return (
-            <div key={g} className="rounded border border-border bg-bg-tertiary overflow-hidden">
-              <div
-                className="flex items-center justify-between p-3 hover:bg-bg-primary/50 transition-colors cursor-pointer"
-                onClick={() => toggleGroup(g)}
-              >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <span className="text-sm font-medium text-text-primary">{g}</span>
-                  <span className="text-xs text-text-muted">
-                    {t(
-                      {
-                        en: { one: '({{count}} skill)', other: '({{count}} skills)' },
-                        fr: { one: '({{count}} compétence)', other: '({{count}} compétences)' },
-                      },
-                      { count: groupSkills.length },
-                    )}
-                  </span>
-                  {totalGroupTokens > 0 && (
-                    <span className="text-xs text-text-muted">
-                      {t(
-                        { en: '{{tokens}} tokens', fr: '{{tokens}} tokens' },
-                        { tokens: formatTokens(totalGroupTokens) },
-                      )}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                  <Toggle
-                    enabled={allEnabled}
-                    onClick={handleToggleFolder}
-                    label={t(
-                      {
-                        en: 'Toggle all skills in {{group}}',
-                        fr: 'Basculer toutes les compétences dans {{group}}',
-                      },
-                      { group: g },
-                    )}
-                  />
-                  <span className="text-xs text-text-muted cursor-pointer" onClick={() => toggleGroup(g)}>
-                    {isExpanded ? '▲' : '▼'}
-                  </span>
-                </div>
-              </div>
-              {isExpanded && (
-                <div className="border-t border-border p-2 space-y-2 bg-bg-secondary/30">
-                  {groupSkills.map(renderItem)}
-                </div>
-              )}
-            </div>
+            <SkillFolder
+              key={g}
+              group={g}
+              count={groupSkills.length}
+              totalTokens={groupSkills.reduce((sum, s) => sum + (s.estimatedTokens ?? 0), 0)}
+              allEnabled={allEnabled}
+              onToggleAll={handleToggleFolder}
+              expanded={expandedGroups.has(g)}
+              onToggleExpand={() => toggleGroup(g)}
+            >
+              {groupSkills.map(renderItem)}
+            </SkillFolder>
           )
         })}
       </div>

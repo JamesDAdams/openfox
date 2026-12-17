@@ -25,6 +25,7 @@ import { runTopLevelAgentLoop } from '../chat/agent-loop.js'
 import { createAssemblyResult } from '../chat/request-context.js'
 import { getAllInstructions } from '../context/instructions.js'
 import { getEnabledSkillMetadata } from '../skills/registry.js'
+import { buildAgentAutoSkillsSection } from '../skills/auto.js'
 import { getRuntimeConfig } from '../runtime-config.js'
 import { getGlobalConfigDir } from '../../cli/paths.js'
 import { getEventStore, getCurrentContextWindowId } from '../events/index.js'
@@ -315,10 +316,13 @@ export async function executeSubAgent(options: SubAgentExecutionOptions): Promis
   const hasRunCommand = agentDef.metadata.allowedTools?.includes('run_command') ?? false
   const gitignoreSection = hasRunCommand ? await loadGitIgnoreRules(effectiveWorkdir) : ''
 
+  const autoSkillsSection = await buildAgentAutoSkillsSection(agentDef, configDir, session.workdir)
+
   const systemPrompt =
     buildBasePrompt(effectiveWorkdir, undefined, skills.length > 0 ? skills : undefined, llmClient.getModel()) +
     '\n\n' +
     agentDef.prompt +
+    (autoSkillsSection ? '\n\n' + autoSkillsSection : '') +
     (gitignoreSection ? '\n\n' + gitignoreSection : '') +
     RETURN_VALUE_INSTRUCTION
 

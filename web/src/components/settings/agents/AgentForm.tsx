@@ -5,6 +5,7 @@ import { DropdownMenu } from '../../shared/DropdownMenu'
 import { ModelPicker } from '../../shared/ModelPicker'
 import { Toggle } from '../../shared/Toggle'
 import { AgentConfigFields } from './AgentConfigFields'
+import { AutoSkillsList } from '../AutoSkillsList'
 import { parseAllowedTools, serializeTools } from './tools'
 import type { Provider } from '../../../stores/config'
 import type { PluginAgentTypeView } from '@shared/plugin.js'
@@ -16,6 +17,9 @@ interface AgentFormProps {
   formDescription: string
   formSubagent: boolean
   formTools: string[]
+  formSkills?: string[]
+  availableSkills?: import('../../../lib/skills-actions').SkillInfo[]
+  onSkillsChange?: (skills: string[]) => void
   formColor: string
   formModel: string | undefined
   formPrompt: string
@@ -47,6 +51,9 @@ export function AgentForm({
   formDescription,
   formSubagent,
   formTools,
+  formSkills = [],
+  availableSkills = [],
+  onSkillsChange,
   formColor,
   formModel,
   formPrompt,
@@ -497,6 +504,20 @@ export function AgentForm({
             )
           })()}
       </div>
+
+      {!engineOnly && (
+        <div className="pt-3">
+          <label className="block text-xs text-text-secondary mb-1">
+            {t({ en: 'Skills loaded in every conversation', fr: 'Compétences chargées à chaque conversation' })}
+          </label>
+          <AutoSkillsList
+            skills={availableSkills ?? []}
+            selected={formSkills}
+            onChange={(skillIds) => onSkillsChange?.(skillIds)}
+            disabled={isReadOnly}
+          />
+        </div>
+      )}
 
       {!engineOnly && (
         <div className="flex-1 min-h-[150px] pt-3 flex flex-col">

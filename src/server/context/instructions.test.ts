@@ -233,6 +233,40 @@ describe('instructions', () => {
       expect(result.content).not.toContain('## LANGUAGE')
     })
 
+    it('injects project auto-skills after project instructions', async () => {
+      const project = createProject('OpenFox', testDir)
+      updateProject(project.id, { customInstructions: 'Project rule', autoSkills: ['scripts', 'missing'] })
+      const skillDir = join(testDir, '.openfox', 'skills', 'scripts')
+      await mkdir(skillDir, { recursive: true })
+      await writeFile(
+        join(skillDir, 'SKILL.md'),
+        '---\nname: scripts\ndescription: Scripts skill\nmetadata:\n  version: 1.0.0\n---\n\nSCRIPT_BODY\n',
+      )
+
+      const result = await getAllInstructions(testDir, project.id)
+
+      expect(result.content).toContain('## PROJECT INSTRUCTIONS\n\nProject rule')
+      expect(result.content).toContain('SCRIPT_BODY')
+      expect(result.content.indexOf('PROJECT INSTRUCTIONS')).toBeLessThan(result.content.indexOf('SCRIPT_BODY'))
+      expect(result.content).not.toContain('missing')
+    })
+
+    it('skips disabled project auto-skills', async () => {
+      const project = createProject('OpenFox', testDir)
+      updateProject(project.id, { autoSkills: ['scripts'] })
+      const skillDir = join(testDir, '.openfox', 'skills', 'scripts')
+      await mkdir(skillDir, { recursive: true })
+      await writeFile(
+        join(skillDir, 'SKILL.md'),
+        '---\nname: scripts\ndescription: Scripts skill\nmetadata:\n  version: 1.0.0\n---\n\nSCRIPT_BODY\n',
+      )
+      setSetting('skill.enabled.scripts', 'false')
+
+      const result = await getAllInstructions(testDir, project.id)
+
+      expect(result.content).not.toContain('SCRIPT_BODY')
+    })
+
     it('keeps file entries even when a discovered instruction file becomes unreadable', async () => {
       const project = createProject('OpenFox', testDir)
       const path = join(testDir, 'AGENTS.md')

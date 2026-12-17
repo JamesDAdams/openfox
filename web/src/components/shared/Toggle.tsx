@@ -16,7 +16,7 @@ export function Toggle({
       aria-checked={enabled}
       aria-label={label}
       onClick={disabled ? undefined : onClick}
-      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+      className={`relative inline-flex shrink-0 h-6 w-11 items-center rounded-full transition-colors ${
         enabled ? 'bg-accent-primary' : 'bg-bg-tertiary'
       } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
     >

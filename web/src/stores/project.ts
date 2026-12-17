@@ -25,6 +25,7 @@ interface ProjectState {
       customInstructions?: string | null
       dangerLevel?: string | null
       defaultAgent?: string | null
+      autoSkills?: string[] | null
     },
   ) => Promise<Project | null>
   deleteProject: (projectId: string) => Promise<boolean>

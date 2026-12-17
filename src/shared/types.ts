@@ -15,6 +15,7 @@ export interface Project {
   isStarred?: boolean // Whether the project is starred for quick access
   workspaceRootDir?: string // Custom workspace root directory (user-specific, stored in DB)
   mcpOverrides?: Record<string, { disabled?: boolean; disabledTools?: string[] }> // Project-level MCP server overrides
+  autoSkills?: string[] // Skill IDs automatically loaded at the start of every conversation
   createdAt: string
   updatedAt: string
 }

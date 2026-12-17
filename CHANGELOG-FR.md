@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.7.0 - 2026-12-17
+
+### Fonctionnalités
+
+- **Compétences chargées automatiquement par projet et par agent** — les paramètres du projet et la fenêtre de création/édition d’un agent disposent d’un sélecteur de compétences (globales et du projet, groupées par dossier avec une séparation Global/Projet) ; les compétences cochées sont injectées en entier au début de chaque conversation sans que l’agent ait à appeler `load_skill`.
+
 ## 3.6.1 - 2026-12-17
 
 ### Corrections de bugs

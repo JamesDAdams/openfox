@@ -17,6 +17,8 @@ export interface AgentMetadata {
   type?: string
   /** Values for the agent type's `configFields`, sent to the plugin transport. */
   config?: Record<string, string | number | boolean>
+  /** Skill IDs whose instructions are injected at the start of every conversation with this agent. */
+  autoSkills?: string[]
 }
 
 export interface AgentDefinition {

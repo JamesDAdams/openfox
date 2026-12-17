@@ -92,6 +92,7 @@ export function updateProject(
     defaultAgent?: string | null
     workspaceRootDir?: string | null
     mcpOverrides?: Record<string, { disabled?: boolean; disabledTools?: string[] }> | null
+    autoSkills?: string[] | null
   },
 ): Project | null {
   const db = getDatabase()
@@ -128,6 +129,11 @@ export function updateProject(
   if (updates.mcpOverrides !== undefined) {
     sets.push('mcp_overrides = ?')
     values.push(updates.mcpOverrides !== null ? JSON.stringify(updates.mcpOverrides) : null)
+  }
+
+  if (updates.autoSkills !== undefined) {
+    sets.push('auto_skills = ?')
+    values.push(updates.autoSkills !== null ? JSON.stringify(updates.autoSkills) : null)
   }
 
   values.push(id)
@@ -185,6 +191,7 @@ interface ProjectRow {
   is_starred: number
   workspace_root_dir: string | null
   mcp_overrides: string | null
+  auto_skills: string | null
   created_at: string
   updated_at: string
 }
@@ -207,6 +214,7 @@ function rowToProject(row: ProjectRow): Project {
           >,
         }
       : {}),
+    ...(row.auto_skills ? { autoSkills: JSON.parse(row.auto_skills) as string[] } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }

@@ -598,17 +598,24 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
   app.put('/api/projects/:id', async (req, res) => {
     const { updateProject } = await import('./db/projects.js')
-    const { name, customInstructions, dangerLevel, defaultAgent } = req.body
+    const { name, customInstructions, dangerLevel, defaultAgent, autoSkills } = req.body
     const updates: {
       name?: string
       customInstructions?: string | null
       dangerLevel?: string | null
       defaultAgent?: string | null
+      autoSkills?: string[] | null
     } = {}
     if (name !== undefined) updates.name = name
     if (customInstructions !== undefined) updates.customInstructions = customInstructions
     if (dangerLevel !== undefined) updates.dangerLevel = dangerLevel as string | null
     if (defaultAgent !== undefined) updates.defaultAgent = defaultAgent as string | null
+    if (autoSkills !== undefined) {
+      if (autoSkills !== null && (!Array.isArray(autoSkills) || !autoSkills.every((s) => typeof s === 'string'))) {
+        return res.status(400).json({ error: 'autoSkills must be an array of strings or null' })
+      }
+      updates.autoSkills = autoSkills
+    }
     const updated = updateProject(req.params.id, updates)
     if (!updated) {
       return res.status(404).json({ error: 'Project not found' })

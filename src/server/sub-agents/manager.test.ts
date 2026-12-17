@@ -37,6 +37,8 @@ vi.mock('../context/instructions.js', () => ({
 
 vi.mock('../skills/registry.js', () => ({
   getEnabledSkillMetadata: vi.fn(async () => []),
+  loadAllSkills: vi.fn(async () => []),
+  isSkillEnabled: vi.fn(() => true),
 }))
 
 vi.mock('../runtime-config.js', () => ({
@@ -256,6 +258,51 @@ describe('SubAgentManager', () => {
     )
     expect(contextResetEvents).toHaveLength(1)
     expect((contextResetEvents[0]?.data as any).content).toContain('Fresh Context')
+  })
+
+  it('appends auto-loaded skill instructions to the sub-agent system prompt', async () => {
+    const mockSessionManager = createMockSessionManager()
+    const client = createMockLLMClient()
+    const seenSystemPrompts: string[] = []
+    const originalStream = client.stream
+    client.stream = (request) => {
+      const system = request.messages?.[0]
+      if (system && typeof system === 'object' && 'content' in system && typeof system.content === 'string') {
+        seenSystemPrompts.push(system.content)
+      }
+      return originalStream(request)
+    }
+
+    const { loadAllSkills } = await import('../skills/registry.js')
+    vi.mocked(loadAllSkills).mockResolvedValue([
+      {
+        metadata: { id: 'ponytail', name: 'Ponytail', description: 'Lazy', version: '1.0.0' },
+        prompt: 'PONYTAIL_BODY',
+      } as never,
+    ])
+    const agentsModule = await import('../agents/registry.js')
+    const explorer = await agentsModule
+      .loadAllAgentsDefault('/test')
+      .then((agents) => agents.find((a) => a.metadata.id === 'explorer'))
+    const withSkills = {
+      ...explorer!,
+      metadata: { ...explorer!.metadata, autoSkills: ['ponytail'] },
+    }
+    vi.spyOn(agentsModule, 'loadAllAgentsDefault').mockResolvedValueOnce([withSkills])
+
+    await executeSubAgent({
+      subAgentType: 'explorer',
+      prompt: 'Explore.',
+      sessionManager: mockSessionManager,
+      sessionId: 'test-session',
+      llmClient: client,
+      toolRegistry: createMockToolRegistry(),
+      turnMetrics: createMockTurnMetrics(),
+      statsIdentity: TEST_STATS_IDENTITY,
+    })
+
+    expect(seenSystemPrompts.join('\n')).toContain('PONYTAIL_BODY')
+    vi.mocked(loadAllSkills).mockResolvedValue([])
   })
 
   it('resumes an existing sub-agent without emitting context-reset event and retains subAgentId', async () => {

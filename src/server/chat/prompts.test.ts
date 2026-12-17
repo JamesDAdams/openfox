@@ -193,6 +193,12 @@ describe('buildAgentReminder', () => {
     expect(reminder).toContain('Build mode ACTIVE')
   })
 
+  it('includes the auto-skills section in the reminder when provided', () => {
+    const reminder = buildAgentReminder(mockBuilder, '## SKILL: ponytail\n\nPONYTAIL_BODY')
+    expect(reminder).toContain('PONYTAIL_BODY')
+    expect(reminder).toContain('Build mode ACTIVE')
+  })
+
   it('shows only tools actually available to top-level agent (excludes return_value)', () => {
     const agentWithReturnValue: AgentDefinition = {
       metadata: {

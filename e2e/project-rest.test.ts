@@ -245,6 +245,35 @@ describe('Project REST API', () => {
       expect(listed.projects.find((p: any) => p.id === created.project.id)?.defaultAgent).toBe('builder')
     })
 
+    it('sets and validates project autoSkills', async () => {
+      const createRes = await fetch(`${server.url}/api/projects`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Auto Skills', workdir: '/tmp/auto-skills' }),
+      })
+      const created: any = await createRes.json()
+
+      const badRes = await fetch(`${server.url}/api/projects/${created.project.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoSkills: 'ponytail' }),
+      })
+      expect(badRes.status).toBe(400)
+
+      const response = await fetch(`${server.url}/api/projects/${created.project.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoSkills: ['ponytail', 'scripts'] }),
+      })
+      expect(response.status).toBe(200)
+      const data: any = await response.json()
+      expect(data.project.autoSkills).toEqual(['ponytail', 'scripts'])
+
+      const loadRes = await fetch(`${server.url}/api/projects/${created.project.id}`)
+      const loaded: any = await loadRes.json()
+      expect(loaded.project.autoSkills).toEqual(['ponytail', 'scripts'])
+    })
+
     it('clears the project default agent with null', async () => {
       const createRes = await fetch(`${server.url}/api/projects`, {
         method: 'POST',

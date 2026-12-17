@@ -27,9 +27,28 @@ const { mockDefaultAgents, mockUserAgents, mockProjectAgents, mockRefreshAgents 
 }))
 
 vi.mock('../../hooks/useResource', async () => {
-  const { workspaceConfigResource, mcpServersResource } = await import('../../lib/resources')
+  const { workspaceConfigResource, mcpServersResource, skillsResource } = await import('../../lib/resources')
   return {
     useResource: vi.fn((res: unknown) => {
+      if (res === skillsResource) {
+        return {
+          data: {
+            defaults: [],
+            userItems: [],
+            projectItems: [],
+            items: [
+              { id: 'ponytail', name: 'Ponytail', description: 'Lazy skill', enabled: true },
+              { id: 'scripts', name: 'Scripts', description: 'Scripts skill', enabled: true },
+              { id: 'disabled-skill', name: 'Disabled', description: 'Off skill', enabled: false },
+            ],
+            selectedDirectory: null,
+            diagnostics: [],
+          },
+          loading: false,
+          error: undefined,
+          refresh: vi.fn(),
+        }
+      }
       if (res === workspaceConfigResource) {
         return {
           data: mockStoreState.config,
@@ -634,5 +653,32 @@ describe('ProjectSettingsModal — rootDir validation (Criterion 0 & 1)', () => 
       expect.anything(),
     )
     expect(lastSaveCall()).toBeTruthy()
+  })
+})
+
+describe('ProjectSettingsModal — auto-loaded skills', () => {
+  it('toggles a skill and saves autoSkills with the project', async () => {
+    const user = userEvent.setup()
+    render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+
+    expect(screen.getByText('Ponytail')).toBeTruthy()
+    expect(screen.queryByText('Disabled')).toBeNull()
+
+    await user.click(screen.getByRole('switch', { name: 'Auto-load Ponytail' }))
+    await user.click(screen.getByTestId('save-btn'))
+
+    expect(mockUpdateProject).toHaveBeenCalledWith(
+      defaultProject.id,
+      expect.objectContaining({ autoSkills: ['ponytail'] }),
+    )
+  })
+
+  it('pre-checks skills already stored on the project', () => {
+    render(
+      <ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={{ ...defaultProject, autoSkills: ['scripts'] }} />,
+    )
+
+    expect(screen.getByRole('switch', { name: 'Auto-load Scripts' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('switch', { name: 'Auto-load Ponytail' }).getAttribute('aria-checked')).toBe('false')
   })
 })

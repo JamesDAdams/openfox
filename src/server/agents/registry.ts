@@ -68,6 +68,7 @@ function parseAgentFile(raw: string, filename: string): AgentDefinition | undefi
     ...(Array.isArray(meta['results']) ? { results: meta['results'].map(String) } : {}),
     ...(typeof meta['type'] === 'string' && meta['type'] ? { type: meta['type'] } : {}),
     ...(isAgentConfig(meta['config']) ? { config: meta['config'] } : {}),
+    ...(Array.isArray(meta['autoSkills']) ? { autoSkills: meta['autoSkills'].map(String) } : {}),
   }
 
   return { metadata, prompt: content.trim() }

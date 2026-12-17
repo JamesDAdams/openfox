@@ -23,6 +23,7 @@ export interface AgentFull {
     results?: string[]
     type?: string
     config?: Record<string, string | number | boolean>
+    autoSkills?: string[]
   }
   prompt: string
 }

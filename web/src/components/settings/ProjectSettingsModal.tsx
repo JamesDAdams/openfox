@@ -9,10 +9,13 @@ import { useResource } from '../../hooks/useResource'
 import {
   agentsResource,
   mcpServersResource,
+  skillsResource,
+  selectActiveSkills,
   workspaceConfigResource,
   saveWorkspaceConfig,
   type WorkspaceConfigResponse,
 } from '../../lib/resources'
+import { AutoSkillsList } from './AutoSkillsList'
 import { mcpStatusColor, mcpStatusDot } from '../../lib/mcp-utils'
 import { wsClient } from '../../lib/ws'
 import { authFetch } from '../../lib/api'
@@ -40,6 +43,8 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
   const updateProject = useProjectStore((state) => state.updateProject)
   const { data: wsConfig, loading: wsLoading } = useResource(workspaceConfigResource, project.workdir)
   const { data } = useResource(agentsResource, project.workdir)
+  const { data: skillsData } = useResource(skillsResource, project.workdir)
+  const availableSkills = selectActiveSkills(skillsData)
   const defaultAgents = data?.defaults ?? []
   const userAgents = data?.userItems ?? []
   const projectAgents = data?.projectItems ?? []
@@ -96,9 +101,18 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
 
   const [mcpOverrides, setMcpOverrides] = useState<Record<string, { disabled?: boolean; disabledTools?: string[] }>>({})
   const [mcpDirty, setMcpDirty] = useState(false)
+  const [autoSkills, setAutoSkills] = useState<string[]>(project.autoSkills ?? [])
+  const [autoSkillsDirty, setAutoSkillsDirty] = useState(false)
   const [expandedServers, setExpandedServers] = useState<Set<string>>(new Set())
 
-  const isDirty = instructionsDirty || dangerLevelDirty || defaultAgentDirty || setupDirty || rootDirDirty || mcpDirty
+  const isDirty =
+    instructionsDirty ||
+    dangerLevelDirty ||
+    defaultAgentDirty ||
+    setupDirty ||
+    rootDirDirty ||
+    mcpDirty ||
+    autoSkillsDirty
 
   useEffect(() => {
     if (isOpen) {
@@ -111,6 +125,8 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
       setSetupDirty(false)
       setRootDirDirty(false)
       setMcpDirty(false)
+      setAutoSkills(project.autoSkills ?? [])
+      setAutoSkillsDirty(false)
       setExpandedServers(new Set())
     }
   }, [isOpen, project])
@@ -198,12 +214,16 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
       customInstructions: string | null
       dangerLevel: DangerLevel | null
       defaultAgent?: string | null
+      autoSkills?: string[] | null
     } = {
       customInstructions: customInstructions || null,
       dangerLevel: dangerLevelValue,
     }
     if (defaultAgentDirty) {
       projectUpdates.defaultAgent = defaultAgent === '' ? null : defaultAgent
+    }
+    if (autoSkillsDirty) {
+      projectUpdates.autoSkills = autoSkills.length > 0 ? autoSkills : null
     }
     await updateProject(project.id, projectUpdates)
     if (setupDirty || rootDirDirty || mcpDirty) {
@@ -225,6 +245,7 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
     setSetupDirty(false)
     setRootDirDirty(false)
     setMcpDirty(false)
+    setAutoSkillsDirty(false)
     handleClose()
   }, [
     project.id,
@@ -238,6 +259,8 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
     setupDirty,
     rootDirDirty,
     mcpDirty,
+    autoSkills,
+    autoSkillsDirty,
     updateProject,
     project.workdir,
     handleClose,
@@ -410,6 +433,8 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
     setDefaultAgentDirty(false)
     setSetupDirty(false)
     setRootDirDirty(false)
+    setAutoSkills(project.autoSkills ?? [])
+    setAutoSkillsDirty(false)
     handleClose()
   }
 
@@ -636,6 +661,27 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
               fr: 'Saisissez des instructions spécifiques au projet...',
             })}
             className="w-full h-32 px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono resize-none focus:outline-none focus:ring-1 focus:ring-accent-primary"
+            disabled={saving}
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
+            {t({ en: 'Skills loaded in every conversation', fr: 'Compétences chargées à chaque conversation' })}
+          </label>
+          <p className="text-sm text-text-muted mb-3 flex-shrink-0">
+            {t({
+              en: 'Checked skills are injected in full at the start of every conversation in this project.',
+              fr: 'Les compétences cochées sont injectées en entier au début de chaque conversation de ce projet.',
+            })}
+          </p>
+          <AutoSkillsList
+            skills={availableSkills}
+            selected={autoSkills}
+            onChange={(skillIds) => {
+              setAutoSkills(skillIds)
+              setAutoSkillsDirty(true)
+            }}
             disabled={saving}
           />
         </div>

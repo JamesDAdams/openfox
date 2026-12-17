@@ -4,7 +4,14 @@ import { createAgent, updateAgent, deleteAgent, type AgentFull } from '../../lib
 import { authFetch } from '../../lib/api'
 import { useResource } from '../../hooks/useResource'
 import { useProviders } from '../../hooks/useProviders'
-import { agentsResource, agentResource, agentDefaultResource, readProviders } from '../../lib/resources'
+import {
+  agentsResource,
+  agentResource,
+  agentDefaultResource,
+  skillsResource,
+  selectActiveSkills,
+  readProviders,
+} from '../../lib/resources'
 import { CRUDListHeader, useConfirmDialog, DestinationSelector, ModalActions } from './CRUDModal'
 import { AgentGroup } from './agents/AgentListItem'
 import { AgentForm } from './agents/AgentForm'
@@ -52,6 +59,8 @@ function toSlug(name: string): string {
 export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: AgentsModalProps) {
   const t = useT()
   const { data, loading } = useResource(agentsResource, projectDir)
+  const { data: skillsData } = useResource(skillsResource, projectDir)
+  const availableSkills = selectActiveSkills(skillsData)
   const defaults = data?.defaults ?? []
   const userItems = data?.userItems ?? []
   const projectItems = data?.projectItems ?? []
@@ -68,6 +77,7 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
   const [formDescription, setFormDescription] = useState('')
   const [formSubagent, setFormSubagent] = useState(false)
   const [formTools, setFormTools] = useState<string[]>([])
+  const [formSkills, setFormSkills] = useState<string[]>([])
   const [formColor, setFormColor] = useState('#6b7280')
   const [formModel, setFormModel] = useState<string | undefined>(undefined)
   const [formType, setFormType] = useState<string | undefined>(undefined)
@@ -95,6 +105,7 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
     setFormDescription(agent.metadata.description)
     setFormSubagent(agent.metadata.subagent)
     setFormTools(agent.metadata.allowedTools)
+    setFormSkills(agent.metadata.autoSkills ?? [])
     setFormColor(agent.metadata.color ?? '#6b7280')
     setFormType(agent.metadata.type)
     setFormConfig(agent.metadata.config ?? {})
@@ -123,6 +134,7 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
     setFormDescription(content.metadata.description)
     setFormSubagent(content.metadata.subagent)
     setFormTools(content.metadata.allowedTools)
+    setFormSkills(content.metadata.autoSkills ?? [])
     setFormColor(content.metadata.color ?? '#6b7280')
     setFormType(content.metadata.type)
     setFormConfig(content.metadata.config ?? {})
@@ -211,6 +223,7 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
     setFormDescription('')
     setFormSubagent(false)
     setFormTools(['read_file'])
+    setFormSkills([])
     setFormColor('#6b7280')
     setFormType(undefined)
     setFormConfig({})
@@ -259,6 +272,7 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
         description: formDescription,
         subagent: formSubagent,
         allowedTools: formTools.filter((t) => !alwaysAllowedNames.has(t)),
+        ...(formSkills.length > 0 ? { autoSkills: formSkills } : {}),
         color: formColor,
         ...(formType ? { type: formType } : {}),
         ...(formType && Object.keys(formConfig).length > 0 ? { config: formConfig } : {}),
@@ -359,6 +373,9 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
             formDescription={formDescription}
             formSubagent={formSubagent}
             formTools={formTools}
+            formSkills={formSkills}
+            availableSkills={availableSkills}
+            onSkillsChange={setFormSkills}
             formColor={formColor}
             formModel={formModel}
             formPrompt={formPrompt}

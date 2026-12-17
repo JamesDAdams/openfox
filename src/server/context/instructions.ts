@@ -3,6 +3,9 @@ import { join, dirname } from 'node:path'
 import { constants } from 'node:fs'
 import { getSetting, SETTINGS_KEYS } from '../db/settings.js'
 import { getProject } from '../db/projects.js'
+import { resolveAutoSkills, buildAutoSkillsSection } from '../skills/auto.js'
+import { getRuntimeConfig } from '../runtime-config.js'
+import { getGlobalConfigDir } from '../../cli/paths.js'
 import type { InjectedFile } from '../../shared/types.js'
 
 // ============================================================================
@@ -132,6 +135,23 @@ export async function getAllInstructions(workdir: string, projectId: string): Pr
   if (project?.customInstructions) {
     sections.push(`## PROJECT INSTRUCTIONS\n\n${project.customInstructions}`)
     allFiles.push({ path: `Project: ${project.name}`, source: 'project', content: project.customInstructions })
+  }
+
+  // 2b. Project auto-skills (loaded at the start of every conversation)
+  const autoSkillIds = project?.autoSkills ?? []
+  if (autoSkillIds.length > 0) {
+    const configDir = getGlobalConfigDir(getRuntimeConfig().mode ?? 'production')
+    const autoSkills = await resolveAutoSkills(autoSkillIds, configDir, workdir)
+    if (autoSkills.length > 0) {
+      sections.push(buildAutoSkillsSection(autoSkills))
+      for (const skill of autoSkills) {
+        allFiles.push({
+          path: `Skill: ${skill.metadata.id}`,
+          source: 'project',
+          content: buildAutoSkillsSection([skill]),
+        })
+      }
+    }
   }
 
   // 3. AGENTS.md files (from filesystem)
