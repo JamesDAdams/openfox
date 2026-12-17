@@ -8,6 +8,7 @@ import { getPlatformShell } from '../utils/platform.js'
 import { evaluatePluginPathAccess } from '../plugins/danger-levels.js'
 import { evaluateWhitelistPathAccess } from './whitelist.js'
 import { getSessionProjectId } from '../db/sessions.js'
+import { emitPluginHook } from '../plugins/hook-emitter.js'
 
 // ===========================================================================
 // Constants
@@ -1855,6 +1856,10 @@ export function cancelPathConfirmation(callId: string, reason: string): boolean 
 
   pending.reject(new Error(reason))
   pendingConfirmations.delete(callId)
+  emitPluginHook('user.confirmation.resolved', {
+    sessionId: pending.sessionId,
+    data: { callId, approved: false, cancelled: true, reason },
+  })
   return true
 }
 
@@ -1868,6 +1873,10 @@ export function cancelPathConfirmationsForSession(sessionId: string, reason: str
 
     pending.reject(new Error(reason))
     pendingConfirmations.delete(callId)
+    emitPluginHook('user.confirmation.resolved', {
+      sessionId: pending.sessionId,
+      data: { callId, approved: false, cancelled: true, reason },
+    })
     cancelledCount += 1
   }
 

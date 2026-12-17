@@ -364,12 +364,14 @@ export interface PluginSettingsOption {
 
 export interface PluginSettingsField {
   key: string
-  type: 'text' | 'password' | 'number' | 'boolean' | 'select' | 'textarea' | 'path' | 'button' | 'status' | 'list'
+  type:
+    'text' | 'password' | 'number' | 'boolean' | 'select' | 'textarea' | 'path' | 'button' | 'status' | 'list' | 'info'
   label: LocalizedString
   buttonLabel?: LocalizedString
   buttonVariant?: 'default' | 'primary' | 'secondary' | 'danger' | 'ghost'
   rpcMethod?: string
   description?: LocalizedString
+  hint?: LocalizedString
   default?: PluginSettingValue
   options?: PluginSettingsOption[]
   required?: boolean

@@ -138,7 +138,7 @@ export function readPluginSettings(
   const stored = getAllSettings()
   const values: PluginSettingsValues = {}
   for (const field of schema.fields) {
-    if (field.type === 'button' || field.type === 'status') continue
+    if (field.type === 'button' || field.type === 'status' || field.type === 'info') continue
     const raw = fieldStorageRow(stored, pluginId, field, scope, projectId)
     const value = coerce(field, raw)
     if (value !== undefined) values[field.key] = value
@@ -156,7 +156,7 @@ export function readPluginSettingsView(
   const values: PluginSettingsValues = {}
   const secretsSet: string[] = []
   for (const field of schema.fields) {
-    if (field.type === 'button' || field.type === 'status' || field.readOnly) continue
+    if (field.type === 'button' || field.type === 'status' || field.type === 'info' || field.readOnly) continue
     const raw = fieldStorageRow(stored, pluginId, field, scope, projectId)
     if (isSecret(field)) {
       if (raw !== undefined && raw !== '') secretsSet.push(field.key)
@@ -223,7 +223,7 @@ export function validatePluginSettings(
 ): string[] {
   const errors: string[] = []
   for (const field of schema.fields) {
-    if (field.type === 'button' || field.type === 'status' || field.readOnly) continue
+    if (field.type === 'button' || field.type === 'status' || field.type === 'info' || field.readOnly) continue
     if (!(field.key in values)) {
       if (field.required) {
         if (isSecret(field) && isExistingSecret && isExistingSecret(field.key)) {

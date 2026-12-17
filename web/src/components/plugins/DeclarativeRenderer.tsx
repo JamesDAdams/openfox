@@ -563,7 +563,7 @@ export function DeclarativeRenderer({ node, values = {}, context = {} }: Declara
           <Icon className="w-4 h-4 mt-0.5 shrink-0" />
           <div className="space-y-1">
             {node.title && <div className="font-medium text-text-primary">{localize(node.title)}</div>}
-            <div className="text-text-secondary">{interpolate(localize(node.text), values)}</div>
+            <div className="text-text-secondary whitespace-pre-line">{interpolate(localize(node.text), values)}</div>
           </div>
         </div>
       )

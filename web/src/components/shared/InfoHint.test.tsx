@@ -36,4 +36,15 @@ describe('InfoHint', () => {
     await userEvent.click(trigger)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
+
+  it('renders http(s) URLs inside hint text as clickable external links', async () => {
+    render(<InfoHint hint="Open https://t.me/BotFather then run /newbot." label="Bot setup" />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Bot setup' }))
+
+    const link = screen.getByRole('link', { name: 'https://t.me/BotFather' }) as HTMLAnchorElement
+    expect(link.href).toBe('https://t.me/BotFather')
+    expect(link.target).toBe('_blank')
+    expect(link.rel).toContain('noopener')
+  })
 })

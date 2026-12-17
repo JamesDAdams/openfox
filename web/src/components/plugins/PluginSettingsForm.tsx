@@ -7,8 +7,8 @@ import { pluginSettingsResource, providersResource } from '../../lib/resources'
 import { invokePluginRpc, savePluginSettings } from '../../lib/plugin-actions'
 import { Button } from '../shared/Button'
 import { Toggle } from '../shared/Toggle'
-import { InfoHint } from '../shared/InfoHint'
-import { PlusIcon, TrashIcon, OpenExternalIcon, FolderIcon } from '../shared/icons'
+import { InfoHint, renderTextWithLinks } from '../shared/InfoHint'
+import { PlusIcon, TrashIcon, OpenExternalIcon, FolderIcon, InfoIcon } from '../shared/icons'
 import { DirectoryBrowser } from '../shared/DirectoryBrowser'
 import { SettingsSaveRow } from '../shared/SettingsSaveRow'
 import type {
@@ -310,7 +310,7 @@ function initialValue(
   values: Record<string, unknown>,
   secretsSet: string[],
 ): FormValues[string] {
-  if (field.type === 'button' || field.type === 'status') {
+  if (field.type === 'button' || field.type === 'status' || field.type === 'info') {
     return ''
   }
   if (field.readOnly) {
@@ -421,7 +421,7 @@ export function PluginSettingsForm({
   const saveValues = async (nextValues: FormValues) => {
     const payload: Record<string, unknown> = {}
     for (const field of activeSchema.fields) {
-      if (field.type === 'button' || field.type === 'status' || field.readOnly) continue
+      if (field.type === 'button' || field.type === 'status' || field.type === 'info' || field.readOnly) continue
       const value = nextValues[field.key]
       if (isSecretField(field) && (isMaskedValue(value) || value === '' || value === undefined)) continue
       if (field.type === 'number' && value === '') continue
@@ -450,6 +450,7 @@ export function PluginSettingsForm({
       projectId,
     )
     void providersResource.refresh()
+    void refreshStatuses()
     setError(null)
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
@@ -524,9 +525,12 @@ export function PluginSettingsForm({
                 className={`${isHalf ? 'col-span-1' : 'col-span-1 sm:col-span-2'} ${field.parentKey ? `ml-3 pl-4 border-l-2 border-border/60 ${startsGroup ? 'pt-1' : ''} ${endsGroup ? 'pb-1' : ''}` : ''} ${!parentEnabled ? 'opacity-45' : ''}`}
               >
                 <div className="flex items-center justify-between mb-1 gap-2">
-                  <label className="block text-xs text-text-secondary" htmlFor={`plugin-setting-${field.key}`}>
-                    {label}
-                  </label>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <label className="block text-xs text-text-secondary" htmlFor={`plugin-setting-${field.key}`}>
+                      {label}
+                    </label>
+                    {field.hint ? <InfoHint hint={localize(field.hint)} label={label} /> : null}
+                  </div>
                   {field.browseDirectory || field.type === 'path' ? (
                     <Button
                       type="button"
@@ -543,7 +547,16 @@ export function PluginSettingsForm({
                     </Button>
                   ) : null}
                 </div>
-                {field.type === 'boolean' ? (
+                {field.type === 'info' ? (
+                  <div className="flex items-start gap-2.5 rounded-md border border-accent-primary/30 bg-accent-primary/5 p-3 text-xs text-text-primary">
+                    <InfoIcon className="w-4 h-4 text-accent-primary shrink-0 mt-0.5" />
+                    {description ? (
+                      <div className="whitespace-pre-wrap leading-relaxed min-w-0">
+                        {renderTextWithLinks(description)}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : field.type === 'boolean' ? (
                   <Toggle
                     enabled={value === true}
                     onClick={() => {
@@ -660,7 +673,9 @@ export function PluginSettingsForm({
                     />,
                   )
                 )}
-                {description ? <p className="mt-1 text-xs text-text-muted">{description}</p> : null}
+                {field.type !== 'info' && description ? (
+                  <p className="mt-1 text-xs text-text-muted">{renderTextWithLinks(description)}</p>
+                ) : null}
               </div>
             </Fragment>
           )

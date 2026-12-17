@@ -241,6 +241,10 @@ export type PluginHookEvent =
   // plugin hook. This keeps the hook surface small.
   | 'context.compacted'
   | 'retry.triggered'
+  | 'user.question'
+  | 'user.question.resolved'
+  | 'user.confirmation'
+  | 'user.confirmation.resolved'
 
 export interface PluginHookPayload {
   event: PluginHookEvent
@@ -276,12 +280,28 @@ export interface PluginLogger {
   error(message: string, context?: Record<string, unknown>): void
 }
 
+export interface PluginSessionSummary {
+  sessionId: string
+  title: string
+  workdir: string
+  projectId?: string
+  projectName?: string
+}
+
+export interface PluginInteractions {
+  answerQuestion(callId: string, answer: string, skip?: boolean): boolean
+  confirmPath(callId: string, approved: boolean, alwaysAllow?: boolean): boolean
+  resumeWorkflow(sessionId: string, choiceId: string): boolean
+  getSessionSummary(sessionId: string): PluginSessionSummary | null
+}
+
 export interface PluginContext {
   readonly id: string
   readonly version: string
   readonly runtime: PluginRuntime
   readonly logger: PluginLogger
   readonly storage: PluginStorage
+  readonly interactions?: PluginInteractions
   settings(scope?: 'global' | 'project', projectId?: string): Record<string, PluginSettingValue>
   notify(request: PluginNotificationRequest): void
   publish(panelId: string | undefined, key: string, value: unknown): void

@@ -26,6 +26,7 @@ import type {
   PluginContext,
   PluginDefinition,
   PluginHookEvent,
+  PluginInteractions,
   PluginManifest,
   PluginNotificationRequest,
   PluginTool,
@@ -84,8 +85,13 @@ export class PluginHost {
   readonly updateChecker: PluginUpdateChecker
   private readonly records = new Map<string, PluginRecord>()
   private readonly pendingDeactivates = new Map<string, () => void | Promise<void>>()
+  private readonly messageMeta = new Map<
+    string,
+    { role: string; isSubAgent: boolean; isSystemGenerated: boolean; content?: string }
+  >()
   private readonly logger: HookLogger
   private readonly rpcTimeoutMs: number
+  private interactionsBridge: PluginInteractions | undefined
 
   constructor(private readonly options: PluginHostOptions) {
     this.logger = options.logger
@@ -371,6 +377,62 @@ export class PluginHost {
       data: payload,
     }
 
+    if (event.type === 'message.start') {
+      const messageId = typeof payload['messageId'] === 'string' ? payload['messageId'] : ''
+      if (messageId) {
+        if (this.messageMeta.size >= 2000) {
+          const oldest = this.messageMeta.keys().next().value
+          if (oldest) this.messageMeta.delete(oldest)
+        }
+        this.messageMeta.set(`${sessionId}:${messageId}`, {
+          role: typeof payload['role'] === 'string' ? payload['role'] : 'assistant',
+          isSubAgent: Boolean(payload['subAgentId'] || payload['subAgentType']),
+          isSystemGenerated: Boolean(payload['isSystemGenerated']),
+          ...(typeof payload['content'] === 'string' ? { content: payload['content'] } : {}),
+        })
+      }
+      return
+    }
+
+    if (event.type === 'message.done') {
+      const messageId = typeof payload['messageId'] === 'string' ? payload['messageId'] : ''
+      const key = `${sessionId}:${messageId}`
+      const meta = messageId ? this.messageMeta.get(key) : undefined
+      if (messageId) this.messageMeta.delete(key)
+
+      let text: string | undefined
+      if (Array.isArray(payload['segments'])) {
+        const parts = payload['segments']
+          .filter(
+            (seg): seg is { type: string; content: string } =>
+              Boolean(seg && typeof seg === 'object') &&
+              (seg as { type?: unknown }).type === 'text' &&
+              typeof (seg as { content?: unknown }).content === 'string',
+          )
+          .map((seg) => seg.content.trim())
+          .filter((part) => part.length > 0)
+        text = parts.join('\n\n')
+      } else if (meta?.content !== undefined) {
+        text = meta.content
+      }
+
+      await this.hooks.emit('message.created', {
+        ...base,
+        data: {
+          ...payload,
+          ...(meta
+            ? {
+                role: meta.role,
+                isSubAgent: meta.isSubAgent,
+                isSystemGenerated: meta.isSystemGenerated,
+              }
+            : {}),
+          ...(text !== undefined ? { text } : {}),
+        },
+      })
+      return
+    }
+
     if (event.type === 'chat.done') {
       // `step_done` marks the end of a workflow step; anything else is a turn.
       await this.hooks.emit(payload['reason'] === 'step_done' ? 'workflow.step.completed' : 'turn.completed', base)
@@ -480,6 +542,14 @@ export class PluginHost {
         get: (key) => readStorageValue(pluginId, key),
         set: (key, value) => setSetting(storageKey(pluginId, key), JSON.stringify(value)),
       },
+      interactions: {
+        answerQuestion: (callId, answer, skip) =>
+          this.interactionsBridge?.answerQuestion(callId, answer, skip) ?? false,
+        confirmPath: (callId, approved, alwaysAllow) =>
+          this.interactionsBridge?.confirmPath(callId, approved, alwaysAllow) ?? false,
+        resumeWorkflow: (sessionId, choiceId) => this.interactionsBridge?.resumeWorkflow(sessionId, choiceId) ?? false,
+        getSessionSummary: (sessionId) => this.interactionsBridge?.getSessionSummary(sessionId) ?? null,
+      },
       settings: (scope = 'global', projectId) => {
         const schema = this.registry.getSettingsSchema(pluginId)
         if (!schema) return {}
@@ -521,6 +591,10 @@ export class PluginHost {
   setBroadcaster(broadcaster: (message: ServerMessage) => void): void {
     this.broadcaster = broadcaster
     this.notifications.setBroadcaster(broadcaster)
+  }
+
+  setInteractionsBridge(bridge: PluginInteractions): void {
+    this.interactionsBridge = bridge
   }
 
   private pluginsDir(): string {
@@ -621,6 +695,9 @@ const EVENT_HOOK_MAP: Partial<Record<string, PluginHookEvent>> = {
   'tool.result': 'tool.completed',
   'criterion.updated': 'criterion.updated',
   'workflow.execution_changed': 'workflow.execution.changed',
+  'chat.ask_user': 'user.question',
+  'path.confirmation_pending': 'user.confirmation',
+  'path.confirmation_responded': 'user.confirmation.resolved',
   // OpenFox-internal events (Plugin API v2). Mapped 1:1 from the
   // TurnEvent names so plugins can correlate hook payloads with the
   // session's EventStore stream.

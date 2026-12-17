@@ -17,6 +17,7 @@ import { normalizeAskOptions } from '../../shared/ask-options.js'
 import { cancelQuestion, registerExternalQuestion } from '../tools/ask.js'
 import { createChatAskUserMessage } from '../ws/protocol.js'
 import { serverT } from '../i18n.js'
+import { emitPluginHook } from '../plugins/hook-emitter.js'
 
 const ASK_TIMEOUT_MS = 30 * 60 * 1000
 
@@ -66,6 +67,10 @@ export function createAskRoutes(deps: AskRouteDeps): Router {
     const { callId, answer } = registerExternalQuestion({ sessionId, question, type, options })
 
     deps.broadcastForSession(sessionId, createChatAskUserMessage(callId, question, type, options, 'script'))
+    emitPluginHook('user.question', {
+      sessionId,
+      data: { callId, question, type, options, source: 'script' },
+    })
 
     let timer: NodeJS.Timeout | undefined
     const timeout = new Promise<'timeout'>((resolve) => {

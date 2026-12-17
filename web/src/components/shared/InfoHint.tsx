@@ -22,6 +22,27 @@ const MARGIN = 8
  * editor is a tall modal, so a plain absolute child would be clipped).
  * Closes on outside click and on Escape.
  */
+const URL_SPLIT_PATTERN = /(https?:\/\/[^\s)<>]+)/g
+
+export function renderTextWithLinks(text: string) {
+  return text.split(URL_SPLIT_PATTERN).map((part, index) => {
+    if (part.startsWith('http://') || part.startsWith('https://')) {
+      return (
+        <a
+          key={index}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline text-accent-primary hover:opacity-80"
+        >
+          {part}
+        </a>
+      )
+    }
+    return part
+  })
+}
+
 export function InfoHint({ hint, label }: InfoHintProps) {
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<{ top: number; left: number; maxHeight: number } | undefined>(undefined)
@@ -104,7 +125,7 @@ export function InfoHint({ hint, label }: InfoHintProps) {
             className="z-[100] overflow-auto rounded-lg border border-accent-primary/30 bg-bg-secondary p-3 shadow-xl text-left"
           >
             <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-text-primary">
-              {hint}
+              {renderTextWithLinks(hint)}
             </pre>
           </div>,
           document.body,

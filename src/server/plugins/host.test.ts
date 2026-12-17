@@ -2,7 +2,12 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { closeDatabase, initDatabase } from '../db/index.js'
+import { closeDatabase, getDatabase, initDatabase } from '../db/index.js'
+import { createProject } from '../db/projects.js'
+import { createSession } from '../db/sessions.js'
+import { initEventStore } from '../events/index.js'
+import { cancelQuestion, provideAnswer, registerExternalQuestion } from '../tools/ask.js'
+import { cancelPathConfirmation, providePathConfirmation, registerPathConfirmation } from '../tools/path-security.js'
 import { loadConfig } from '../config.js'
 import { PluginHost } from './host.js'
 import { emitPluginHook } from './hook-emitter.js'
@@ -796,5 +801,205 @@ describe('PluginHost', () => {
     await host.enable('vcs-plugin')
     expect(host.registry.getVcsProviders()).toHaveLength(1)
     expect(listPluginVcsProviders()).toHaveLength(1)
+  })
+
+  it('forwards user interaction events and resolution hooks and exposes interactions bridge', async () => {
+    const project = createProject('Demo Project', configDirectory)
+    const session = createSession(project.id, configDirectory, 'Demo Session')
+    const eventStore = initEventStore(getDatabase())
+
+    await writePlugin(
+      configDirectory,
+      'interaction-observer',
+      2,
+      `
+      const { context } = registry;
+      globalThis.__interactionHooks = [];
+      for (const ev of ['user.question', 'user.question.resolved', 'user.confirmation', 'user.confirmation.resolved']) {
+        registry.registerHook(ev, (payload) => {
+          globalThis.__interactionHooks.push(payload);
+        });
+      }
+      registry.registerRpc('resolveViaBridge', async (params) => {
+        const interactions = context.interactions;
+        if (!interactions) return { missing: true };
+        return {
+          summary: interactions.getSessionSummary(params.sessionId),
+          answered: interactions.answerQuestion(params.questionCallId, 'yes', false),
+          confirmed: interactions.confirmPath(params.confirmCallId, true, false),
+          resumed: interactions.resumeWorkflow(params.sessionId, 'continue'),
+        };
+      });
+      `,
+      { capabilities: ['hooks', 'rpc'] },
+    )
+
+    const host = makeHost(configDirectory)
+    await host.start()
+    host.attachEventStore(eventStore)
+
+    const bridgeCalls = {
+      answerQuestion: vi.fn(() => true),
+      confirmPath: vi.fn(() => true),
+      resumeWorkflow: vi.fn(() => true),
+      getSessionSummary: vi.fn(() => ({
+        sessionId: session.id,
+        title: session.metadata.title ?? 'Demo Session',
+        workdir: session.workdir,
+        projectId: project.id,
+        projectName: project.name,
+      })),
+    }
+    host.setInteractionsBridge(bridgeCalls)
+
+    eventStore.append(session.id, {
+      type: 'chat.ask_user',
+      data: { callId: 'q-1', question: 'Proceed?', type: 'confirm', options: undefined },
+    })
+    eventStore.append(session.id, {
+      type: 'path.confirmation_pending',
+      data: {
+        callId: 'c-1',
+        tool: 'read_file',
+        paths: ['/etc/hosts'],
+        workdir: configDirectory,
+        reason: 'outside_workdir',
+      },
+    })
+
+    const extQ = registerExternalQuestion({ sessionId: session.id, question: 'External?', type: 'text' })
+    provideAnswer(extQ.callId, 'ok', false)
+    await expect(extQ.answer).resolves.toBe('ok')
+
+    const extQ2 = registerExternalQuestion({ sessionId: session.id, question: 'Cancel me?', type: 'text' })
+    cancelQuestion(extQ2.callId, 'Aborted')
+    await expect(extQ2.answer).rejects.toThrow('Aborted')
+
+    const pConfirm = registerPathConfirmation(
+      'c-2',
+      ['/tmp/a'],
+      session.id,
+      'bash',
+      configDirectory,
+      'dangerous_command',
+    )
+    providePathConfirmation('c-2', true, false)
+    await expect(pConfirm).resolves.toBe(true)
+
+    const pCancel = registerPathConfirmation(
+      'c-3',
+      ['/tmp/b'],
+      session.id,
+      'bash',
+      configDirectory,
+      'dangerous_command',
+    )
+    pCancel.catch(() => {})
+    cancelPathConfirmation('c-3', 'Stopped')
+    await expect(pCancel).rejects.toThrow('Stopped')
+
+    await new Promise((r) => setTimeout(r, 30))
+
+    const hooks = (globalThis as Record<string, unknown>)['__interactionHooks'] as Array<{
+      event: string
+      sessionId: string
+      data: Record<string, unknown>
+    }>
+    const events = hooks.map((h) => h.event)
+    expect(events).toContain('user.question')
+    expect(events).toContain('user.question.resolved')
+    expect(events).toContain('user.confirmation')
+    expect(events).toContain('user.confirmation.resolved')
+
+    const rpcResult = (await host.invokeRpc(
+      'interaction-observer',
+      'resolveViaBridge',
+      { sessionId: session.id, questionCallId: 'q-rpc', confirmCallId: 'c-rpc' },
+      { sessionId: session.id, workdir: configDirectory },
+    )) as Record<string, unknown>
+
+    expect(rpcResult['answered']).toBe(true)
+    expect(rpcResult['confirmed']).toBe(true)
+    expect(rpcResult['resumed']).toBe(true)
+    expect(rpcResult['summary']).toMatchObject({
+      sessionId: session.id,
+      title: 'Demo Session',
+      projectName: 'Demo Project',
+    })
+    expect(bridgeCalls.answerQuestion).toHaveBeenCalledWith('q-rpc', 'yes', false)
+    expect(bridgeCalls.confirmPath).toHaveBeenCalledWith('c-rpc', true, false)
+    expect(bridgeCalls.resumeWorkflow).toHaveBeenCalledWith(session.id, 'continue')
+  })
+
+  it('enriches message.created hooks with role, sub-agent flag, and assistant text excluding thinking/tool calls', async () => {
+    const project = createProject('Msg Project', configDirectory)
+    const session = createSession(project.id, configDirectory, 'Msg Session')
+    const eventStore = initEventStore(getDatabase())
+
+    await writePlugin(
+      configDirectory,
+      'msg-observer',
+      2,
+      `
+      globalThis.__msgHooks = [];
+      registry.registerHook('message.created', (payload) => {
+        globalThis.__msgHooks.push(payload);
+      });
+      `,
+      { capabilities: ['hooks'] },
+    )
+
+    const host = makeHost(configDirectory)
+    await host.start()
+    host.attachEventStore(eventStore)
+
+    eventStore.append(session.id, {
+      type: 'message.start',
+      data: { messageId: 'm-top', role: 'assistant' },
+    })
+    eventStore.append(session.id, {
+      type: 'message.done',
+      data: {
+        messageId: 'm-top',
+        segments: [
+          { type: 'thinking', content: 'secret thoughts' },
+          { type: 'text', content: 'Part 1' },
+          { type: 'tool_call', toolCallId: 'tc-1' },
+          { type: 'text', content: 'Part 2' },
+        ],
+      },
+    })
+
+    eventStore.append(session.id, {
+      type: 'message.start',
+      data: { messageId: 'm-sub', role: 'assistant', subAgentId: 'sub-1', subAgentType: 'explorer' },
+    })
+    eventStore.append(session.id, {
+      type: 'message.done',
+      data: {
+        messageId: 'm-sub',
+        segments: [{ type: 'text', content: 'Sub output' }],
+      },
+    })
+
+    await new Promise((r) => setTimeout(r, 30))
+
+    const msgHooks = (globalThis as Record<string, unknown>)['__msgHooks'] as Array<{
+      data: Record<string, unknown>
+    }>
+    expect(msgHooks).toHaveLength(2)
+    expect(msgHooks[0]!.data).toMatchObject({
+      messageId: 'm-top',
+      role: 'assistant',
+      isSubAgent: false,
+      isSystemGenerated: false,
+      text: 'Part 1\n\nPart 2',
+    })
+    expect(msgHooks[1]!.data).toMatchObject({
+      messageId: 'm-sub',
+      role: 'assistant',
+      isSubAgent: true,
+      text: 'Sub output',
+    })
   })
 })

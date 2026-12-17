@@ -1566,6 +1566,41 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     res.json({ session: toClientSession(updatedSession!) })
   })
 
+  const broadcastConfirmationResolved = async (sessionId: string, callId: string): Promise<void> => {
+    const { combineEventsWithSnapshot: combineEvents } = await import('./events/index.js')
+    const { foldPendingConfirmations } = await import('./events/folding.js')
+    const { createSessionStateMessage } = await import('./ws/protocol.js')
+    const { getMaxVisibleItems } = await import('./db/settings.js')
+    const eventStore = getEventStore()
+    const { snapshot, events: eventsSinceSnapshot } = eventStore.getEventsSinceSnapshot(sessionId)
+    const events = combineEvents(sessionId, snapshot, eventsSinceSnapshot)
+
+    const maxVisibleItems = getMaxVisibleItems()
+    const { messages, hiddenCount } = buildMessagesFromStoredEvents(events, maxVisibleItems || undefined)
+    const pendingConfirmations = foldPendingConfirmations(events)
+    const pendingQuestions = getPendingQuestionsForSession(sessionId)
+    const session = sessionManager.getSession(sessionId)
+    if (session) {
+      const stateMsg = createSessionStateMessage(
+        session,
+        messages,
+        pendingConfirmations,
+        pendingQuestions,
+        undefined,
+        undefined,
+        hiddenCount,
+        sessionManager.getDisplayWorkflowExecution(sessionId) ?? undefined,
+      )
+      wssExports.broadcastForSession(sessionId, { ...stateMsg, sessionId })
+    }
+
+    wssExports.broadcastForSession(sessionId, {
+      type: 'session.confirmation_resolved',
+      sessionId,
+      payload: { sessionId, callId },
+    })
+  }
+
   // Path confirmation (REST)
   app.post('/api/sessions/:id/confirm-path', async (req, res) => {
     const sessionId = req.params.id
@@ -1594,41 +1629,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       return res.status(404).json({ error: 'No pending path confirmation with that ID' })
     }
 
-    // Broadcast updated session state so all clients see the confirmation removed
-    const { getEventStore, combineEventsWithSnapshot: combineEvents } = await import('./events/index.js')
-    const { buildMessagesFromStoredEvents, foldPendingConfirmations } = await import('./events/folding.js')
-    const { createSessionStateMessage } = await import('./ws/protocol.js')
-    const { getPendingQuestionsForSession } = await import('./tools/index.js')
-    const { getMaxVisibleItems } = await import('./db/settings.js')
-    const eventStore = getEventStore()
-    const { snapshot, events: eventsSinceSnapshot } = eventStore.getEventsSinceSnapshot(sessionId)
-    const events = combineEvents(sessionId, snapshot, eventsSinceSnapshot)
-
-    const maxVisibleItems = getMaxVisibleItems()
-    const { messages, hiddenCount } = buildMessagesFromStoredEvents(events, maxVisibleItems || undefined)
-    const pendingConfirmations = foldPendingConfirmations(events)
-    const pendingQuestions = getPendingQuestionsForSession(sessionId)
-    const session = sessionManager.getSession(sessionId)
-    if (session) {
-      const stateMsg = createSessionStateMessage(
-        session,
-        messages,
-        pendingConfirmations,
-        pendingQuestions,
-        undefined,
-        undefined,
-        hiddenCount,
-        sessionManager.getDisplayWorkflowExecution(sessionId) ?? undefined,
-      )
-      wssExports.broadcastForSession(sessionId, { ...stateMsg, sessionId })
-    }
-
-    // Broadcast to session clients that the confirmation was resolved
-    wssExports.broadcastForSession(sessionId, {
-      type: 'session.confirmation_resolved',
-      sessionId,
-      payload: { sessionId, callId },
-    })
+    await broadcastConfirmationResolved(sessionId, callId)
 
     res.json({ success: true })
   })
@@ -3908,6 +3909,48 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       },
     )
   }
+
+  pluginHost.setInteractionsBridge({
+    answerQuestion: (callId, answer, skip) => provideAnswer(callId, answer, skip),
+    confirmPath: (callId, approved, alwaysAllow) => {
+      const result = providePathConfirmation(callId, approved, alwaysAllow)
+      if (!result.found) return false
+      if (result.sessionId) {
+        void broadcastConfirmationResolved(result.sessionId, callId).catch((err) => {
+          logger.warn('Failed to broadcast path confirmation resolution', { error: String(err) })
+        })
+      }
+      return true
+    },
+    resumeWorkflow: (sessionId, choiceId) => {
+      const execution = sessionManager.getActiveWorkflowExecution(sessionId)
+      if (!execution || execution.status !== 'waiting' || !execution.currentStepId) return false
+      const pendingChoices = execution.pendingChoices ?? []
+      const match = pendingChoices.find((c) => c.id === choiceId || c.label === choiceId)
+      const resolvedChoice =
+        match?.id ?? (pendingChoices.length === 0 && choiceId === 'continue' ? 'continue' : undefined)
+      if (!resolvedChoice) return false
+      deferTasksLaunchWorkflow(sessionId, {
+        workflowId: execution.workflowId,
+        resumeFrom: execution.currentStepId,
+        userChoice: resolvedChoice,
+        stepOutput: execution.stepOutput,
+      })
+      return true
+    },
+    getSessionSummary: (sessionId) => {
+      const session = sessionManager.getSession(sessionId)
+      if (!session) return null
+      const project = session.projectId ? getProject(session.projectId) : undefined
+      return {
+        sessionId: session.id,
+        title: session.metadata.title ?? 'New Session',
+        workdir: session.workdir,
+        ...(session.projectId ? { projectId: session.projectId } : {}),
+        ...(project?.name ? { projectName: project.name } : {}),
+      }
+    },
+  })
 
   // Wire MCP config tool to broadcast changes to all connected UIs
   setNotifyMcpServersChanged((sessionId: string) => {

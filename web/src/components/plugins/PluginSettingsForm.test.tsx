@@ -605,5 +605,58 @@ describe('PluginSettingsForm', () => {
       expect((screen.getByRole('button', { name: 'Generate a token' }) as HTMLButtonElement).disabled).toBe(true)
       expect(screen.getByLabelText('Token')).toBeDefined()
     })
+
+    it('renders an info hint icon next to a field label when field.hint is set', async () => {
+      settingsRef.current = {
+        schema: {
+          fields: [
+            {
+              key: 'botToken',
+              type: 'password' as const,
+              secret: true,
+              label: { en: 'Bot Token', fr: 'Jeton du bot' },
+              hint: {
+                en: 'Open https://t.me/BotFather and send /newbot',
+                fr: 'Ouvrez https://t.me/BotFather et envoyez /newbot',
+              },
+            },
+          ],
+        },
+        values: {},
+        secretsSet: [],
+      }
+
+      render(<PluginSettingsForm pluginId="demo" />)
+
+      await userEvent.click(screen.getByRole('button', { name: 'Bot Token' }))
+      expect(screen.getByRole('dialog').textContent).toContain('https://t.me/BotFather')
+      expect(screen.getByRole('link', { name: 'https://t.me/BotFather' })).toBeDefined()
+    })
+
+    it('renders info fields as non-editable guide callouts with clickable URLs', () => {
+      settingsRef.current = {
+        schema: {
+          fields: [
+            {
+              key: 'setupGuide',
+              type: 'info' as const,
+              label: { en: 'Setup guide', fr: 'Guide' },
+              description: {
+                en: '1. Open https://t.me/BotFather and run /newbot',
+                fr: '1. Ouvrez https://t.me/BotFather et envoyez /newbot',
+              },
+            },
+          ],
+        },
+        values: {},
+        secretsSet: [],
+      }
+
+      render(<PluginSettingsForm pluginId="demo" />)
+
+      expect(screen.getByText('Setup guide')).toBeDefined()
+      const link = screen.getByRole('link', { name: 'https://t.me/BotFather' }) as HTMLAnchorElement
+      expect(link.href).toBe('https://t.me/BotFather')
+    })
   })
 })

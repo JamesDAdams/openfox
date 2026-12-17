@@ -3,6 +3,7 @@ import type { Tool, ToolContext } from './types.js'
 import type { PendingQuestionPayload, ChoiceOption } from '../../shared/protocol.js'
 import { normalizeAskOptions } from '../../shared/ask-options.js'
 import { createDeferred } from '../utils/async.js'
+import { emitPluginHook } from '../plugins/hook-emitter.js'
 
 /** Where a pending question comes from: the LLM (`ask_user`) or a script. */
 export type PendingQuestionSource = 'agent' | 'script'
@@ -119,6 +120,15 @@ export function provideAnswer(callId: string, answer: string, skip?: boolean): b
 
   pending.resolve(skip ? '[user skipped]' : answer)
   pendingQuestions.delete(callId)
+  emitPluginHook('user.question.resolved', {
+    sessionId: pending.sessionId,
+    data: {
+      callId,
+      skipped: Boolean(skip),
+      answer: skip ? '' : answer,
+      source: pending.source,
+    },
+  })
   return true
 }
 
@@ -130,6 +140,15 @@ export function cancelQuestion(callId: string, reason: string): boolean {
 
   pending.reject(new Error(reason))
   pendingQuestions.delete(callId)
+  emitPluginHook('user.question.resolved', {
+    sessionId: pending.sessionId,
+    data: {
+      callId,
+      cancelled: true,
+      reason,
+      source: pending.source,
+    },
+  })
   return true
 }
 
@@ -143,6 +162,15 @@ export function cancelQuestionsForSession(sessionId: string, reason: string): nu
 
     pending.reject(new Error(reason))
     pendingQuestions.delete(callId)
+    emitPluginHook('user.question.resolved', {
+      sessionId: pending.sessionId,
+      data: {
+        callId,
+        cancelled: true,
+        reason,
+        source: pending.source,
+      },
+    })
     cancelledCount += 1
   }
 
