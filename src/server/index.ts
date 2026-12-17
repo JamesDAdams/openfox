@@ -81,6 +81,7 @@ import { createNotificationRoutes } from './routes/notifications.js'
 import { pluginAssetToken } from './plugins/asset-auth.js'
 import { registerSessionFavoriteRoute } from './routes/session-favorite.js'
 import { createWhitelistRoutes } from './routes/whitelist.js'
+import { createOpenTargetRoutes } from './routes/open-targets.js'
 import { logger, setLogLevel } from './utils/logger.js'
 import { VERSION } from '../constants.js'
 import {
@@ -633,6 +634,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   registerSessionFavoriteRoute(sessionFavoriteRouter, sessionManager)
   app.use('/api', sessionFavoriteRouter)
   app.use('/api', createWhitelistRoutes())
+  app.use('/api', createOpenTargetRoutes())
 
   // Project tasks: domain service + REST routes + agent tool wiring.
   //

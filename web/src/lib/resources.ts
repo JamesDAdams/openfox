@@ -33,6 +33,7 @@ import type {
 } from '@shared/types.js'
 import type { WorkspaceConfig as SharedWorkspaceConfig } from '@shared/workspace.js'
 import type { DevServerConfig, DevServerStatus } from '@shared/dev-server.js'
+import type { OpenTarget } from '@shared/open-targets.js'
 import type { ConversationsStorage, StorageBreakdownEntry, StoragePruneResult } from '@shared/storage.js'
 import { PRUNE_CALLER_SESSION_HEADER } from '@shared/storage.js'
 
@@ -564,6 +565,32 @@ export const summariesResource = resource<TaskCountsData, [string]>({
   fetch: fetchTaskCounts,
   maxAgeMs: 60_000,
 })
+
+export interface OpenTargetsData {
+  targets: OpenTarget[]
+}
+
+export async function fetchOpenTargets(projectId: string): Promise<OpenTargetsData> {
+  const res = await authFetch(`/api/projects/${projectId}/open-targets`)
+  if (!res.ok) throw new Error(`Failed to load open targets (${res.status})`)
+  const data = (await res.json()) as Partial<OpenTargetsData>
+  return { targets: data.targets ?? [] }
+}
+
+/** Applications available to open a project (header folder dropdown). */
+export const openTargetsResource = resource<OpenTargetsData, [string]>({
+  key: (projectId) => `open-targets:${projectId}`,
+  fetch: fetchOpenTargets,
+  maxAgeMs: 30_000,
+})
+
+export async function openProjectIn(projectId: string, target: string): Promise<void> {
+  await authFetch(`/api/projects/${projectId}/open-in`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ target }),
+  })
+}
 
 /**
  * Global MCP server list (single endpoint, no scope). Receives WS write-through

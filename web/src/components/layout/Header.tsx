@@ -37,6 +37,7 @@ import { NotificationBell } from '../notifications/NotificationBell'
 import { useNotificationMenuItems } from '../notifications/NotificationCenter'
 import { useIsSplit } from '../../lib/splitPersistence'
 import { DropdownMenu, type DropdownMenuItem } from '../shared/DropdownMenu'
+import { ProjectOpenMenu } from './ProjectOpenMenu'
 
 interface HeaderProps {
   onMenuClick?: () => void
@@ -348,15 +349,7 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
             />
             <NotificationBell />
 
-            {isProjectPage && project && (
-              <button
-                onClick={() => authFetch(`/api/projects/${project.id}/open-folder`).catch(() => {})}
-                className="p-2.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors"
-                title={t({ en: 'Open project folder', fr: 'Ouvrir le dossier du projet' })}
-              >
-                <FolderIcon className="w-4 h-4" />
-              </button>
-            )}
+            {isProjectPage && project && <ProjectOpenMenu projectId={project.id} />}
 
             <button
               onClick={() => {
