@@ -6,6 +6,7 @@ import { ThemeEditor } from '../ThemeEditor'
 import { useT } from '../../../hooks/useT'
 import { useLocaleStore } from '../../../stores/locale'
 import type { Translation } from '@shared/i18n/index.js'
+import { clampEdgePercent } from '../../../hooks/useEdgePeek'
 import {
   detectAvailableFonts,
   extractPrimaryFamily,
@@ -166,21 +167,6 @@ const PERF_TOGGLES: ToggleDefinition[] = [
   },
 ]
 
-const SIDEBAR_TOGGLES: ToggleDefinition[] = [
-  {
-    key: SETTINGS_KEYS.DISPLAY_SIDEBAR_EDGE_HOVER,
-    label: {
-      en: 'Reveal collapsed sidebars on screen edge hover',
-      fr: 'Afficher les barres latérales repliées au survol du bord de l’écran',
-    },
-    description: {
-      en: 'When a sidebar is collapsed, hovering the screen edge it sits on reveals it as a floating overlay',
-      fr: 'Lorsqu’une barre latérale est repliée, survoler le bord de l’écran correspondant l’affiche en superposition',
-    },
-    defaultValue: 'false',
-  },
-]
-
 const COMPOSER_TOGGLES: ToggleDefinition[] = [
   {
     key: SETTINGS_KEYS.DISPLAY_MOBILE_FULLSCREEN_COMPOSER,
@@ -205,7 +191,6 @@ export function DisplayTab() {
   const showAgentDefinitions = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_AGENT_DEFINITIONS, 'true')
   const showWorkflowBars = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_WORKFLOW_BARS, 'true')
   const showProjectsAboveSessions = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_PROJECTS_ABOVE_SESSIONS, 'false')
-  const sidebarEdgeHover = useSetting(SETTINGS_KEYS.DISPLAY_SIDEBAR_EDGE_HOVER, 'false')
   const showToolCallStreaming = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_TOOL_CALL_STREAMING, 'false')
   const fullscreenSlashCommand = useSetting(SETTINGS_KEYS.DISPLAY_FULLSCREEN_SLASH_COMMAND, 'false')
   const nativeScrollbars = useSetting(SETTINGS_KEYS.DISPLAY_USE_NATIVE_SCROLLBARS, 'false')
@@ -235,11 +220,10 @@ export function DisplayTab() {
     void setSetting(SETTINGS_KEYS.DISPLAY_MAX_VISIBLE_ITEMS, String(clamped))
   }
 
-  const allToggles = [...FEED_TOGGLES, ...PERF_TOGGLES, ...SIDEBAR_TOGGLES, ...COMPOSER_TOGGLES]
+  const allToggles = [...FEED_TOGGLES, ...PERF_TOGGLES, ...COMPOSER_TOGGLES]
 
   const localValues: Record<string, string> = {
     [SETTINGS_KEYS.DISPLAY_SHOW_PROJECTS_ABOVE_SESSIONS]: showProjectsAboveSessions.value,
-    [SETTINGS_KEYS.DISPLAY_SIDEBAR_EDGE_HOVER]: sidebarEdgeHover.value,
     [SETTINGS_KEYS.DISPLAY_SHOW_TOOL_CALL_STREAMING]: showToolCallStreaming.value,
     [SETTINGS_KEYS.DISPLAY_SHOW_THINKING]: showThinking.value,
     [SETTINGS_KEYS.DISPLAY_SHOW_VERBOSE_TOOL_OUTPUT]: showVerboseToolOutput.value,
@@ -314,8 +298,10 @@ export function DisplayTab() {
       </div>
 
       <div className="border-t border-border pt-4">
-        <h3 className="text-sm font-medium text-text-primary mb-4">{t({ en: 'Sidebars', fr: 'Barres latérales' })}</h3>
-        <ToggleList toggles={SIDEBAR_TOGGLES} local={local} onToggle={handleToggle} />
+        <h3 className="text-sm font-medium text-text-primary mb-4">
+          {t({ en: 'Collapsed sidebar edge hover', fr: 'Survol du bord pour les barres repliées' })}
+        </h3>
+        <SidebarEdgeHoverSettings />
       </div>
 
       <div className="border-t border-border pt-4">
@@ -558,6 +544,122 @@ function DangerLevelDisplaySettings() {
           />
         </label>
       )}
+    </div>
+  )
+}
+
+function SidebarEdgeHoverSettings() {
+  const t = useT()
+  const leftOn = useSetting(SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER, 'false')
+  const leftPercent = useSetting(SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER_PERCENT, '1')
+  const rightOn = useSetting(SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER, 'false')
+  const rightPercent = useSetting(SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER_PERCENT, '1')
+
+  return (
+    <div className="space-y-4">
+      <EdgeHoverSide
+        label={t({ en: 'Left sidebar (sessions)', fr: 'Barre latérale gauche (sessions)' })}
+        enabledKey={SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER}
+        percentKey={SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER_PERCENT}
+        enabled={leftOn.value === 'true'}
+        percent={leftPercent.value}
+      />
+      <EdgeHoverSide
+        label={t({ en: 'Right sidebar (criteria)', fr: 'Barre latérale droite (critères)' })}
+        enabledKey={SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER}
+        percentKey={SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER_PERCENT}
+        enabled={rightOn.value === 'true'}
+        percent={rightPercent.value}
+      />
+    </div>
+  )
+}
+
+function EdgeHoverSide({
+  label,
+  enabledKey,
+  percentKey,
+  enabled,
+  percent,
+}: {
+  label: string
+  enabledKey: string
+  percentKey: string
+  enabled: boolean
+  percent: string
+}) {
+  const t = useT()
+  const [localPercent, setLocalPercent] = useState(percent)
+
+  useEffect(() => {
+    setLocalPercent(percent)
+  }, [percent])
+
+  const savePercent = () => {
+    const clamped = String(clampEdgePercent(localPercent))
+    setLocalPercent(clamped)
+    void setSetting(percentKey, clamped)
+  }
+
+  return (
+    <div className="space-y-2">
+      <label className="flex items-start justify-between gap-3 cursor-pointer">
+        <div className="flex-1 min-w-0">
+          <div className="text-sm text-text-primary font-medium">
+            {t({ en: 'Reveal {{side}} on edge hover', fr: 'Afficher {{side}} au survol du bord' }, { side: label })}
+          </div>
+          <div className="text-xs text-text-muted mt-0.5">
+            {t({
+              en: 'When this sidebar is collapsed, hovering the screen edge it sits on reveals it as a floating overlay',
+              fr: 'Lorsque cette barre est repliée, survoler le bord de l’écran correspondant l’affiche en superposition',
+            })}
+          </div>
+        </div>
+        <button
+          type="button"
+          role="button"
+          aria-pressed={enabled}
+          onClick={() => void setSetting(enabledKey, String(!enabled))}
+          className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${
+            enabled ? 'bg-accent-primary' : 'bg-bg-tertiary'
+          }`}
+        >
+          <span
+            className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+              enabled ? 'translate-x-6' : 'translate-x-1'
+            }`}
+          />
+        </button>
+      </label>
+
+      <label className="flex items-center justify-between gap-3">
+        <div className="flex-1 min-w-0">
+          <div className="text-sm text-text-primary font-medium">
+            {t({ en: 'Trigger zone width', fr: 'Largeur de la zone de déclenchement' })}
+          </div>
+          <div className="text-xs text-text-muted mt-0.5">
+            {t({
+              en: 'Hover strip as a percentage of the screen width. Higher means the sidebar opens earlier.',
+              fr: 'Bande de survol en pourcentage de la largeur d’écran. Plus la valeur est haute, plus tôt la barre s’ouvre.',
+            })}
+          </div>
+        </div>
+        <div className="flex items-center gap-1">
+          <input
+            type="number"
+            min={1}
+            max={20}
+            value={localPercent}
+            onChange={(e) => setLocalPercent(e.target.value)}
+            onBlur={savePercent}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') savePercent()
+            }}
+            className="w-16 px-2 py-1 text-sm text-text-primary bg-bg-tertiary border border-border rounded text-right"
+          />
+          <span className="text-sm text-text-muted">{t({ en: '%', fr: '%' })}</span>
+        </div>
+      </label>
     </div>
   )
 }

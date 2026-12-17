@@ -274,30 +274,67 @@ describe('DisplayTab Danger Level Selector settings', () => {
   })
 })
 
-describe('DisplayTab sidebar edge hover toggle', () => {
+describe('DisplayTab sidebar edge hover settings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     Object.keys(mockSettings).forEach((k) => delete mockSettings[k])
     setLocale('en')
   })
 
-  it('renders the sidebar edge hover toggle off by default', () => {
+  it('renders left and right sidebar toggles off by default', () => {
     render(<DisplayTab />)
 
-    const label = screen.getByText('Reveal collapsed sidebars on screen edge hover').closest('label') as HTMLElement
-    expect(label).toBeTruthy()
-    const toggle = within(label).getByRole('button')
-    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    const left = screen
+      .getByText('Reveal Left sidebar (sessions) on edge hover')
+      .closest('label')!
+      .querySelector('button')!
+    const right = screen
+      .getByText('Reveal Right sidebar (criteria) on edge hover')
+      .closest('label')!
+      .querySelector('button')!
+    expect(left.getAttribute('aria-pressed')).toBe('false')
+    expect(right.getAttribute('aria-pressed')).toBe('false')
   })
 
-  it('persists turning the sidebar edge hover toggle on', async () => {
+  it('persists each sidebar toggle independently', async () => {
     const user = userEvent.setup()
     render(<DisplayTab />)
 
-    const label = screen.getByText('Reveal collapsed sidebars on screen edge hover').closest('label') as HTMLElement
-    const toggle = within(label).getByRole('button')
-    await user.click(toggle)
+    await user.click(
+      screen.getByText('Reveal Left sidebar (sessions) on edge hover').closest('label')!.querySelector('button')!,
+    )
+    expect(mockSetSetting).toHaveBeenCalledWith(SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER, 'true')
 
-    expect(mockSetSetting).toHaveBeenCalledWith(SETTINGS_KEYS.DISPLAY_SIDEBAR_EDGE_HOVER, 'true')
+    await user.click(
+      screen.getByText('Reveal Right sidebar (criteria) on edge hover').closest('label')!.querySelector('button')!,
+    )
+    expect(mockSetSetting).toHaveBeenCalledWith(SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER, 'true')
+  })
+
+  it('persists the trigger zone width percentage, clamped to bounds', async () => {
+    const user = userEvent.setup()
+    render(<DisplayTab />)
+
+    const inputs = screen.getAllByRole('spinbutton') as HTMLInputElement[]
+    expect(inputs.length).toBeGreaterThanOrEqual(2)
+
+    const leftInput = screen
+      .getByText('Reveal Left sidebar (sessions) on edge hover')
+      .closest('.space-y-2')!
+      .querySelector('input[type="number"]') as HTMLInputElement
+    await user.clear(leftInput)
+    await user.type(leftInput, '7')
+    fireEvent.blur(leftInput)
+    expect(mockSetSetting).toHaveBeenCalledWith(SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER_PERCENT, '7')
+
+    mockSetSetting.mockClear()
+    const rightInput = screen
+      .getByText('Reveal Right sidebar (criteria) on edge hover')
+      .closest('.space-y-2')!
+      .querySelector('input[type="number"]') as HTMLInputElement
+    await user.clear(rightInput)
+    await user.type(rightInput, '99')
+    fireEvent.blur(rightInput)
+    expect(mockSetSetting).toHaveBeenCalledWith(SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER_PERCENT, '20')
   })
 })

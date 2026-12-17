@@ -1,16 +1,18 @@
 // @vitest-environment happy-dom
 import type { ReactNode } from 'react'
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { SessionLayout } from './SessionLayout'
 import { Sidebar } from './Sidebar'
 import { SETTINGS_KEYS } from '../../lib/resources'
 
-const { settingsState } = vi.hoisted(() => ({ settingsState: { value: 'false' } }))
+const { settingsState } = vi.hoisted(() => ({
+  settingsState: {} as Record<string, string>,
+}))
 
 vi.mock('../../hooks/useSetting', () => ({
   useSetting: (key: string, fallback = '') => ({
-    value: key === SETTINGS_KEYS.DISPLAY_SIDEBAR_EDGE_HOVER ? settingsState.value : fallback,
+    value: settingsState[key] ?? fallback,
     loading: false,
   }),
 }))
@@ -71,25 +73,13 @@ vi.mock('../plugins/PluginBadges', () => ({
   PluginBadges: () => null,
 }))
 
-function hover(testId: string) {
-  fireEvent.mouseEnter(screen.getByTestId(testId))
-  act(() => {
-    vi.advanceTimersByTime(200)
-  })
-}
-
 describe('edge-hover sidebar reveal', () => {
   beforeEach(() => {
-    settingsState.value = 'false'
-    vi.useFakeTimers()
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
+    for (const key of Object.keys(settingsState)) delete settingsState[key]
   })
 
   it('reveals the collapsed right sidebar on right edge hover and hides on mouse leave', () => {
-    settingsState.value = 'true'
+    settingsState[SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER] = 'true'
     render(
       <SessionLayout criteriaSidebarOpen={false} criteriaSidebarOverlay={false}>
         <div>feed</div>
@@ -97,7 +87,7 @@ describe('edge-hover sidebar reveal', () => {
     )
 
     expect(screen.queryByTestId('criteria-edge-peek')).toBeNull()
-    hover('criteria-edge-trigger')
+    fireEvent.mouseMove(screen.getByTestId('criteria-edge-trigger'))
     expect(screen.getByTestId('criteria-edge-peek')).toBeTruthy()
     fireEvent.mouseLeave(screen.getByTestId('criteria-edge-peek'))
     expect(screen.queryByTestId('criteria-edge-peek')).toBeNull()
@@ -114,8 +104,39 @@ describe('edge-hover sidebar reveal', () => {
     expect(screen.queryByTestId('criteria-edge-peek')).toBeNull()
   })
 
+  it('keeps the two sides independent: left enabled does not enable the right side', () => {
+    settingsState[SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER] = 'true'
+    render(
+      <SessionLayout criteriaSidebarOpen={false} criteriaSidebarOverlay={false}>
+        <div>feed</div>
+      </SessionLayout>,
+    )
+
+    expect(screen.queryByTestId('criteria-edge-trigger')).toBeNull()
+  })
+
+  it('sizes the trigger zone from the configured percentage of the screen width', () => {
+    settingsState[SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER] = 'true'
+    settingsState[SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER_PERCENT] = '5'
+    render(
+      <SessionLayout criteriaSidebarOpen={false} criteriaSidebarOverlay={false}>
+        <div>feed</div>
+      </SessionLayout>,
+    )
+
+    expect(screen.getByTestId('criteria-edge-trigger').style.width).toBe('5vw')
+  })
+
+  it('clamps an out-of-range percentage', () => {
+    settingsState[SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER] = 'true'
+    settingsState[SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER_PERCENT] = '900'
+    render(<Sidebar projectId="project-1" isOpen={false} overlay={false} />)
+
+    expect(screen.getByTestId('sidebar-edge-trigger').style.width).toBe('20vw')
+  })
+
   it('does not wire the trigger when the right sidebar is in overlay mode', () => {
-    settingsState.value = 'true'
+    settingsState[SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER] = 'true'
     render(
       <SessionLayout criteriaSidebarOpen={false} criteriaSidebarOverlay>
         <div>feed</div>
@@ -126,41 +147,22 @@ describe('edge-hover sidebar reveal', () => {
     expect(screen.queryByTestId('criteria-edge-peek')).toBeNull()
   })
 
-  it('does not reveal on a brief edge sweep shorter than the hover delay', () => {
-    settingsState.value = 'true'
-    render(
-      <SessionLayout criteriaSidebarOpen={false} criteriaSidebarOverlay={false}>
-        <div>feed</div>
-      </SessionLayout>,
-    )
-
-    fireEvent.mouseEnter(screen.getByTestId('criteria-edge-trigger'))
-    act(() => {
-      vi.advanceTimersByTime(50)
-    })
-    fireEvent.mouseLeave(screen.getByTestId('criteria-edge-trigger'))
-    act(() => {
-      vi.advanceTimersByTime(500)
-    })
-    expect(screen.queryByTestId('criteria-edge-peek')).toBeNull()
-  })
-
   it('reveals the collapsed left sidebar on left edge hover and hides on mouse leave', () => {
-    settingsState.value = 'true'
+    settingsState[SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER] = 'true'
     render(<Sidebar projectId="project-1" isOpen={false} overlay={false} />)
 
     expect(screen.queryByTestId('sidebar-edge-peek')).toBeNull()
-    hover('sidebar-edge-trigger')
+    fireEvent.mouseMove(screen.getByTestId('sidebar-edge-trigger'))
     expect(screen.getByTestId('sidebar-edge-peek')).toBeTruthy()
     fireEvent.mouseLeave(screen.getByTestId('sidebar-edge-peek'))
     expect(screen.queryByTestId('sidebar-edge-peek')).toBeNull()
   })
 
   it('clears the peek when the sidebar is reopened, so re-collapsing does not show it', () => {
-    settingsState.value = 'true'
+    settingsState[SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER] = 'true'
     const { rerender } = render(<Sidebar projectId="project-1" isOpen={false} overlay={false} />)
 
-    hover('sidebar-edge-trigger')
+    fireEvent.mouseMove(screen.getByTestId('sidebar-edge-trigger'))
     expect(screen.getByTestId('sidebar-edge-peek')).toBeTruthy()
 
     rerender(<Sidebar projectId="project-1" isOpen overlay={false} />)
@@ -174,5 +176,30 @@ describe('edge-hover sidebar reveal', () => {
 
     expect(screen.queryByTestId('sidebar-edge-trigger')).toBeNull()
     expect(screen.queryByTestId('sidebar-edge-peek')).toBeNull()
+  })
+})
+
+describe('edge-hover trigger excluded over the chat composer', () => {
+  beforeEach(() => {
+    for (const key of Object.keys(settingsState)) delete settingsState[key]
+    settingsState[SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER] = 'true'
+  })
+
+  it('does not reveal when the pointer enters the strip at or below the composer top', () => {
+    // happy-dom returns 0 for getBoundingClientRect; stub the composer box
+    const composer = document.createElement('div')
+    composer.setAttribute('data-plugin-zone', 'composer')
+    composer.getBoundingClientRect = () =>
+      ({ top: 700, bottom: 900, height: 200, left: 0, right: 800, width: 800, x: 0, y: 700, toJSON() {} }) as DOMRect
+    document.body.appendChild(composer)
+
+    render(<Sidebar projectId="project-1" isOpen={false} overlay={false} />)
+    fireEvent.mouseMove(screen.getByTestId('sidebar-edge-trigger'), { clientY: 750 })
+    expect(screen.queryByTestId('sidebar-edge-peek')).toBeNull()
+
+    fireEvent.mouseMove(screen.getByTestId('sidebar-edge-trigger'), { clientY: 300 })
+    expect(screen.getByTestId('sidebar-edge-peek')).toBeTruthy()
+
+    composer.remove()
   })
 })

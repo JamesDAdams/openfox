@@ -59,7 +59,7 @@ export function Sidebar({ projectId, isOpen = true, overlay = false, onClose }: 
   const importFileInputRef = useRef<HTMLInputElement>(null)
 
   // Edge-hover reveal for the collapsed inline sidebar (not mobile/overlay).
-  const edgePeek = useEdgePeek(!isOpen && !overlay)
+  const edgePeek = useEdgePeek('left', !isOpen && !overlay)
 
   const sessions = useSessionStore((state) => state.sessions)
   const currentSession = useSessionStore((state) => state.currentSession)
@@ -539,9 +539,9 @@ export function Sidebar({ projectId, isOpen = true, overlay = false, onClose }: 
             {edgePeek.active && !edgePeek.peeking && (
               <div
                 data-testid="sidebar-edge-trigger"
-                className="fixed left-0 top-8 h-[calc(100vh-32px)] w-1 z-40"
-                onMouseEnter={edgePeek.reveal}
-                onMouseLeave={edgePeek.cancelReveal}
+                className="fixed left-0 top-8 h-[calc(100vh-32px)] z-40"
+                style={{ width: edgePeek.triggerWidth }}
+                onMouseMove={edgePeek.onTriggerMouseMove}
               />
             )}
             {edgePeek.peeking && (

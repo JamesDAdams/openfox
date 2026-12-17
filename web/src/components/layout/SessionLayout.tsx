@@ -44,7 +44,7 @@ export function SessionLayout({
     useSidebarStore.getState().setRightWidth(rightSidebarWidth)
   }, [rightSidebarWidth])
 
-  const edgePeek = useEdgePeek(!criteriaSidebarOpen && !criteriaSidebarOverlay)
+  const edgePeek = useEdgePeek('right', !criteriaSidebarOpen && !criteriaSidebarOverlay)
 
   return (
     <div className="relative h-full overflow-hidden">
@@ -111,9 +111,9 @@ export function SessionLayout({
         {edgePeek.active && !edgePeek.peeking && (
           <div
             data-testid="criteria-edge-trigger"
-            className="absolute right-0 top-0 h-full w-1 z-40"
-            onMouseEnter={edgePeek.reveal}
-            onMouseLeave={edgePeek.cancelReveal}
+            className="absolute right-0 top-0 h-full z-40"
+            style={{ width: edgePeek.triggerWidth }}
+            onMouseMove={edgePeek.onTriggerMouseMove}
           />
         )}
       </div>
