@@ -15,24 +15,30 @@ import {
   pickRemoteForRepository,
 } from '../server/utils/distribution.js'
 
-function npm(args: string[], inherit = false): { ok: boolean; stdout: string } {
+function npm(args: string[], inherit = false, proxyEnv: Record<string, string> = {}): { ok: boolean; stdout: string } {
   const win = process.platform === 'win32'
   const result = spawnSync(win ? ['npm', ...args].join(' ') : 'npm', win ? [] : args, {
     encoding: 'utf-8',
     ...(inherit ? { stdio: 'inherit' as const } : {}),
     shell: win,
     windowsHide: true,
+    env: { ...process.env, ...proxyEnv },
   })
   return { ok: result.status === 0, stdout: (result.stdout ?? '').trim() }
 }
 
-function git(args: string[], cwd?: string): { ok: boolean; stdout: string; stderr: string } {
+function git(
+  args: string[],
+  cwd?: string,
+  proxyEnv: Record<string, string> = {},
+): { ok: boolean; stdout: string; stderr: string } {
   const win = process.platform === 'win32'
   const result = spawnSync(win ? ['git', ...args].join(' ') : 'git', win ? [] : args, {
     encoding: 'utf-8',
     shell: win,
     windowsHide: true,
     ...(cwd ? { cwd } : {}),
+    env: { ...process.env, ...proxyEnv },
   })
   return {
     ok: result.status === 0,
@@ -149,20 +155,28 @@ function resolveRemote(repository: string): string {
   return pickRemoteForRepository(parseRemoteUrls(remotes.stdout), repository)
 }
 
-async function resolveChannel(mode: Mode = 'production'): Promise<string> {
+async function readSetting(key: string, mode: Mode = 'production'): Promise<string | undefined> {
   try {
     const { getDatabasePath } = await import('./paths.js')
     const { default: Database } = await import('better-sqlite3')
     const dbPath = getDatabasePath(mode)
     const db = new Database(dbPath, { readonly: true })
-    const row = db.prepare(`SELECT value FROM settings WHERE key = 'update.channel'`).get() as
-      { value: string } | undefined
+    const row = db.prepare(`SELECT value FROM settings WHERE key = ?`).get(key) as { value: string } | undefined
     db.close()
-    if (row?.value) return row.value
+    return row?.value
   } catch (err) {
     void err
+    return undefined
   }
-  return 'stable'
+}
+
+async function resolveChannel(mode: Mode = 'production'): Promise<string> {
+  return (await readSetting('update.channel', mode)) ?? 'stable'
+}
+
+async function resolveProxyEnv(mode: Mode = 'production'): Promise<Record<string, string>> {
+  const proxyUrl = await readSetting('network.proxyUrl', mode)
+  return proxyUrl ? { HTTP_PROXY: proxyUrl, HTTPS_PROXY: proxyUrl } : {}
 }
 
 export async function runUpdate(
@@ -173,6 +187,7 @@ export async function runUpdate(
   } = {},
 ): Promise<number> {
   const mode = options.mode ?? (process.env['NODE_ENV'] === 'test' ? 'test' : 'production')
+  const proxyEnv = await resolveProxyEnv(mode)
   const channel = options.channel ?? (await resolveChannel(mode))
   const distribution = getOpenFoxDistribution()
   const gitBranch = getBranchForChannel(channel, distribution)
@@ -186,21 +201,21 @@ export async function runUpdate(
     const gitRemote = remote ?? 'origin'
 
     // Refresh the branch so the version reflects the remote, not a stale ref.
-    if (checkout) git(['fetch', gitRemote, gitBranch, '--no-tags'], checkout)
+    if (checkout) git(['fetch', gitRemote, gitBranch, '--no-tags'], checkout, proxyEnv)
 
     const ref = `${gitRemote}/${gitBranch}`
-    const tagCheck = git(['describe', '--tags', '--abbrev=0', ref])
+    const tagCheck = git(['describe', '--tags', '--abbrev=0', ref], undefined, proxyEnv)
     if (tagCheck.ok && tagCheck.stdout) {
       latest = tagCheck.stdout.replace(/^v/, '')
     } else {
-      const commitCheck = git(['rev-parse', '--short', ref])
+      const commitCheck = git(['rev-parse', '--short', ref], undefined, proxyEnv)
       if (commitCheck.ok && commitCheck.stdout) {
         latest = commitCheck.stdout
       }
     }
 
     const npmTarget = getNpmVersionTarget(channel, distribution)
-    const published = npm(['view', npmTarget, 'version'])
+    const published = npm(['view', npmTarget, 'version'], false, proxyEnv)
 
     if (!latest && published.ok && published.stdout) {
       latest = published.stdout
@@ -219,7 +234,7 @@ export async function runUpdate(
       installTarget = getInstallTarget(gitBranch, distribution)
     }
   } else {
-    const view = npm(['view', distribution.package, 'version'])
+    const view = npm(['view', distribution.package, 'version'], false, proxyEnv)
     if (!view.ok) {
       console.error(
         cliT({
@@ -265,7 +280,7 @@ export async function runUpdate(
         ['pull', ['pull', remote ?? 'origin', gitBranch]],
       ]
       for (const [label, args] of steps) {
-        const result = git(args, checkout)
+        const result = git(args, checkout, proxyEnv)
         if (!result.ok) {
           // A dirty tree or a missing branch must not report a successful
           // update: surface the git error and stop.
@@ -280,7 +295,7 @@ export async function runUpdate(
       }
 
       // A source install runs from dist/, so the pull alone changes nothing.
-      if (!npm(['run', 'build'], true).ok) {
+      if (!npm(['run', 'build'], true, proxyEnv).ok) {
         console.error(
           cliT({
             en: `Update pulled the new sources, but the build failed in ${checkout}.`,
@@ -289,11 +304,11 @@ export async function runUpdate(
         )
         return 1
       }
-    } else if (!npm(['install', '-g', installTarget], true).ok) {
+    } else if (!npm(['install', '-g', installTarget], true, proxyEnv).ok) {
       return 1
     }
   } else {
-    if (!npm(['install', '-g', installTarget], true).ok) {
+    if (!npm(['install', '-g', installTarget], true, proxyEnv).ok) {
       return 1
     }
   }

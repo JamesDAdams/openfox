@@ -65,6 +65,7 @@ export const SETTINGS_KEYS = {
   AGENT_MODEL_OVERRIDES: 'agent.modelOverrides',
   VSCODE_REMOTE_PREFIX: 'editor.vscodeRemotePrefix',
   UPDATE_CHANNEL: 'update.channel',
+  UPDATE_CHECK_INTERVAL: 'update.checkInterval',
 } as const
 
 export const SETTINGS_DEFAULTS: Record<string, string> = {
@@ -127,6 +128,7 @@ export const SETTINGS_DEFAULTS: Record<string, string> = {
   [SETTINGS_KEYS.MAINTENANCE_SNAPSHOT_STREAMS_MIGRATED]: 'false',
   [SETTINGS_KEYS.VSCODE_REMOTE_PREFIX]: '',
   [SETTINGS_KEYS.UPDATE_CHANNEL]: 'stable',
+  [SETTINGS_KEYS.UPDATE_CHECK_INTERVAL]: '1h',
   [SETTINGS_KEYS.PROXY_AUTO_DETECT]: 'false',
 }
 

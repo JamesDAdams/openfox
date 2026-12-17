@@ -3841,6 +3841,12 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   // Point the plugin host at the live WebSocket broadcaster now that it exists.
   pluginHost.setBroadcaster((message) => wssExports.broadcastAll(message))
 
+  // Periodic OpenFox update check: startup check then re-check on the
+  // configured interval, notifying through the same notification service.
+  const { OpenFoxUpdateChecker } = await import('./update-checker.js')
+  const updateChecker = new OpenFoxUpdateChecker(pluginHost.notifications)
+  updateChecker.start()
+
   // Point the tasks service at the live WebSocket broadcaster now that it exists.
   // Broadcast to ALL clients (not just the project's active session): a task
   // board can be open in a window with no session loaded (homepage) or in
@@ -4087,6 +4093,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
           await mcpManager.disconnectAll()
           queueProcessor.stop()
           taskScheduler.stop()
+          updateChecker.stop()
           const { stopAllInspectProxies } = await import('./dev-server/inspect-proxy.js')
           stopAllInspectProxies()
           const { cleanupAllProcesses } = await import('./tools/background-process/store.js')

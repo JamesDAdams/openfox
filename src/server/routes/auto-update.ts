@@ -5,6 +5,7 @@ import { VERSION } from '../../constants.js'
 import { logger } from '../utils/logger.js'
 import { serverT } from '../i18n.js'
 import { getSetting, SETTINGS_KEYS } from '../db/settings.js'
+import { buildProxyEnv } from '../utils/shell.js'
 import type { DatabaseRouteOptions } from '../types/route-options.js'
 import {
   getBranchForChannel,
@@ -105,6 +106,7 @@ function viewNpmVersion(target: string): Promise<string | null> {
       stdio: ['ignore', 'pipe', 'pipe'],
       shell: win,
       windowsHide: true,
+      env: { ...process.env, ...buildProxyEnv() },
     })
     let stdout = ''
     child.stdout?.on('data', (d) => {
@@ -122,6 +124,7 @@ async function getLatestBranchVersion(branch: string): Promise<string> {
     const fetchChild = spawn('git', ['fetch', remote, branch, '--no-tags'], {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
+      env: { ...process.env, ...buildProxyEnv() },
     })
 
     fetchChild.on('error', (err) => {
@@ -191,60 +194,84 @@ async function getLatestBranchVersion(branch: string): Promise<string> {
   })
 }
 
+export interface VersionCheckResult {
+  current: string
+  latest: string
+  isUpdateAvailable: boolean
+  channel: string
+}
+
+/**
+ * Resolve the latest published version for a channel and whether it is newer
+ * than the running build. Shared by the HTTP route and the periodic update
+ * checker. Uses (and refreshes) the 1h version cache unless `forceRefresh`.
+ */
+export async function checkForUpdateVersion(channelInput?: string, forceRefresh = false): Promise<VersionCheckResult> {
+  const isDev = isDevMode()
+  const current = VERSION
+  const channel = getEffectiveChannel(channelInput)
+
+  if (
+    !forceRefresh &&
+    versionCache.data &&
+    versionCache.data.channel === channel &&
+    Date.now() - versionCache.timestamp < CACHE_TTL_MS
+  ) {
+    const { current: cachedCurrent, latest, isUpdateAvailable } = versionCache.data
+    return { current: cachedCurrent, latest, isUpdateAvailable, channel }
+  }
+
+  let latest: string
+  try {
+    const distribution = getOpenFoxDistribution()
+    const branchForChannel = getBranchForChannel(channel, distribution)
+    const npmTarget = getNpmVersionTarget(channel, distribution)
+
+    if (branchForChannel) {
+      let fromBranch = await getLatestBranchVersion(branchForChannel)
+      if (fromBranch === 'unknown' && npmTarget !== distribution.package) {
+        const fromNpm = await viewNpmVersion(npmTarget)
+        if (fromNpm) fromBranch = fromNpm
+      }
+      latest = fromBranch
+    } else {
+      latest = isDev
+        ? await getLatestBranchVersion(distribution.branches.dev)
+        : (await viewNpmVersion(distribution.package)) || 'unknown'
+    }
+  } catch (err) {
+    logger.error('[auto-update] Error in version check', { error: err instanceof Error ? err.message : String(err) })
+    const currentVersion = isDev ? current.replace(/-dev$/, '') : current
+    return { current, latest: currentVersion, isUpdateAvailable: false, channel }
+  }
+
+  const currentVersion = isDev ? current.replace(/-dev$/, '') : current
+  const latestVersion = latest.replace(/^v/, '')
+  const isUpdateAvailable = latestVersion !== 'unknown' && currentVersion !== latestVersion
+
+  versionCache.data = {
+    current,
+    latest: latestVersion,
+    isUpdateAvailable,
+    isService: isRunningAsService(),
+    channel,
+  }
+  versionCache.timestamp = Date.now()
+
+  return { current, latest: latestVersion, isUpdateAvailable, channel }
+}
+
 export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): Router {
   const router = Router()
 
   router.get('/check', async (req, res) => {
     const isService = isRunningAsService()
-    const isDev = isDevMode()
-    const current = VERSION
     const forceRefresh = req.query['force'] === 'true'
-    const channel = getEffectiveChannel(typeof req.query['channel'] === 'string' ? req.query['channel'] : undefined)
-
-    if (
-      !forceRefresh &&
-      versionCache.data &&
-      versionCache.data.channel === channel &&
-      Date.now() - versionCache.timestamp < CACHE_TTL_MS
-    ) {
-      res.json({ ...versionCache.data, isService })
-      return
-    }
-
-    try {
-      let latest = 'unknown'
-
-      const distribution = getOpenFoxDistribution()
-      const branchForChannel = getBranchForChannel(channel, distribution)
-      const npmTarget = getNpmVersionTarget(channel, distribution)
-
-      if (branchForChannel) {
-        let fromBranch = await getLatestBranchVersion(branchForChannel)
-        if (fromBranch === 'unknown' && npmTarget !== distribution.package) {
-          const fromNpm = await viewNpmVersion(npmTarget)
-          if (fromNpm) fromBranch = fromNpm
-        }
-        latest = fromBranch
-      } else {
-        latest = isDev
-          ? await getLatestBranchVersion(distribution.branches.dev)
-          : (await viewNpmVersion(distribution.package)) || 'unknown'
-      }
-
-      const currentVersion = isDev ? current.replace(/-dev$/, '') : current
-      const latestVersion = latest.replace(/^v/, '')
-      const isUpdateAvailable = latestVersion !== 'unknown' && currentVersion !== latestVersion
-
-      const now = Date.now()
-      versionCache.data = { current, latest: latestVersion, isUpdateAvailable, isService, channel }
-      versionCache.timestamp = now
-
-      res.json({ current, latest: latestVersion, isUpdateAvailable, isService, channel })
-    } catch (err) {
-      logger.error('[auto-update] Error in version check', { error: err instanceof Error ? err.message : String(err) })
-      const currentVersion = isDev ? current.replace(/-dev$/, '') : current
-      res.json({ current, latest: currentVersion, isUpdateAvailable: false, isService, channel })
-    }
+    const result = await checkForUpdateVersion(
+      typeof req.query['channel'] === 'string' ? req.query['channel'] : undefined,
+      forceRefresh,
+    )
+    res.json({ ...result, isService })
   })
 
   router.post('/', async (req, res) => {
@@ -270,6 +297,7 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
         stdio: ['ignore', 'pipe', 'pipe'],
         shell: true,
         windowsHide: true,
+        env: { ...process.env, ...buildProxyEnv() },
       })
 
       let stdout = ''

@@ -34,6 +34,7 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
   const defaultAgentSetting = useSetting(SETTINGS_KEYS.DEFAULT_AGENT).value
   const showChangelogSetting = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_CHANGELOG_ON_UPDATE, 'true').value
   const updateChannelSetting = useSetting(SETTINGS_KEYS.UPDATE_CHANNEL, 'stable').value
+  const updateCheckIntervalSetting = useSetting(SETTINGS_KEYS.UPDATE_CHECK_INTERVAL, '1h').value
 
   const [localToggles, setLocalToggles] = useState({
     openInEditor: showOpenInEditor,
@@ -258,6 +259,32 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
           onConfirm={handleConfirmChannelChange}
           onCancel={() => setPendingChannel(null)}
         />
+
+        <div className="mt-4">
+          <label htmlFor="openfox-update-check-interval" className="block text-sm font-medium text-text-primary mb-1">
+            {t({ en: 'Check for OpenFox updates', fr: 'Vérification des mises à jour OpenFox' })}
+          </label>
+          <p className="text-sm text-text-muted mb-3">
+            {t({
+              en: 'How often OpenFox checks for a new version after startup and notifies you when one is available.',
+              fr: 'Fréquence à laquelle OpenFox vérifie une nouvelle version après le démarrage et vous notifie quand elle est disponible.',
+            })}
+          </p>
+          <select
+            id="openfox-update-check-interval"
+            value={updateCheckIntervalSetting || '1h'}
+            onChange={(e) => void setSetting(SETTINGS_KEYS.UPDATE_CHECK_INTERVAL, e.target.value)}
+            className="w-full px-3 py-2 text-sm bg-bg-primary border border-border rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-primary"
+          >
+            <option value="5m">{t({ en: 'Every 5 minutes', fr: 'Toutes les 5 minutes' })}</option>
+            <option value="30m">{t({ en: 'Every 30 minutes', fr: 'Toutes les 30 minutes' })}</option>
+            <option value="1h">{t({ en: 'Every hour', fr: 'Toutes les heures' })}</option>
+            <option value="3h">{t({ en: 'Every 3 hours', fr: 'Toutes les 3 heures' })}</option>
+            <option value="6h">{t({ en: 'Every 6 hours', fr: 'Toutes les 6 heures' })}</option>
+            <option value="12h">{t({ en: 'Every 12 hours', fr: 'Toutes les 12 heures' })}</option>
+            <option value="24h">{t({ en: 'Every 24 hours', fr: 'Toutes les 24 heures' })}</option>
+          </select>
+        </div>
       </div>
       <AutoUpdateModal
         isOpen={showUpdateModal}

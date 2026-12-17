@@ -14,6 +14,21 @@ export interface SpawnShellOptions {
   env?: Record<string, string>
 }
 
+/**
+ * HTTP(S)_PROXY env vars derived from the configured network proxy
+ * (`network.proxyUrl`), for child processes that talk to the network (npm,
+ * git). Empty when no proxy is configured.
+ */
+export function buildProxyEnv(): Record<string, string> {
+  const proxyUrl = getSetting(SETTINGS_KEYS.PROXY_URL)
+  const proxyEnv: Record<string, string> = {}
+  if (proxyUrl) {
+    proxyEnv['HTTP_PROXY'] = proxyUrl
+    proxyEnv['HTTPS_PROXY'] = proxyUrl
+  }
+  return proxyEnv
+}
+
 export function spawnShell(command: string, options: SpawnShellOptions): ChildProcess {
   const shell = getPlatformShell()
   // cmd.exe: Node's default arg quoting escapes inner double quotes with
@@ -23,12 +38,7 @@ export function spawnShell(command: string, options: SpawnShellOptions): ChildPr
   // passed verbatim.
   const isCmd = shell.command === 'cmd.exe'
   const args = isCmd ? ['/d', '/s', '/c', `"${command}"`] : [...shell.args, command]
-  const proxyUrl = getSetting(SETTINGS_KEYS.PROXY_URL)
-  const proxyEnv: Record<string, string> = {}
-  if (proxyUrl) {
-    proxyEnv['HTTP_PROXY'] = proxyUrl
-    proxyEnv['HTTPS_PROXY'] = proxyUrl
-  }
+  const proxyEnv = buildProxyEnv()
 
   return spawn(shell.command, args, {
     ...(isCmd ? { windowsVerbatimArguments: true } : {}),

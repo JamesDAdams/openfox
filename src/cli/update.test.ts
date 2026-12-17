@@ -13,6 +13,23 @@ vi.mock('../constants.js', () => ({
   VERSION: '1.0.0',
 }))
 
+const mockDbSettings = vi.hoisted(() => ({ proxyUrl: undefined as string | undefined }))
+
+vi.mock('./paths.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./paths.js')>()
+  return { ...actual, getDatabasePath: () => '/virtual/sessions.db' }
+})
+
+vi.mock('better-sqlite3', () => ({
+  default: class {
+    prepare = () => ({
+      get: (key: string) =>
+        key === 'network.proxyUrl' && mockDbSettings.proxyUrl ? { value: mockDbSettings.proxyUrl } : undefined,
+    })
+    close = () => {}
+  },
+}))
+
 function spawnResult(status: number, stdout = ''): ReturnType<typeof spawnSync> {
   return { status, stdout, stderr: '', pid: 0, output: [], signal: null } as unknown as ReturnType<typeof spawnSync>
 }
@@ -32,7 +49,24 @@ describe('runUpdate', () => {
 
   afterEach(() => {
     setPlatform(realPlatform)
+    mockDbSettings.proxyUrl = undefined
     vi.restoreAllMocks()
+  })
+
+  it('passes the configured network proxy to npm and git', async () => {
+    setPlatform('linux')
+    mockDbSettings.proxyUrl = 'http://localhost:9000'
+    mockSpawnSync.mockReturnValue(spawnResult(0, '1.0.0\n'))
+    const { runUpdate } = await import('./update.js')
+    await runUpdate({ refreshLauncher: async () => 0 })
+
+    const npmCall = mockSpawnSync.mock.calls.find(
+      ([cmd, args]) => cmd === 'npm' && Array.isArray(args) && args[0] === 'view',
+    )
+    expect(npmCall).toBeTruthy()
+    const env = (npmCall![2] as { env?: Record<string, string> }).env
+    expect(env?.['HTTP_PROXY']).toBe('http://localhost:9000')
+    expect(env?.['HTTPS_PROXY']).toBe('http://localhost:9000')
   })
 
   it('returns 1 when the version check fails, without installing', async () => {

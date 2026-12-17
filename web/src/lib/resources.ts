@@ -819,6 +819,7 @@ export const SETTINGS_KEYS = {
   DEFAULT_AGENT: 'agent.defaultAgent',
   VSCODE_REMOTE_PREFIX: 'editor.vscodeRemotePrefix',
   UPDATE_CHANNEL: 'update.channel',
+  UPDATE_CHECK_INTERVAL: 'update.checkInterval',
 } as const
 
 export const DISPLAY_SETTINGS_KEYS = [

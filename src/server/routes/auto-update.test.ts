@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'node:events'
 import express from 'express'
+import { SETTINGS_KEYS } from '../db/settings.js'
 import { createAutoUpdateRoutes, resetUpdateInProgress, resetVersionCache } from './auto-update.js'
 
 function makeMockChild(opts: { stdout?: string; stderr?: string; exitCode?: number }) {
@@ -23,6 +24,13 @@ const mockSpawn = vi.fn()
 vi.mock('node:child_process', () => ({
   spawn: (...args: any[]) => mockSpawn(...args),
 }))
+
+const mockGetSetting = vi.fn<(key: string) => string | null>(() => null)
+
+vi.mock('../db/settings.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../db/settings.js')>()
+  return { ...actual, getSetting: (key: string) => mockGetSetting(key) }
+})
 
 describe('Auto Update Routes', () => {
   let app: express.Express
@@ -259,6 +267,76 @@ describe('Auto Update Routes', () => {
       expect(body.success).toBe(true)
       expect(body.version).toBe('1.2.3')
     })
+  })
+})
+
+describe('Auto Update Routes proxy env', () => {
+  let app: express.Express
+  let server: ReturnType<typeof app.listen>
+  let baseUrl: string
+
+  beforeEach(async () => {
+    mockSpawn.mockReset()
+    mockSpawn.mockImplementation((cmd: unknown, args: unknown) => {
+      if (cmd === 'npm' && Array.isArray(args) && args[0] === 'view') return makeMockChild({ stdout: '1.2.3\n' })
+      if (cmd === 'git' && Array.isArray(args) && args[0] === 'fetch') return makeMockChild({ stdout: '' })
+      if (cmd === 'git' && Array.isArray(args) && args[0] === 'describe') return makeMockChild({ stdout: '1.2.3\n' })
+      return makeMockChild({ stdout: '' })
+    })
+
+    app = express()
+    app.use(express.json())
+    app.use('/api/auto-update', createAutoUpdateRoutes())
+
+    return new Promise<void>((resolve) => {
+      server = app.listen(0, () => {
+        baseUrl = `http://localhost:${(server.address() as any).port}`
+        resolve()
+      })
+    })
+  })
+
+  afterEach(() => {
+    server?.close()
+    resetVersionCache()
+    resetUpdateInProgress()
+  })
+
+  it('passes the configured network proxy to the npm view check', async () => {
+    process.env['OPENFOX_TEST_PROXY_URL'] = 'http://localhost:9000'
+    mockGetSetting.mockImplementation((key: string) =>
+      key === SETTINGS_KEYS.PROXY_URL ? (process.env['OPENFOX_TEST_PROXY_URL'] ?? null) : null,
+    )
+
+    const res = await fetch(`${baseUrl}/api/auto-update/check?force=true`)
+    expect(res.status).toBe(200)
+
+    const npmCalls = mockSpawn.mock.calls.filter(
+      ([cmd, args]) => cmd === 'npm' && Array.isArray(args) && args[0] === 'view',
+    )
+    expect(npmCalls.length).toBeGreaterThan(0)
+    const env = (npmCalls[0]![2] as { env?: Record<string, string> }).env
+    expect(env?.['HTTP_PROXY']).toBe('http://localhost:9000')
+    expect(env?.['HTTPS_PROXY']).toBe('http://localhost:9000')
+    delete process.env['OPENFOX_TEST_PROXY_URL']
+  })
+
+  it('does not inject proxy vars when no proxy is configured', async () => {
+    const saved = { http: process.env['HTTP_PROXY'], https: process.env['HTTPS_PROXY'] }
+    delete process.env['HTTP_PROXY']
+    delete process.env['HTTPS_PROXY']
+    mockGetSetting.mockImplementation(() => null)
+    const res = await fetch(`${baseUrl}/api/auto-update/check?force=true`)
+    expect(res.status).toBe(200)
+
+    const npmCalls = mockSpawn.mock.calls.filter(
+      ([cmd, args]) => cmd === 'npm' && Array.isArray(args) && args[0] === 'view',
+    )
+    const env = (npmCalls[0]![2] as { env?: Record<string, string> }).env
+    expect(env?.['HTTP_PROXY']).toBeUndefined()
+    expect(env?.['HTTPS_PROXY']).toBeUndefined()
+    if (saved.http !== undefined) process.env['HTTP_PROXY'] = saved.http
+    if (saved.https !== undefined) process.env['HTTPS_PROXY'] = saved.https
   })
 })
 
