@@ -1821,6 +1821,62 @@ describe('maxTokens clamping', () => {
     expect(calls[3]?.[0].modelSettings?.maxTokens).toBe(2048)
   })
 
+  it('does not retry an error the stream marked permanent (retryable:false)', async () => {
+    mockSessionManager = {
+      enterPauseGate: vi.fn().mockResolvedValue('released'),
+      requireSession: vi.fn().mockReturnValue({
+        workdir: '/test',
+        projectId: 'test-project',
+        executionState: null,
+        criteria: [],
+        isRunning: false,
+      }),
+      getEffectiveWorkdir: vi.fn().mockReturnValue('/test'),
+      getProjectWorkdir: vi.fn().mockReturnValue('/test'),
+      getContextState: vi.fn().mockReturnValue({
+        currentTokens: 0,
+        maxTokens: 200000,
+        compactionCount: 0,
+        dangerZone: false,
+        canCompact: false,
+        dynamicContextChanged: false,
+      }),
+      getCurrentModelContext: vi.fn().mockReturnValue(200000),
+      getCurrentModelSettings: vi.fn().mockReturnValue({ maxTokens: 16384 }),
+      getModelCompactionThreshold: vi.fn().mockReturnValue(1.0),
+      setCurrentContextSize: vi.fn(),
+      getDynamicContextChanged: vi.fn().mockReturnValue(false),
+      setDynamicContextChanged: vi.fn(),
+      getCachedPrompt: vi.fn().mockReturnValue(undefined),
+      setCachedPrompt: vi.fn(),
+      getLspManager: vi.fn(),
+      drainAsapMessages: vi.fn().mockReturnValue([]),
+      getCurrentWindowMessages: vi.fn().mockReturnValue([]),
+      updateMessage: vi.fn(),
+    } as any
+
+    ;(consumeStreamGenerator as any).mockResolvedValue({
+      content: '',
+      toolCalls: [],
+      segments: [],
+      usage: { promptTokens: 0, completionTokens: 0 },
+      timing: { ttft: 0, completionTime: 0, tps: 0, prefillTps: 0 },
+      aborted: false,
+      finishReason: 'stop',
+      modelParams: {},
+      error: 'All Google Antigravity accounts are blocked by Google account verification',
+      errorRetryable: false,
+    })
+
+    // Generous retry window: only the permanent-error short-circuit stops the loop.
+    await runTopLevelAgentLoop(
+      makeConfig({ llmRetryPolicy: { backoffMs: [0], minIntervalMs: 0, maxDurationMs: 60_000, maxAttempts: 5 } }),
+      mockTurnMetrics,
+    ).catch(() => {})
+
+    expect((streamLLMPure as any).mock.calls.length).toBe(1)
+  })
+
   it('applies the context-length halving even when config.modelSettings is set', async () => {
     mockSessionManager = {
       enterPauseGate: vi.fn().mockResolvedValue('released'),

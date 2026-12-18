@@ -218,6 +218,15 @@ describe('streamWithSegments', () => {
     expect(abortResult).toBeNull()
   })
 
+  it('forwards the retryable flag on error events', async () => {
+    const client = createMockClient([{ type: 'error', error: 'verify your account', retryable: false }])
+    const events: StreamEvent[] = []
+    for await (const event of streamWithSegments(client, { messages: [] })) {
+      events.push(event)
+    }
+    expect(events).toEqual([{ type: 'error', error: 'verify your account', retryable: false }])
+  })
+
   it('returns null if the stream ends without a done response', async () => {
     const client = createMockClient([{ type: 'text_delta', content: 'partial' }])
 

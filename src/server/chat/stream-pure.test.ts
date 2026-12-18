@@ -397,6 +397,22 @@ describe('stream-pure', () => {
     expect(result.usage).toEqual({ promptTokens: 0, completionTokens: 0 })
   })
 
+  it('carries the retryable flag of a permanent stream error onto the result', async () => {
+    const client = createMockClient([{ type: 'error', error: 'verify your account', retryable: false }])
+
+    const gen = streamLLMPure({
+      messageId: 'msg-error-permanent',
+      systemPrompt: 'system',
+      llmClient: client,
+      messages: [{ role: 'user', content: 'hello' }],
+    })
+
+    const result = await consumeStreamGenerator(gen, () => {})
+
+    expect(result.error).toBe('verify your account')
+    expect(result.errorRetryable).toBe(false)
+  })
+
   it('streams partial content live when the stream fails mid-flight (case 2)', async () => {
     const client = createMockClient([
       { type: 'text_delta', content: 'partial ' },

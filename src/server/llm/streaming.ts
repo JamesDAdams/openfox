@@ -120,7 +120,11 @@ export async function* streamWithSegments(
           break
 
         case 'error':
-          yield { type: 'error', error: event.error }
+          yield {
+            type: 'error',
+            error: event.error,
+            ...(event.retryable !== undefined ? { retryable: event.retryable } : {}),
+          }
           return null
       }
     }

@@ -536,11 +536,16 @@ export async function runTopLevelAgentLoop(
       }
 
       // Backoff decision — the shared LLMRetryPolicy (same defaults as workflows).
+      // A permanent error (stream marked retryable:false) skips the backoff loop:
+      // retrying it for 30 minutes only delays the report.
       requestFailures += 1
       if (requestFirstFailureAt === 0) {
         requestFirstFailureAt = Date.now()
       }
-      const decision = evaluateLLMRetry(requestFailures, requestFirstFailureAt, Date.now(), retryPolicy)
+      const decision =
+        attemptResult.errorRetryable === false
+          ? ({ retry: false } as const)
+          : evaluateLLMRetry(requestFailures, requestFirstFailureAt, Date.now(), retryPolicy)
       if (!decision.retry) {
         if (!config.subAgentMetadata) {
           recordLLMFailure(sessionId)

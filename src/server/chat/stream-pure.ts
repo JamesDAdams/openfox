@@ -102,6 +102,8 @@ export interface PureStreamResult {
   thinkingGuardMatch?: import('../plugins/thinking-guards.js').PluginThinkingGuardMatch
   /** Set when the LLM stream reported an error — the call failed, so no usable usage exists */
   error?: string
+  /** False when the stream marked the error permanent — the caller must not retry. */
+  errorRetryable?: boolean
 }
 
 type StreamMessageInput = {
@@ -149,6 +151,7 @@ function createEmptyStreamResult(
   modelParams: ModelParams,
   patternMatch?: RetryPatternMatch,
   error?: string,
+  errorRetryable?: boolean,
 ): PureStreamResult {
   return {
     content: '',
@@ -161,6 +164,7 @@ function createEmptyStreamResult(
     finishReason: 'stop',
     ...(patternMatch ? { patternMatch } : {}),
     ...(error ? { error } : {}),
+    ...(errorRetryable !== undefined ? { errorRetryable } : {}),
   }
 }
 
@@ -349,6 +353,7 @@ export async function* streamLLMPure(options: PureStreamOptions): AsyncGenerator
   let result: Awaited<ReturnType<typeof stream.next>>['value'] = null
   let aborted = false
   let streamError: string | undefined
+  let streamErrorRetryable: boolean | undefined
   let accumulatedContent = ''
   let accumulatedThinking = ''
   let thinkingStartedAt: number | undefined
@@ -548,6 +553,7 @@ export async function* streamLLMPure(options: PureStreamOptions): AsyncGenerator
           // the agent loop handles abort gracefully via signal check + emitPartialDoneEvents.
           if (signal?.aborted) break
           streamError = value.error
+          streamErrorRetryable = value.retryable
           break
       }
 
@@ -642,7 +648,7 @@ export async function* streamLLMPure(options: PureStreamOptions): AsyncGenerator
 
   // Return result (available via generator.value after iteration)
   if (!result) {
-    return createEmptyStreamResult(aborted, modelParams, undefined, streamError)
+    return createEmptyStreamResult(aborted, modelParams, undefined, streamError, streamErrorRetryable)
   }
 
   const baseResult: PureStreamResult = {

@@ -132,6 +132,12 @@ interface ProviderTransportAdapter {
 }
 ```
 
+An `{ type: 'error', error, retryable?: false }` stream event tells the host the
+failure is permanent (e.g. the account needs Google verification): the agent
+loop reports it immediately instead of retrying with backoff for up to 30
+minutes. Omit `retryable` (or set `true`) for transient failures — the default
+backoff policy applies.
+
 #### `ProviderRequestContext`
 
 ```typescript

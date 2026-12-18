@@ -76,7 +76,9 @@ export type LLMStreamEvent =
   | { type: 'thinking_delta'; content: string }
   | { type: 'tool_call_delta'; index: number; id?: string; name?: string; arguments?: string }
   | { type: 'done'; response: LLMCompletionResponse }
-  | { type: 'error'; error: string }
+  /** `retryable: false` marks a permanent failure (e.g. account verification
+   *  required) the host must not retry with backoff. */
+  | { type: 'error'; error: string; retryable?: boolean }
 
 export type StreamEvent = LLMStreamEvent
 
