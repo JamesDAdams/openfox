@@ -47,7 +47,7 @@ export const useAutoScroll = (
   }, [setActive])
 
   const scroll_to_bottom = useCallback(() => {
-    if (!is_active.current) return
+    if (!is_active.current || draggingRef.current) return
     const scroller = getEffectiveScroller()
     if (scroller) {
       programmaticRef.current = true

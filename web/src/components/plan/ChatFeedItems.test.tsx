@@ -12,9 +12,11 @@ import type { DisplayItem } from './groupMessages'
 class MockIntersectionObserver {
   static instances: MockIntersectionObserver[] = []
   callback: IntersectionObserverCallback
+  options: IntersectionObserverInit | undefined
 
-  constructor(callback: IntersectionObserverCallback) {
+  constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
     this.callback = callback
+    this.options = options
     MockIntersectionObserver.instances.push(this)
   }
 
@@ -195,7 +197,7 @@ describe('ChatFeedItems containment styling', () => {
     }
   })
 
-  it('applies content-visibility containment to mounted items when virtualization is on', () => {
+  it('omits content-visibility containment on windowed items when virtualization is on', () => {
     clearCache()
     settingResource.write('true', SETTINGS_KEYS.DISPLAY_FEED_VIRTUALIZATION)
     const items = Array.from({ length: 34 }, (_, i) => msg(`m${i}`, 'user', `Content ${i}`))
@@ -209,8 +211,13 @@ describe('ChatFeedItems containment styling', () => {
     const wrappers = container.querySelectorAll<HTMLElement>('[data-item-index]:not([data-placeholder])')
     expect(wrappers.length).toBeGreaterThan(0)
     for (const wrapper of wrappers) {
-      expect(wrapper.style.getPropertyValue('content-visibility')).toBe('auto')
-      expect(wrapper.style.getPropertyValue('contain-intrinsic-size')).toBe('auto 200px')
+      expect(wrapper.style.getPropertyValue('content-visibility')).toBe('')
+      expect(wrapper.style.getPropertyValue('contain-intrinsic-size')).toBe('')
+    }
+    const placeholders = container.querySelectorAll<HTMLElement>('[data-placeholder]')
+    expect(placeholders.length).toBeGreaterThan(0)
+    for (const ph of placeholders) {
+      expect(ph.style.getPropertyValue('content-visibility')).toBe('')
     }
   })
 })
@@ -577,5 +584,208 @@ describe('ChatFeedItems progressive rendering', () => {
     expect(container.querySelectorAll('.feed-item')).toHaveLength(100)
     expect(container.querySelector('[data-message-id="r0"]')).toBeTruthy()
     expect(container.querySelector('[data-placeholder]')).toBeNull()
+  })
+
+  it('configures IntersectionObserver with viewport root and top rootMargin', () => {
+    const items = Array.from({ length: 70 }, (_, i) => msg(`m${i}`, 'user', `Content ${i}`))
+    const { viewport, scrollContainerRef } = makeViewportMock()
+    const root = createRoot(viewport)
+
+    flushSync(() => root.render(<ChatFeedItems displayItems={items} scrollContainerRef={scrollContainerRef} />))
+
+    const observer = MockIntersectionObserver.instances.at(-1)
+    expect(observer?.options?.root).toBe(viewport)
+    expect(observer?.options?.rootMargin).toBe('600px 0px 0px 0px')
+  })
+
+  it('reveals batches when fast-scrolling into the placeholder zone above the sentinel', () => {
+    const items = Array.from({ length: 70 }, (_, i) => msg(`m${i}`, 'user', `Content ${i}`))
+    const { viewport, scrollContainerRef } = makeViewportMock()
+    let currentScrollTop = 10000
+    Object.defineProperty(viewport, 'clientHeight', { value: 600, configurable: true })
+    Object.defineProperty(viewport, 'scrollTop', {
+      configurable: true,
+      get: () => currentScrollTop,
+      set: (v: number) => {
+        currentScrollTop = v
+      },
+    })
+    viewport.getBoundingClientRect = () =>
+      ({ top: 0, bottom: 600, left: 0, right: 800, width: 800, height: 600 }) as DOMRect
+
+    const originalRect = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === viewport) {
+        return { top: 0, bottom: 600, left: 0, right: 800, width: 800, height: 600 } as DOMRect
+      }
+      if (this.dataset.testid === 'feed-sentinel') {
+        const placeholderCount = viewport.querySelectorAll('[data-placeholder]').length
+        const docTop = placeholderCount * 160
+        return {
+          top: docTop - currentScrollTop,
+          bottom: docTop + 1 - currentScrollTop,
+          left: 0,
+          right: 800,
+          width: 800,
+          height: 1,
+        } as DOMRect
+      }
+      if (this.dataset.itemIndex !== undefined) {
+        const idx = Number(this.dataset.itemIndex)
+        const placeholderCount = viewport.querySelectorAll('[data-placeholder]').length
+        const docTop = idx < placeholderCount ? idx * 160 : placeholderCount * 160 + (idx - placeholderCount) * 800
+        const h = this.hasAttribute('data-placeholder') ? 160 : 800
+        return {
+          top: docTop - currentScrollTop,
+          bottom: docTop + h - currentScrollTop,
+          left: 0,
+          right: 800,
+          width: 800,
+          height: h,
+        } as DOMRect
+      }
+      return originalRect.call(this)
+    })
+
+    try {
+      const root = createRoot(viewport)
+      flushSync(() => root.render(<ChatFeedItems displayItems={items} scrollContainerRef={scrollContainerRef} />))
+      expect(viewport.querySelectorAll('[data-placeholder]')).toHaveLength(40)
+
+      // Jump straight into the placeholder region (scrollTop = 2400 > 240, sentinel below viewport at 6400)
+      act(() => {
+        currentScrollTop = 2400
+        viewport.dispatchEvent(new Event('scroll'))
+      })
+
+      // Should have revealed batches so item at scroll position is mounted (not stuck in placeholders)
+      expect(viewport.querySelectorAll('[data-placeholder]').length).toBeLessThanOrEqual(20)
+      expect(viewport.querySelector('[data-message-id="m20"]')).toBeTruthy()
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('preserves scroll position of the visible item when placeholders expand into taller messages', () => {
+    const items = Array.from({ length: 70 }, (_, i) => msg(`m${i}`, 'user', `Content ${i}`))
+    const { viewport, scrollContainerRef } = makeViewportMock()
+    let currentScrollTop = 6400
+    Object.defineProperty(viewport, 'clientHeight', { value: 600, configurable: true })
+    Object.defineProperty(viewport, 'scrollTop', {
+      configurable: true,
+      get: () => currentScrollTop,
+      set: (v: number) => {
+        currentScrollTop = v
+      },
+    })
+
+    const originalRect = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === viewport) {
+        return { top: 0, bottom: 600, left: 0, right: 800, width: 800, height: 600 } as DOMRect
+      }
+      const placeholderCount = viewport.querySelectorAll('[data-placeholder]').length
+      if (this.dataset.testid === 'feed-sentinel') {
+        const docTop = placeholderCount * 160
+        return {
+          top: docTop - currentScrollTop,
+          bottom: docTop + 1 - currentScrollTop,
+          left: 0,
+          right: 800,
+          width: 800,
+          height: 1,
+        } as DOMRect
+      }
+      if (this.dataset.itemIndex !== undefined) {
+        const idx = Number(this.dataset.itemIndex)
+        const docTop = idx < placeholderCount ? idx * 160 : placeholderCount * 160 + (idx - placeholderCount) * 800
+        const h = this.hasAttribute('data-placeholder') ? 160 : 800
+        return {
+          top: docTop - currentScrollTop,
+          bottom: docTop + h - currentScrollTop,
+          left: 0,
+          right: 800,
+          width: 800,
+          height: h,
+        } as DOMRect
+      }
+      return originalRect.call(this)
+    })
+
+    try {
+      const root = createRoot(viewport)
+      flushSync(() => root.render(<ChatFeedItems displayItems={items} scrollContainerRef={scrollContainerRef} />))
+
+      // Scroll up to item 40 (top of item 40 is at 40 * 160 = 6400, right at viewport top = 0)
+      act(() => {
+        currentScrollTop = 6400
+        viewport.dispatchEvent(new Event('scroll'))
+      })
+
+      // 20 placeholders (20 * 160 = 3200) were replaced by 20 real items (20 * 800 = 16000).
+      // Remaining 20 placeholders (20 * 160 = 3200) + 20 real items (16000) = 19200.
+      // Item 40 must remain anchored at viewport top (scrollTop adjusted from 6400 to 19200).
+      expect(viewport.querySelectorAll('[data-placeholder]')).toHaveLength(20)
+      expect(currentScrollTop).toBe(19200)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('does not re-collapse already-revealed items when isAutoScrollActive flips back to true with no new items', () => {
+    const items = Array.from({ length: 70 }, (_, i) => msg(`m${i}`, 'user', `Content ${i}`))
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const { scrollContainerRef, scrollTo } = makeViewportMock()
+
+    flushSync(() =>
+      root.render(
+        <ChatFeedItems displayItems={items} scrollContainerRef={scrollContainerRef} isAutoScrollActive={true} />,
+      ),
+    )
+    expect(container.querySelectorAll('[data-placeholder]')).toHaveLength(40)
+
+    act(() => {
+      scrollTo(120)
+      root.render(
+        <ChatFeedItems displayItems={items} scrollContainerRef={scrollContainerRef} isAutoScrollActive={false} />,
+      )
+    })
+    expect(container.querySelectorAll('[data-placeholder]')).toHaveLength(20)
+
+    act(() => {
+      root.render(
+        <ChatFeedItems displayItems={items} scrollContainerRef={scrollContainerRef} isAutoScrollActive={true} />,
+      )
+    })
+    expect(container.querySelectorAll('[data-placeholder]')).toHaveLength(20)
+  })
+
+  it('estimates placeholder minHeight from mounted item heights while at the bottom', () => {
+    const items = Array.from({ length: 70 }, (_, i) => msg(`m${i}`, 'user', `Content ${i}`))
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+
+    const originalRect = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.itemIndex !== undefined && !this.hasAttribute('data-placeholder')) {
+        return { top: 0, bottom: 42, left: 0, right: 800, width: 800, height: 42 } as DOMRect
+      }
+      return originalRect.call(this)
+    })
+
+    try {
+      const root = createRoot(container)
+      act(() => {
+        root.render(<ChatFeedItems displayItems={items} isAutoScrollActive={true} />)
+      })
+
+      const placeholders = container.querySelectorAll<HTMLElement>('[data-placeholder]')
+      expect(placeholders.length).toBe(40)
+      expect(placeholders[0]?.style.minHeight).toBe('42px')
+    } finally {
+      vi.restoreAllMocks()
+    }
   })
 })

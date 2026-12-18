@@ -440,7 +440,9 @@ function InstallFromInput() {
 function PluginDiagnosticsSection() {
   const t = useT()
   const { data } = useResource(pluginDiagnosticsResource)
-  const failed = (data?.diagnostics ?? []).filter((diagnostic) => !diagnostic.loaded || diagnostic.error)
+  const failed = (data?.diagnostics ?? []).filter(
+    (diagnostic) => diagnostic.enabled && (!diagnostic.loaded || diagnostic.error),
+  )
   if (failed.length === 0) return null
 
   return (

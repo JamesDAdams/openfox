@@ -411,4 +411,21 @@ describe('useAutoScroll', () => {
     await flushRaf()
     expect(result.current.isAutoScrollActive).toBe(false)
   })
+
+  it('does not yank scrollTop to bottom on DOM mutations while dragging scrollbar', async () => {
+    const { el, result } = setup()
+
+    act(() => result.current.handleScrollbarGesture('down', 200))
+    el.scrollTop = 160
+    act(() => result.current.handleScrollbarGesture('move', 2))
+    expect(result.current.isAutoScrollActive).toBe(true)
+
+    act(() => {
+      el.append(document.createElement('div'))
+    })
+    await flushRaf()
+    expect(el.scrollTop).toBe(160)
+
+    act(() => result.current.handleScrollbarGesture('up', 2))
+  })
 })

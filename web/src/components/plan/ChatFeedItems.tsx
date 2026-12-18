@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { OverlayScrollbarsComponentRef } from 'overlayscrollbars-react'
 import type { DisplayItem } from './groupMessages.js'
 import { ChatMessage } from './ChatMessage'
@@ -10,7 +10,9 @@ import { useDisplaySettings } from '../../hooks/useDisplaySettings'
 import { useT } from '../../hooks/useT'
 
 const ITEM_CONTAINMENT_STYLE = { contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' } as const
-const PLACEHOLDER_STYLE = { contentVisibility: 'auto', containIntrinsicSize: '160px', minHeight: '160px' } as const
+const DEFAULT_PLACEHOLDER_HEIGHT_PX = 160
+const MIN_PLACEHOLDER_HEIGHT_PX = 24
+const MAX_PLACEHOLDER_HEIGHT_PX = 800
 
 // Bottom-anchored virtualization: only the most recent items are mounted at
 // load, older items are revealed in batches as the user scrolls up.
@@ -23,6 +25,7 @@ const BULK_APPEND_THRESHOLD = 5
 // reaching the hard stop means traversing every placeholder first — and the
 // unmounted hint is already visible well before that.
 const REVEAL_TOP_THRESHOLD_PX = 240
+const REVEAL_SENTINEL_MARGIN_PX = 600
 
 interface ChatFeedItemsProps {
   displayItems: DisplayItem[]
@@ -78,19 +81,74 @@ export const ChatFeedItems = memo(function ChatFeedItems({
   // Absolute index of the first mounted item. New items appended at the end
   // (streaming) keep the window stable — only the reveal moves it up.
   const [startIndex, setStartIndex] = useState(() => Math.max(0, totalItems - INITIAL_RENDER_COUNT))
+  const [placeholderHeight, setPlaceholderHeight] = useState(DEFAULT_PLACEHOLDER_HEIGHT_PX)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
   const prevItemCountRef = useRef(displayItems.length)
   const userScrolledRef = useRef(false)
+  const anchorRef = useRef<{ index: number; offsetTop: number } | null>(null)
   const displayStart = windowing ? startIndex : 0
-  // Only virtualized feeds get content-visibility containment. Off-screen it
-  // freezes element heights at the last-known intrinsic size, so applying it to
-  // dynamically-mutating content (streaming LLM output) leaves stale phantom
-  // gaps below messages. Non-virtualized feeds render at natural height.
-  const itemContainmentStyle = feedVirtualization ? ITEM_CONTAINMENT_STYLE : undefined
+  const itemContainmentStyle = !windowing && feedVirtualization ? ITEM_CONTAINMENT_STYLE : undefined
+  const placeholderStyle = { minHeight: `${placeholderHeight}px` }
+  const placeholderHeightRef = useRef(placeholderHeight)
+  placeholderHeightRef.current = placeholderHeight
+
+  const getViewport = useCallback(
+    () => scrollContainerRef?.current?.osInstance?.()?.elements().viewport ?? null,
+    [scrollContainerRef],
+  )
+
+  const captureAnchor = useCallback(() => {
+    const viewport = getViewport()
+    if (!viewport) return
+    const viewportTop = viewport.getBoundingClientRect().top
+    const items = viewport.querySelectorAll<HTMLElement>('[data-item-index]')
+    for (const el of items) {
+      const rect = el.getBoundingClientRect()
+      if (rect.bottom > viewportTop) {
+        const idx = Number(el.dataset.itemIndex)
+        if (!Number.isNaN(idx)) {
+          anchorRef.current = { index: idx, offsetTop: rect.top - viewportTop }
+          return
+        }
+      }
+    }
+  }, [getViewport])
+
+  const startIndexRef = useRef(startIndex)
+  startIndexRef.current = startIndex
+
+  const revealBatch = useCallback(() => {
+    if (startIndexRef.current <= 0) return
+    captureAnchor()
+    setStartIndex((index) => Math.max(0, index - REVEAL_BATCH_SIZE))
+  }, [captureAnchor])
+
+  const shouldRevealOnViewport = useCallback((viewport: HTMLElement): boolean => {
+    if (viewport.scrollTop <= REVEAL_TOP_THRESHOLD_PX) return true
+    if (viewport.clientHeight > 0 && sentinelRef.current) {
+      if (
+        viewport.scrollHeight > viewport.clientHeight &&
+        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 20
+      ) {
+        return false
+      }
+      const sentinelTop = sentinelRef.current.getBoundingClientRect().top
+      const viewportTop = viewport.getBoundingClientRect().top
+      return sentinelTop >= viewportTop - REVEAL_SENTINEL_MARGIN_PX
+    }
+    return false
+  }, [])
+
+  const prevSessionIdRef = useRef(sessionId)
 
   // Reset the virtual window when switching sessions.
   useEffect(() => {
     if (!windowing) return
+    if (prevSessionIdRef.current !== sessionId) {
+      prevSessionIdRef.current = sessionId
+      anchorRef.current = null
+      setPlaceholderHeight(DEFAULT_PLACEHOLDER_HEIGHT_PX)
+    }
     setStartIndex(Math.max(0, displayItems.length - INITIAL_RENDER_COUNT))
     userScrolledRef.current = false
   }, [sessionId, windowing])
@@ -108,6 +166,7 @@ export const ChatFeedItems = memo(function ChatFeedItems({
     if (!windowing) return
     if (!isAutoScrollActive) return
     const length = displayItems.length
+    if (length <= prev) return
     const bulkAppend = length - prev >= BULK_APPEND_THRESHOLD
     setStartIndex((current) => {
       const drifted = length - current > INITIAL_RENDER_COUNT
@@ -120,37 +179,73 @@ export const ChatFeedItems = memo(function ChatFeedItems({
   useEffect(() => {
     if (!windowing) return
     if (startIndex > 0 && startIndex >= displayItems.length) {
+      anchorRef.current = null
       setStartIndex(Math.max(0, displayItems.length - INITIAL_RENDER_COUNT))
     }
   }, [displayItems.length, startIndex, windowing])
 
-  // Reveal older items in batches while the sentinel approaches the viewport.
-  // The bottom-expanded rootMargin triggers before the user reaches the
-  // placeholder region, so scrolling up never exposes gaps.
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current
+    anchorRef.current = null
+    if (!anchor) return
+    const viewport = getViewport()
+    if (!viewport) return
+    const el = viewport.querySelector<HTMLElement>(`[data-item-index="${anchor.index}"]`)
+    if (!el) return
+    const viewportTop = viewport.getBoundingClientRect().top
+    const delta = el.getBoundingClientRect().top - viewportTop - anchor.offsetTop
+    if (Math.abs(delta) > 0.5) {
+      viewport.scrollTop += delta
+    }
+  }, [displayStart, placeholderHeight, getViewport])
+
+  useEffect(() => {
+    if (!windowing || displayStart <= 0 || !isAutoScrollActive) return
+    const parent = sentinelRef.current?.parentElement
+    if (!parent) return
+
+    const updateEstimate = () => {
+      if (userScrolledRef.current) return
+      const mounted = parent.querySelectorAll<HTMLElement>('[data-item-index]:not([data-placeholder])')
+      if (mounted.length < 5) return
+      let totalHeight = 0
+      for (const el of mounted) {
+        totalHeight += el.getBoundingClientRect().height
+      }
+      if (totalHeight <= 0) return
+      const avg = Math.round(
+        Math.min(MAX_PLACEHOLDER_HEIGHT_PX, Math.max(MIN_PLACEHOLDER_HEIGHT_PX, totalHeight / mounted.length)),
+      )
+      if (Math.abs(avg - placeholderHeightRef.current) > 4) {
+        setPlaceholderHeight(avg)
+      }
+    }
+
+    updateEstimate()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(updateEstimate)
+    observer.observe(parent)
+    return () => observer.disconnect()
+  }, [windowing, displayStart, isAutoScrollActive])
+
   useEffect(() => {
     if (!windowing) return
     if (startIndex <= 0 || typeof IntersectionObserver === 'undefined') return
     const sentinel = sentinelRef.current
     if (!sentinel) return
+    const viewport = getViewport()
     const observer = new IntersectionObserver(
       (entries) => {
+        if (scrollContainerRef && !userScrolledRef.current && isAutoScrollActive) return
         if (entries.some((entry) => entry.isIntersecting)) {
-          setStartIndex((index) => Math.max(0, index - REVEAL_BATCH_SIZE))
+          revealBatch()
         }
       },
-      { rootMargin: '0px 0px 300px 0px' },
+      { root: viewport, rootMargin: `${REVEAL_SENTINEL_MARGIN_PX}px 0px 0px 0px` },
     )
     observer.observe(sentinel)
     return () => observer.disconnect()
-  }, [startIndex, windowing])
-
-  // When the user reaches the very top, keep revealing until everything is
-  // mounted — the sentinel can end up below remaining placeholders, out of the
-  // observer margin, leaving unmounted gaps at the top of the list. Only runs
-  // after the user has scrolled the container (not during the initial
-  // bottom-anchor scroll).
-  const startIndexRef = useRef(startIndex)
-  startIndexRef.current = startIndex
+  }, [startIndex, windowing, getViewport, scrollContainerRef, isAutoScrollActive, revealBatch])
 
   useEffect(() => {
     if (!windowing) return
@@ -161,29 +256,30 @@ export const ChatFeedItems = memo(function ChatFeedItems({
     // be added. A capture listener on the document sees every scroll event,
     // including the feed viewport's (scroll events do not bubble).
     const onScroll = (event: Event) => {
-      const viewport = scrollContainerRef?.current?.osInstance?.()?.elements().viewport
+      const viewport = getViewport()
       if (!viewport || event.target !== viewport) return
-      if (viewport.scrollTop > REVEAL_TOP_THRESHOLD_PX) {
+      if (
+        viewport.scrollTop > REVEAL_TOP_THRESHOLD_PX &&
+        (!isAutoScrollActive || (viewport.clientHeight === 0 && viewport.scrollHeight === 0))
+      ) {
         userScrolledRef.current = true
-        return
       }
-      if (startIndexRef.current > 0) {
-        setStartIndex((index) => Math.max(0, index - REVEAL_BATCH_SIZE))
+      if (startIndexRef.current > 0 && shouldRevealOnViewport(viewport)) {
+        revealBatch()
       }
     }
     document.addEventListener('scroll', onScroll, { capture: true, passive: true })
     return () => document.removeEventListener('scroll', onScroll, { capture: true })
-  }, [scrollContainerRef, windowing])
+  }, [getViewport, shouldRevealOnViewport, revealBatch, windowing, isAutoScrollActive])
 
   useEffect(() => {
     if (!windowing) return
     if (startIndex <= 0 || !userScrolledRef.current) return
-    const container = scrollContainerRef?.current
-    const viewport = container?.osInstance?.()?.elements().viewport
-    if (viewport && viewport.scrollTop <= REVEAL_TOP_THRESHOLD_PX) {
-      setStartIndex((index) => Math.max(0, index - REVEAL_BATCH_SIZE))
+    const viewport = getViewport()
+    if (viewport && shouldRevealOnViewport(viewport)) {
+      revealBatch()
     }
-  }, [startIndex, scrollContainerRef, windowing])
+  }, [startIndex, getViewport, shouldRevealOnViewport, revealBatch, windowing])
 
   // Timeline navigation: reveal up to a target index when asked. This is the
   // only active reveal path — highlightedMessageId (ChatFeedItems) has no
@@ -194,11 +290,14 @@ export const ChatFeedItems = memo(function ChatFeedItems({
     const onRevealRequest = (event: Event) => {
       const index = (event as CustomEvent<{ index: number }>).detail?.index
       if (typeof index !== 'number') return
-      setStartIndex((current) => Math.min(current, Math.max(0, index - REVEAL_MARGIN)))
+      const target = Math.max(0, index - REVEAL_MARGIN)
+      if (target >= startIndexRef.current) return
+      captureAnchor()
+      setStartIndex((current) => Math.min(current, target))
     }
     window.addEventListener(FEED_REVEAL_EVENT, onRevealRequest)
     return () => window.removeEventListener(FEED_REVEAL_EVENT, onRevealRequest)
-  }, [windowing])
+  }, [windowing, captureAnchor])
 
   const visibleItems = displayItems.slice(displayStart)
 
@@ -222,7 +321,7 @@ export const ChatFeedItems = memo(function ChatFeedItems({
             )}
           </div>
           {Array.from({ length: displayStart }, (_, i) => (
-            <div key={`ph-${i}`} data-item-index={i} data-placeholder style={PLACEHOLDER_STYLE} />
+            <div key={`ph-${i}`} data-item-index={i} data-placeholder style={placeholderStyle} />
           ))}
           <div ref={sentinelRef} data-testid="feed-sentinel" style={{ height: 1 }} />
         </>

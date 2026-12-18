@@ -248,6 +248,22 @@ describe('PluginsTab', () => {
     expect(screen.getByText('Intentional failure')).toBeDefined()
   })
 
+  it('hides disabled plugins from diagnostics (they are not failures)', () => {
+    diagnosticsRef.current = [
+      {
+        packageName: 'switched-off-plugin',
+        version: '1.0.0',
+        source: '/tmp/plugins/switched-off-plugin',
+        loaded: false,
+        enabled: false,
+        capabilities: [],
+      },
+    ]
+    render(<PluginsTab />)
+    expect(screen.queryByText('Diagnostics')).toBeNull()
+    expect(screen.queryByText('Plugin did not load')).toBeNull()
+  })
+
   it('hides Remove for plugins managed outside OpenFox', () => {
     pluginsRef.current = [makePlugin({ removable: false })]
     render(<PluginsTab />)
