@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.8.3 - 2026-12-18
+
+### Enhancements
+
+- **Telegram Bridge listed in the plugin registry** — the Telegram plugin now appears in the discoverable plugin catalog, so it can be installed from the UI instead of cloned by hand.
+
 ## 3.8.2 - 2026-12-18
 
 ### Bug Fixes

@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.8.3 - 2026-12-18
+
+### Améliorations
+
+- **Telegram Bridge référencé dans le registre des plugins** — le plugin Telegram apparaît désormais dans le catalogue de plugins, ce qui permet de l’installer depuis l’interface au lieu de le cloner à la main.
+
 ## 3.8.2 - 2026-12-18
 
 ### Corrections de bugs
