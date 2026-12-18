@@ -142,5 +142,13 @@
     "githubUrl": "https://github.com/JamesDAdams/openfox-thinking-loop-guard",
     "author": "James Adams",
     "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#f59e0b\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 12a9 9 0 1 1-2.64-6.36\"/><polyline points=\"21 3 21 9 15 9\"/><circle cx=\"12\" cy=\"12\" r=\"2\" fill=\"#f59e0b\" stroke=\"none\"/></svg>"
+  },
+  {
+    "name": "openfox-telegram",
+    "displayName": "Telegram Bridge",
+    "description": "Receives OpenFox AI questions, security confirmations, and workflow user steps on Telegram and lets you reply from anywhere.",
+    "githubUrl": "https://github.com/JamesDAdams/openfox-telegram",
+    "author": "James Adams",
+    "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#229ED9\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m22 2-7 20-4-9-9-4Z\"/><path d=\"M22 2 11 13\"/></svg>"
   }
 ]
