@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.8.1 - 2026-12-18
+
+### Corrections de bugs
+
+- **Les erreurs LLM permanentes ne sont plus relancées pendant 30 minutes** — un flux fournisseur qui marque son erreur `retryable: false` (par ex. un compte Antigravity que Google demande de vérifier) arrête immédiatement la boucle de backoff et signale l’échec, au lieu de brûler 40 tentatives ; les erreurs transitoires conservent la politique de relance habituelle.
+
 ## 3.8.0 - 2026-12-18
 
 ### Fonctionnalités

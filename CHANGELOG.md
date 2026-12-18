@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.8.1 - 2026-12-18
+
+### Bug Fixes
+
+- **Permanent LLM errors are no longer retried for 30 minutes** — a provider stream that marks its error `retryable: false` (e.g. an Antigravity account that Google asks the user to verify) stops the backoff loop immediately and reports the failure, instead of burning 40 attempts; transient errors keep the usual retry policy.
+
 ## 3.8.0 - 2026-12-18
 
 ### Features
