@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## 3.8.2 - 2026-12-18
+
+### Corrections de bugs
+
+- **Défilement fluide vers le haut dans les longues conversations** — les anciens messages se préchargent avant les emplacements vides, conservent la position de lecture lors des révélations ou du glissement de la barre de défilement et évitent les sauts de mise en page.
+- **Les plugins désactivés sont masqués des diagnostics** — les plugins coupés volontairement n’apparaissent plus en erreur de chargement dans l’onglet Plugins.
+
 ## 3.8.1 - 2026-12-18
 
 ### Corrections de bugs

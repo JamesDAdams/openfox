@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.8.2 - 2026-12-18
+
+### Bug Fixes
+
+- **Smooth upward scrolling in long conversations** — older messages now preload before reaching placeholders, preserve scroll position across batch reveals and scrollbar drags, and avoid mid-scroll layout jumps.
+- **Disabled plugins are hidden from diagnostics** — plugins switched off intentionally no longer appear as load errors in the Plugins settings tab.
+
 ## 3.8.1 - 2026-12-18
 
 ### Bug Fixes
