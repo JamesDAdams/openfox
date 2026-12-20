@@ -1,5 +1,22 @@
 # Journal des modifications
 
+## 3.10.0 - 2026-12-20
+
+### Fonctionnalités
+
+- **Info-bulles des propriétés de workflow** — chaque champ du panneau Propriétés d’un workflow affiche une icône « i » révélant au survol ou au focus clavier une explication localisée (étapes, transitions et arête de début).
+- **Les agents APM arrivent dans `.openfox/agents/`** — les agents déployés par APM sont déplacés de `.github/agents`, `.claude/agents`, `.opencode/agents` vers `.openfox/agents/`, les copies de harnais supplémentaires sont garées dans `.openfox/.apm-duplicates/`, et la désinstallation les restaure.
+- **Icône et description des serveurs MCP** — l’éditeur MCP gagne une URL d’icône et une description ; l’icône s’affiche à côté du nom dans les paramètres et le sélecteur MCP du chat, la description sous le nom dans les cartes des paramètres.
+- **Éditeur de paramètres MCP** — les serveurs MCP acceptent une carte de paramètres opaque éditée en lignes clé/valeur comme les en-têtes ; les champs `description` et `settings` d’APM sont lus depuis la configuration du paquet.
+- **Compétences de projet regroupées par projet** — l’onglet Compétences global liste les compétences de projet regroupées et triées par nom de projet, les modifications, bascules et suppressions ciblant le dossier de chaque projet.
+
+### Corrections de bugs
+
+- **APM ne laisse plus d’artefacts `.github`/`.agents`** — les fichiers APM sont déplacés dans `.openfox/`, avec nettoyage des dossiers de harnais et des fichiers `mcp.json` vides après installation, mise à jour et désinstallation.
+- **Supprimer un serveur MCP APM ne recrée plus `.github/mcp.json`** — chaque serveur déplacé est restauré dans le fichier exact écrit par APM (octets d’origine compris), pour que `apm uninstall` supprime proprement l’entrée.
+- **Les descriptions MCP ne disparaissent plus** — le schéma de configuration conserve `icon`, `description` et `settings` au lieu de les retirer au chargement.
+- **La désinstallation APM récupère des fichiers cibles obsolètes** — une désinstallation refusée réinstalle, restaure les fichiers et réessaie une fois.
+
 ## 3.9.0 - 2026-12-20
 
 ### Fonctionnalités

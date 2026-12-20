@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.10.0 - 2026-12-20
+
+### Features
+
+- **Workflow property tooltips** — every field in the workflow Properties panel has an "i" icon revealing a localized explanation on hover or keyboard focus (step, transition and start-edge panels).
+- **APM agents land under `.openfox/agents/`** — APM-deployed agents move from `.github/agents`, `.claude/agents`, `.opencode/agents` into `.openfox/agents/`, extra harness copies are parked under `.openfox/.apm-duplicates/`, and uninstall restores them.
+- **MCP server icon and description** — the MCP editor gains an icon URL and a description; the icon shows next to the server name in settings and the chat MCP selector, the description shows under the name in the settings cards.
+- **MCP server settings editor** — MCP servers accept an opaque settings map edited as key/value rows like headers; APM `description` and `settings` fields are read from the package config.
+- **Project skills grouped by project** — the global Skills tab lists project skills grouped and sorted by project name, with edits, toggles and deletes targeting each project's own workdir.
+
+### Bug Fixes
+
+- **APM no longer leaves `.github`/`.agents` artifacts** — APM files are relocated into `.openfox/` with the harness folders and empty `mcp.json` files cleaned up after install, update and uninstall.
+- **Removing an APM MCP server no longer recreates `.github/mcp.json`** — each relocated server is restored to the exact file APM wrote (including original bytes), so `apm uninstall` removes the entry cleanly.
+- **MCP descriptions no longer vanish** — the config schema keeps `icon`, `description` and `settings` instead of stripping them on load.
+- **APM uninstall recovers from stale target files** — a refused uninstall reinstalls, restores the files and retries once.
+
 ## 3.9.0 - 2026-12-20
 
 ### Features
