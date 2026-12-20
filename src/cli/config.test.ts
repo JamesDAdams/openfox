@@ -459,6 +459,28 @@ describe('config', () => {
       expect(loaded.mcpServers).toBeDefined()
       expect(loaded.mcpServers!['brave']!.command).toBe('npx')
     })
+
+    it('keeps icon, description and settings instead of stripping them', async () => {
+      const raw = {
+        providers: [],
+        mcpServers: {
+          described: {
+            transport: 'stdio',
+            command: 'npx',
+            description: 'Mobile automation server',
+            icon: 'https://example.test/icon.png',
+            settings: { androidHome: '/opt/android' },
+          },
+        },
+      }
+
+      await writeFile(join(TEST_DIR, 'production', 'config.json'), JSON.stringify(raw))
+      const loaded = await loadGlobalConfig('production')
+
+      expect(loaded.mcpServers!['described']!.description).toBe('Mobile automation server')
+      expect(loaded.mcpServers!['described']!.icon).toBe('https://example.test/icon.png')
+      expect(loaded.mcpServers!['described']!.settings).toEqual({ androidHome: '/opt/android' })
+    })
   })
 
   it('preserves provider auth fields when loading config', async () => {

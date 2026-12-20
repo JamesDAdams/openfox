@@ -51,6 +51,7 @@ describe('skillsResource', () => {
       userItems: [],
       projectItems: [],
       items: [],
+      projectGroups: [],
       selectedDirectory: null,
       diagnostics: [],
     })

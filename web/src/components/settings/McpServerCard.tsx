@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Toggle } from '../shared/Toggle'
 import { ApmBadge } from './ApmBadge'
 import { ChevronDownIcon } from '../shared/icons'
+import { McpServerIcon } from '../shared/McpServerIcon'
 import { formatTokens } from '../../lib/mcp-utils'
 import type { McpServerInfo } from '../../lib/resources'
 import { useT } from '../../hooks/useT'
@@ -48,18 +49,27 @@ export function McpServerCard({
   const name = server.name
   return (
     <div key={name} className="rounded border border-border bg-bg-tertiary overflow-hidden">
-      <div className="flex items-center justify-between p-3 hover:bg-bg-primary/50 transition-colors">
-        <div className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer" onClick={() => onToggleExpand(name)}>
-          <span className={`text-sm ${statusColor}`}>{statusDot}</span>
-          <span className="text-sm font-medium text-text-primary">{name}</span>
-          {server.source === 'apm' && <ApmBadge />}
-          <span className="text-xs text-text-muted">{server.config.transport}</span>
-          <span className="text-xs text-text-muted">
-            {t({ en: '({{count}} tools)', fr: '({{count}} outils)' }, { count: tools.length })}
-          </span>
-          <span className="text-xs text-text-muted">
-            {t({ en: '{{tokens}} tokens', fr: '{{tokens}} tokens' }, { tokens: formatTokens(server.estimatedTokens) })}
-          </span>
+      <div className="flex items-start justify-between p-3 hover:bg-bg-primary/50 transition-colors">
+        <div className="min-w-0 flex-1 cursor-pointer" onClick={() => onToggleExpand(name)}>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className={`text-sm ${statusColor}`}>{statusDot}</span>
+            <McpServerIcon icon={server.config.icon} />
+            <span className="text-sm font-medium text-text-primary">{name}</span>
+            {server.source === 'apm' && <ApmBadge />}
+            <span className="text-xs text-text-muted">{server.config.transport}</span>
+            <span className="text-xs text-text-muted">
+              {t({ en: '({{count}} tools)', fr: '({{count}} outils)' }, { count: tools.length })}
+            </span>
+            <span className="text-xs text-text-muted">
+              {t(
+                { en: '{{tokens}} tokens', fr: '{{tokens}} tokens' },
+                { tokens: formatTokens(server.estimatedTokens) },
+              )}
+            </span>
+          </div>
+          {server.config.description && (
+            <p className="text-xs text-text-muted mt-1 whitespace-pre-wrap break-words">{server.config.description}</p>
+          )}
         </div>
         <div className="flex items-center gap-2">
           {!readOnly && <Toggle enabled={serverToggleEnabled} onClick={onServerToggle} label={server.name} />}

@@ -348,8 +348,10 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       const { syncApmMcpServers } = await import('./apm/mcp-sync.js')
       await syncApmMcpServers(mcpManager, 'global')
       const { listProjects } = await import('./db/projects.js')
+      const { relocateApmProjectFiles } = await import('./apm/relocate.js')
       for (const proj of listProjects()) {
         await syncApmMcpServers(mcpManager, 'project', proj.workdir)
+        await relocateApmProjectFiles(proj.workdir).catch(() => undefined)
       }
     } catch (err) {
       logger.warn('Failed to sync APM MCP servers on startup', { error: String(err) })
@@ -3105,7 +3107,21 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   })
 
   app.post('/api/mcp/servers', async (req, res) => {
-    const { name, transport, command, args, env, url, headers, oauth, oauthClientName, timeout } = req.body as {
+    const {
+      name,
+      transport,
+      command,
+      args,
+      env,
+      url,
+      headers,
+      oauth,
+      oauthClientName,
+      timeout,
+      icon,
+      description,
+      settings,
+    } = req.body as {
       name?: string
       transport?: string
       command?: string
@@ -3116,6 +3132,9 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       oauth?: boolean
       oauthClientName?: string
       timeout?: number
+      icon?: string
+      description?: string
+      settings?: Record<string, unknown>
     }
     if (!name) {
       return res.status(400).json({ error: 'name is required' })
@@ -3132,6 +3151,15 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     if (oauthClientName !== undefined && typeof oauthClientName !== 'string') {
       return res.status(400).json({ error: 'oauthClientName must be a string' })
     }
+    if (icon !== undefined && typeof icon !== 'string') {
+      return res.status(400).json({ error: 'icon must be a string' })
+    }
+    if (description !== undefined && typeof description !== 'string') {
+      return res.status(400).json({ error: 'description must be a string' })
+    }
+    if (settings !== undefined && (typeof settings !== 'object' || settings === null || Array.isArray(settings))) {
+      return res.status(400).json({ error: 'settings must be an object' })
+    }
     try {
       const resolvedTransport: 'stdio' | 'http' = transport === 'http' ? 'http' : 'stdio'
       const serverCfg: import('./mcp/types.js').McpServerConfig = {
@@ -3144,6 +3172,9 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
         ...(oauth ? { oauth: true } : {}),
         ...(oauthClientName?.trim() ? { oauthClientName: oauthClientName.trim() } : {}),
         ...(timeout !== undefined ? { timeout } : {}),
+        ...(icon?.trim() ? { icon: icon.trim() } : {}),
+        ...(description?.trim() ? { description: description.trim() } : {}),
+        ...(settings && Object.keys(settings).length > 0 ? { settings } : {}),
       }
       await mcpManager.addServer(name, serverCfg)
       const server = mcpManager.getServer(name)
@@ -3203,6 +3234,9 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       oauthClientName,
       timeout,
       disabled,
+      icon,
+      description,
+      settings,
     } = body
 
     if (rawTransport !== undefined && rawTransport !== 'stdio' && rawTransport !== 'http') {
@@ -3247,6 +3281,15 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     if (oauthClientName !== undefined && typeof oauthClientName !== 'string') {
       return res.status(400).json({ error: 'oauthClientName must be a string' })
     }
+    if (icon !== undefined && typeof icon !== 'string') {
+      return res.status(400).json({ error: 'icon must be a string' })
+    }
+    if (description !== undefined && typeof description !== 'string') {
+      return res.status(400).json({ error: 'description must be a string' })
+    }
+    if (settings !== undefined && (typeof settings !== 'object' || settings === null || Array.isArray(settings))) {
+      return res.status(400).json({ error: 'settings must be an object' })
+    }
 
     try {
       const { loadGlobalConfig, saveGlobalConfig } = await import('../cli/config.js')
@@ -3269,6 +3312,9 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
         ...(oauthClientName !== undefined ? { oauthClientName: oauthClientName as string } : {}),
         ...(timeout !== undefined ? { timeout: timeout as number } : {}),
         ...(disabled !== undefined ? { disabled: disabled as boolean } : {}),
+        ...(icon !== undefined ? { icon: icon as string } : {}),
+        ...(description !== undefined ? { description: description as string } : {}),
+        ...(settings !== undefined ? { settings: settings as Record<string, unknown> } : {}),
       }
 
       const { error: updateError } = await applyMcpServerUpdate({

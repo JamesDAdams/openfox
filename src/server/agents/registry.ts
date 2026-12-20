@@ -124,16 +124,11 @@ function mapExternalTools(rawTools: unknown, isSubagent: boolean): string[] {
 function parseAgentFile(raw: string, filename: string, options?: { external?: boolean }): AgentDefinition | undefined {
   const { data, content } = matter(raw)
   const meta = data as Record<string, unknown>
-
-  if (!options?.external) {
-    if (!meta['id'] || !content.trim()) {
-      logger.warn('Skipping invalid agent file', { filename })
-      return undefined
-    }
-  }
-
   const stem = filename.replace(/\.(?:agent\.)?md$/i, '')
-  const rawId = meta['id'] ?? (options?.external ? (meta['name'] ?? stem) : undefined)
+
+  // APM-deployed agents carry `name` but no `id`: fall back to the name (or
+  // filename) so a relocated APM agent still loads from `.openfox/agents/`.
+  const rawId = meta['id'] ?? meta['name'] ?? (options?.external ? stem : undefined)
   const id = typeof rawId === 'string' ? rawId.trim() : ''
   const prompt = content.trim()
   if (!id || !prompt) {
@@ -144,7 +139,7 @@ function parseAgentFile(raw: string, filename: string, options?: { external?: bo
   const subagent = meta['subagent'] === true || (options?.external === true && meta['mode'] === 'subagent')
   const allowedTools = Array.isArray(meta['allowedTools'])
     ? meta['allowedTools'].map(String)
-    : options?.external
+    : options?.external || meta['tools'] !== undefined
       ? mapExternalTools(meta['tools'], subagent)
       : []
 

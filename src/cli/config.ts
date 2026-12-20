@@ -140,6 +140,9 @@ const mcpServerSchema = z.object({
   cachedTools: z.array(cachedToolSchema).optional(),
   timeout: z.number().positive().optional(),
   disabled: z.boolean().optional(),
+  icon: z.string().optional(),
+  description: z.string().optional(),
+  settings: z.record(z.string(), z.unknown()).optional(),
 })
 
 const llmConfigSchema = z.object({

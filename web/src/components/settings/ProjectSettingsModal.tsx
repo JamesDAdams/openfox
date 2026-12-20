@@ -10,6 +10,7 @@ import {
   DEFAULT_MCP_FORM_DATA,
   buildMcpTransportBody,
   recordToKeyValues,
+  settingsToKeyValues,
   type McpFormData,
 } from './tabs/ToolsTab'
 import { ApmSection } from './ApmSection'
@@ -227,6 +228,9 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
       oauth: server.config.oauth ?? false,
       oauthClientName: server.config.oauthClientName ?? '',
       timeout: server.config.timeout !== undefined ? String(server.config.timeout) : '',
+      icon: server.config.icon ?? '',
+      description: server.config.description ?? '',
+      settings: settingsToKeyValues(server.config.settings),
     })
     setApmSaveError(null)
     setEditingApmServer(server)

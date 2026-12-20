@@ -218,6 +218,62 @@ describe('CLI invocation', () => {
     expect(calls[2]!.args).toEqual(['uninstall', 'owner/repo#v1.0.0'])
   })
 
+  it('reinstalls and retries uninstall once when APM refuses on stale target files', async () => {
+    await writeFile(
+      join(tempDir, 'apm.yml'),
+      'name: proj\nversion: 1.0.0\ntargets: [claude]\ndependencies:\n  apm:\n    - owner/repo\n',
+    )
+    const calls: string[][] = []
+    let uninstallAttempts = 0
+    setApmRunnerForTests({
+      binary: { available: true, path: 'apm', version: '0.34.0' },
+      exec: async (_bin, args) => {
+        calls.push(args)
+        if (args[0] === 'uninstall') {
+          uninstallAttempts += 1
+          return uninstallAttempts === 1
+            ? {
+                stdout: '',
+                stderr: [
+                  '[x] Package owner/repo not found in apm_modules/',
+                  '[!] Retained user-edited file .agents/skills/hello/SKILL.md from owner/repo; resolve it and retry.',
+                  '[x] Uninstall could not remove tracked target files.',
+                ].join('\n'),
+                exitCode: 1,
+              }
+            : { stdout: 'Uninstalled', stderr: '', exitCode: 0 }
+        }
+        return { stdout: 'installed', stderr: '', exitCode: 0 }
+      },
+    })
+
+    const removed = await uninstallApmPackage('project', 'owner/repo', tempDir)
+
+    expect(removed.ok).toBe(true)
+    expect(calls.map((c) => c[0])).toEqual(['uninstall', 'install', 'uninstall'])
+    expect(uninstallAttempts).toBe(2)
+  })
+
+  it('does not retry uninstall for an unrelated failure', async () => {
+    await writeFile(
+      join(tempDir, 'apm.yml'),
+      'name: proj\nversion: 1.0.0\ntargets: [claude]\ndependencies:\n  apm:\n    - owner/repo\n',
+    )
+    const calls: string[][] = []
+    setApmRunnerForTests({
+      binary: { available: true, path: 'apm', version: '0.34.0' },
+      exec: async (_bin, args) => {
+        calls.push(args)
+        return { stdout: '', stderr: 'network error', exitCode: 1 }
+      },
+    })
+
+    const removed = await uninstallApmPackage('project', 'owner/repo', tempDir)
+
+    expect(removed.ok).toBe(false)
+    expect(calls.map((c) => c[0])).toEqual(['uninstall'])
+  })
+
   it('runs apm update --yes and records timestamps', async () => {
     await mkdir(join(tempDir, '.claude'), { recursive: true })
     await writeFile(join(tempDir, 'apm.yml'), 'name: proj\nversion: 1.0.0\ntargets: [claude]\n')

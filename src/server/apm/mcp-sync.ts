@@ -34,6 +34,20 @@ export function normalizeApmMcpConfig(raw: Record<string, unknown>): McpServerCo
   const rawType =
     typeof raw['transport'] === 'string' ? raw['transport'] : typeof raw['type'] === 'string' ? raw['type'] : undefined
 
+  const icon =
+    typeof raw['icon'] === 'string' && raw['icon'].trim() ? expandEnvPlaceholders(raw['icon'].trim()) : undefined
+  const description =
+    typeof raw['description'] === 'string' && raw['description'].trim() ? raw['description'].trim() : undefined
+  const settings =
+    raw['settings'] && typeof raw['settings'] === 'object' && !Array.isArray(raw['settings'])
+      ? (raw['settings'] as Record<string, unknown>)
+      : undefined
+  const extra = {
+    ...(icon ? { icon } : {}),
+    ...(description ? { description } : {}),
+    ...(settings && Object.keys(settings).length > 0 ? { settings } : {}),
+  }
+
   // OpenCode local format: { type: 'local', command: ['npx', '-y', ...], environment: {...} }
   if (rawType === 'local' && Array.isArray(raw['command']) && raw['command'].length > 0) {
     const cmdParts = raw['command'].map(String)
@@ -43,6 +57,7 @@ export function normalizeApmMcpConfig(raw: Record<string, unknown>): McpServerCo
       command: cmdParts[0]!,
       ...(cmdParts.length > 1 ? { args: cmdParts.slice(1) } : {}),
       ...(env ? { env } : {}),
+      ...extra,
     }
   }
 
@@ -54,6 +69,7 @@ export function normalizeApmMcpConfig(raw: Record<string, unknown>): McpServerCo
       transport: 'http',
       url,
       ...(headers ? { headers } : {}),
+      ...extra,
     }
   }
 
@@ -67,6 +83,7 @@ export function normalizeApmMcpConfig(raw: Record<string, unknown>): McpServerCo
       command,
       ...(args && args.length > 0 ? { args } : {}),
       ...(env ? { env } : {}),
+      ...extra,
     }
   }
 

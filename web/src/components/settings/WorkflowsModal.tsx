@@ -37,6 +37,7 @@ import { ParameterEditor } from './workflows/ParameterEditor'
 import { StepPanel } from './workflows/StepPanel'
 import { scriptsResource } from '../../lib/resources'
 import { TransitionPanel } from './workflows/TransitionPanel'
+import { PropertyLabel } from './workflows/PropertyLabel'
 import { CONDITION_LABELS, CONDITION_TYPES, resolveAgent } from './workflows/layout'
 import { usePlugins } from '../../hooks/usePlugins'
 import { useLocaleStore } from '../../stores/locale'
@@ -68,7 +69,6 @@ const inputClass =
   'w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-accent-primary'
 const selectClass =
   'w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-accent-primary'
-const labelClass = 'block text-[11px] text-text-secondary mb-0.5'
 
 const DEFAULT_STEPS: WorkflowStep[] = []
 
@@ -748,9 +748,13 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
                       </div>
                     )}
                     <div>
-                      <label className={labelClass}>
-                        {t({ en: 'Activation Condition', fr: 'Condition d’activation' })}
-                      </label>
+                      <PropertyLabel
+                        label={t({ en: 'Activation Condition', fr: 'Condition d’activation' })}
+                        hint={t({
+                          en: 'What must be true for the workflow to start when launched.',
+                          fr: 'Ce qui doit être vrai pour que le workflow démarre au lancement.',
+                        })}
+                      />
                       <select
                         value={formStartCondition.type}
                         onChange={(e) =>
@@ -775,7 +779,13 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
                     </div>
                     {formStartCondition.type === 'step_result' && (
                       <div>
-                        <label className={labelClass}>{t({ en: 'Result', fr: 'Résultat' })}</label>
+                        <PropertyLabel
+                          label={t({ en: 'Result', fr: 'Résultat' })}
+                          hint={t({
+                            en: 'The entry step outcome required to let the workflow proceed.',
+                            fr: 'Le résultat de l’étape d’entrée requis pour que le workflow continue.',
+                          })}
+                        />
                         {formEntryStep &&
                           (() => {
                             const entryStep = formSteps.find((s) => s.id === formEntryStep)
@@ -818,7 +828,13 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
                       formStartCondition.type === 'metadata_all_in') && (
                       <>
                         <div>
-                          <label className={labelClass}>{t({ en: 'Metadata Key', fr: 'Clé de métadonnées' })}</label>
+                          <PropertyLabel
+                            label={t({ en: 'Metadata Key', fr: 'Clé de métadonnées' })}
+                            hint={t({
+                              en: 'Session metadata collection to inspect, e.g. criteria, todos or review_findings.',
+                              fr: 'Collection de métadonnées de session à inspecter, ex. criteria, todos ou review_findings.',
+                            })}
+                          />
                           <input
                             type="text"
                             value={formStartCondition.key ?? ''}
@@ -828,7 +844,13 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
                           />
                         </div>
                         <div>
-                          <label className={labelClass}>{t({ en: 'Field', fr: 'Champ' })}</label>
+                          <PropertyLabel
+                            label={t({ en: 'Field', fr: 'Champ' })}
+                            hint={t({
+                              en: 'Item field to compare, e.g. status or severity.',
+                              fr: 'Champ de l’élément à comparer, ex. status ou severity.',
+                            })}
+                          />
                           <input
                             type="text"
                             value={formStartCondition.field ?? ''}
@@ -839,7 +861,13 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
                         </div>
                         {formStartCondition.type === 'metadata_all_match' ? (
                           <div>
-                            <label className={labelClass}>{t({ en: 'Value', fr: 'Valeur' })}</label>
+                            <PropertyLabel
+                              label={t({ en: 'Value', fr: 'Valeur' })}
+                              hint={t({
+                                en: 'The field value every item must have for the workflow to start.',
+                                fr: 'La valeur que chaque élément doit avoir pour que le workflow démarre.',
+                              })}
+                            />
                             <input
                               type="text"
                               value={formStartCondition.value ?? ''}
@@ -850,9 +878,13 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
                           </div>
                         ) : (
                           <div>
-                            <label className={labelClass}>
-                              {t({ en: 'Values (comma-separated)', fr: 'Valeurs (séparées par des virgules)' })}
-                            </label>
+                            <PropertyLabel
+                              label={t({ en: 'Values (comma-separated)', fr: 'Valeurs (séparées par des virgules)' })}
+                              hint={t({
+                                en: 'List of accepted field values; all items must match one of them.',
+                                fr: 'Liste des valeurs acceptées du champ ; tous les éléments doivent correspondre à l’une d’elles.',
+                              })}
+                            />
                             <input
                               type="text"
                               value={formStartCondition.values?.join(', ') ?? ''}

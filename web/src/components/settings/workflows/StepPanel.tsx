@@ -5,6 +5,7 @@ import type { PluginWorkflowStepParameter, PluginWorkflowStepTypeView } from '@s
 import { resolveAgent, getStepTypeOptions } from './layout'
 import { AutoTextarea } from './AutoTextarea'
 import { Tooltip } from '../../shared/Tooltip'
+import { PropertyLabel, PropertyHintIcon } from './PropertyLabel'
 import { useT } from '../../../hooks/useT'
 import { useLocaleStore } from '../../../stores/locale'
 
@@ -12,7 +13,6 @@ const inputClass =
   'w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-accent-primary'
 const selectClass =
   'w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-accent-primary'
-const labelClass = 'block text-[11px] text-text-secondary mb-0.5'
 
 /** Slugify a child id so it stays addressable as a stepOutput key ([a-z0-9-]). */
 function slugifyChildId(raw: string): string {
@@ -66,7 +66,13 @@ function PromptField({
   const t = useT()
   return (
     <div>
-      <label className={labelClass}>{t({ en: 'Prompt', fr: 'Invite' })}</label>
+      <PropertyLabel
+        label={t({ en: 'Prompt', fr: 'Invite' })}
+        hint={t({
+          en: 'Instructions injected into the agent when it enters this step for the first time.',
+          fr: 'Instructions injectées dans l’agent lors de sa première entrée dans cette étape.',
+        })}
+      />
       <AutoTextarea
         value={value}
         onChange={(e) => onValueChange(e.target.value)}
@@ -91,7 +97,13 @@ function SubAgentTypeSelect({
   const t = useT()
   return (
     <div>
-      <label className={labelClass}>{t({ en: 'Sub-Agent Type', fr: 'Type de sous-agent' })}</label>
+      <PropertyLabel
+        label={t({ en: 'Sub-Agent Type', fr: 'Type de sous-agent' })}
+        hint={t({
+          en: 'The sub-agent that runs this step.',
+          fr: 'Le sous-agent qui exécute cette étape.',
+        })}
+      />
       <select value={value} onChange={(e) => onChange(e.target.value)} className={selectClass}>
         <option value="">{t({ en: '— select —', fr: '— sélectionner —' })}</option>
         {agentTypes
@@ -118,7 +130,13 @@ function ScriptSelect({
   const t = useT()
   return (
     <div>
-      <label className={labelClass}>{t({ en: 'Script', fr: 'Script' })}</label>
+      <PropertyLabel
+        label={t({ en: 'Script', fr: 'Script' })}
+        hint={t({
+          en: 'A saved script to run instead of the inline command.',
+          fr: 'Un script enregistré à exécuter à la place de la commande libre.',
+        })}
+      />
       <select
         value={value ?? ''}
         onChange={(e) => onChange(e.target.value || undefined)}
@@ -139,7 +157,13 @@ function TimeoutField({ value, onChange }: { value: number; onChange: (ms: numbe
   const t = useT()
   return (
     <div>
-      <label className={labelClass}>{t({ en: 'Timeout (ms)', fr: 'Délai (ms)' })}</label>
+      <PropertyLabel
+        label={t({ en: 'Timeout (ms)', fr: 'Délai (ms)' })}
+        hint={t({
+          en: 'Maximum run time in milliseconds before the command is killed and the step fails.',
+          fr: 'Durée d’exécution maximale en millisecondes avant que la commande soit tuée et que l’étape échoue.',
+        })}
+      />
       <input
         type="number"
         value={value}
@@ -154,7 +178,13 @@ function SuccessCodesField({ value, onValueChange }: { value: number[]; onValueC
   const t = useT()
   return (
     <div>
-      <label className={labelClass}>{t({ en: 'Success Codes', fr: 'Codes de succès' })}</label>
+      <PropertyLabel
+        label={t({ en: 'Success Codes', fr: 'Codes de succès' })}
+        hint={t({
+          en: 'Exit codes that count as a successful step (default: 0).',
+          fr: 'Codes de sortie considérés comme un succès de l’étape (par défaut : 0).',
+        })}
+      />
       <input
         value={value.join(', ')}
         onChange={(e) =>
@@ -219,7 +249,10 @@ function PluginParameterField({
 
   return (
     <div>
-      <label className={labelClass}>{label}</label>
+      <PropertyLabel
+        label={label}
+        hint={description ?? t({ en: 'Plugin-provided step option.', fr: 'Option d’étape fournie par un plugin.' })}
+      />
       {parameter.type === 'boolean' ? (
         <input
           type="checkbox"
@@ -365,7 +398,13 @@ export function StepPanel({
       </div>
 
       <div>
-        <label className={labelClass}>{t({ en: 'Name', fr: 'Nom' })}</label>
+        <PropertyLabel
+          label={t({ en: 'Name', fr: 'Nom' })}
+          hint={t({
+            en: 'Display name of the step, shown on its node in the flow diagram.',
+            fr: 'Nom affiché de l’étape, visible sur son nœud dans le diagramme.',
+          })}
+        />
         <input
           value={step.name}
           onChange={(e) => onUpdate({ ...step, name: e.target.value })}
@@ -375,7 +414,13 @@ export function StepPanel({
       </div>
 
       <div>
-        <label className={labelClass}>{t({ en: 'Description', fr: 'Description' })}</label>
+        <PropertyLabel
+          label={t({ en: 'Description', fr: 'Description' })}
+          hint={t({
+            en: 'Short summary displayed under the step name in the diagram.',
+            fr: 'Court résumé affiché sous le nom de l’étape dans le diagramme.',
+          })}
+        />
         <AutoTextarea
           value={step.description ?? ''}
           onChange={(e) => onUpdate({ ...step, description: e.target.value || undefined })}
@@ -386,7 +431,13 @@ export function StepPanel({
       </div>
 
       <div>
-        <label className={labelClass}>{t({ en: 'Type', fr: 'Type' })}</label>
+        <PropertyLabel
+          label={t({ en: 'Type', fr: 'Type' })}
+          hint={t({
+            en: 'What kind of step this is: agent, sub-agent, user prompt, shell command, parallel or plugin.',
+            fr: 'Nature de l’étape : agent, sous-agent, question utilisateur, commande shell, parallèle ou plugin.',
+          })}
+        />
         <select
           value={step.type === 'plugin' ? `plugin:${step.pluginType ?? ''}` : step.type}
           onChange={(e) => {
@@ -491,7 +542,13 @@ export function StepPanel({
 
       {step.type === 'agent' && (
         <div>
-          <label className={labelClass}>{t({ en: 'Agent Type', fr: 'Type d’agent' })}</label>
+          <PropertyLabel
+            label={t({ en: 'Agent Type', fr: 'Type d’agent' })}
+            hint={t({
+              en: 'The main agent that runs this step.',
+              fr: 'L’agent principal qui exécute cette étape.',
+            })}
+          />
           <select
             value={step.agentId ?? 'builder'}
             onChange={(e) => {
@@ -537,7 +594,13 @@ export function StepPanel({
             onInsert={(name) => onUpdate({ ...step, prompt: (step.prompt ?? '') + `{{${name}}}` })}
           />
           <div>
-            <label className={labelClass}>{t({ en: 'Nudge Prompt', fr: 'Invite de relance' })}</label>
+            <PropertyLabel
+              label={t({ en: 'Nudge Prompt', fr: 'Invite de relance' })}
+              hint={t({
+                en: 'Instructions injected each time the agent re-enters this step.',
+                fr: 'Instructions injectées à chaque ré-entrée de l’agent dans cette étape.',
+              })}
+            />
             <AutoTextarea
               value={step.nudgePrompt ?? ''}
               onChange={(e) => onUpdate({ ...step, nudgePrompt: e.target.value || undefined })}
@@ -569,10 +632,18 @@ export function StepPanel({
             </p>
           </div>
           <div>
-            <label className={labelClass}>
-              {t({ en: 'Command', fr: 'Commande' })}
-              {step.scriptId && <span className="text-text-muted"> {t({ en: '(ignored)', fr: '(ignorée)' })}</span>}
-            </label>
+            <PropertyLabel
+              label={t({ en: 'Command', fr: 'Commande' })}
+              suffix={
+                step.scriptId ? (
+                  <span className="text-text-muted"> {t({ en: '(ignored)', fr: '(ignorée)' })}</span>
+                ) : undefined
+              }
+              hint={t({
+                en: 'Shell command to run; template variables like {{workdir}} are substituted before execution.',
+                fr: 'Commande shell à exécuter ; les variables de modèle comme {{workdir}} sont remplacées avant exécution.',
+              })}
+            />
             <AutoTextarea
               value={step.command ?? ''}
               onChange={(e) => onUpdate({ ...step, command: e.target.value })}
@@ -632,7 +703,13 @@ export function StepPanel({
       {step.type === 'parallel' && (
         <div className="space-y-2">
           <div>
-            <label className={labelClass}>{t({ en: 'Max concurrency', fr: 'Concurrence max' })}</label>
+            <PropertyLabel
+              label={t({ en: 'Max concurrency', fr: 'Concurrence max' })}
+              hint={t({
+                en: 'Maximum number of child steps running at the same time (empty runs all in parallel).',
+                fr: 'Nombre maximal d’étapes enfants exécutées simultanément (vide : toutes en parallèle).',
+              })}
+            />
             <input
               type="number"
               value={step.maxConcurrency ?? ''}
@@ -657,6 +734,13 @@ export function StepPanel({
                   placeholder={t({ en: 'Child ID', fr: 'ID de l’étape enfant' })}
                   className={`${inputClass} font-mono text-xs flex-1`}
                 />
+                <PropertyHintIcon
+                  label={t({ en: 'Child ID', fr: 'ID de l’étape enfant' })}
+                  hint={t({
+                    en: 'Identifier of this child step, used as its key in stepOutput.',
+                    fr: 'Identifiant de cette étape enfant, utilisé comme clé dans stepOutput.',
+                  })}
+                />
                 <select
                   value={child.type}
                   onChange={(e) => updateChild(index, { type: e.target.value as ParallelChildStep['type'] })}
@@ -665,6 +749,13 @@ export function StepPanel({
                   <option value="sub_agent">{t({ en: 'Sub-Agent', fr: 'Sous-agent' })}</option>
                   <option value="shell">{t({ en: 'Shell', fr: 'Shell' })}</option>
                 </select>
+                <PropertyHintIcon
+                  label={t({ en: 'Child Type', fr: 'Type de l’étape enfant' })}
+                  hint={t({
+                    en: 'Whether this child runs a sub-agent or a shell command.',
+                    fr: 'Indique si cet enfant exécute un sous-agent ou une commande shell.',
+                  })}
+                />
                 <button
                   onClick={() => removeChild(index)}
                   className="p-1 rounded text-text-muted hover:text-accent-error text-xs"
@@ -699,7 +790,13 @@ export function StepPanel({
                     onChange={(scriptId) => updateChild(index, { scriptId })}
                   />
                   <div>
-                    <label className={labelClass}>{t({ en: 'Command', fr: 'Commande' })}</label>
+                    <PropertyLabel
+                      label={t({ en: 'Command', fr: 'Commande' })}
+                      hint={t({
+                        en: 'Shell command for this child; template variables are substituted before execution.',
+                        fr: 'Commande shell de cet enfant ; les variables de modèle sont remplacées avant exécution.',
+                      })}
+                    />
                     <AutoTextarea
                       value={child.command ?? ''}
                       onChange={(e) => updateChild(index, { command: e.target.value })}
@@ -737,7 +834,13 @@ export function StepPanel({
       )}
 
       <div>
-        <label className={labelClass}>{t({ en: 'Sub-group', fr: 'Sous-groupe' })}</label>
+        <PropertyLabel
+          label={t({ en: 'Sub-group', fr: 'Sous-groupe' })}
+          hint={t({
+            en: 'Optional grouping label used to organize steps in the diagram.',
+            fr: 'Libellé de regroupement optionnel pour organiser les étapes dans le diagramme.',
+          })}
+        />
         <input
           value={step.subGroup ?? ''}
           onChange={(e) => onUpdate({ ...step, subGroup: e.target.value || undefined })}

@@ -267,4 +267,32 @@ describe('applyMcpServerUpdate oauth patch semantics', () => {
     expect(error).toBeUndefined()
     expect(serverCfg).not.toHaveProperty('oauthClientName')
   })
+
+  it('keeps an existing icon when the patch does not mention it, and updates it when set', async () => {
+    const iconCfg: McpServerConfig = { transport: 'stdio', command: 'node', icon: 'https://example.test/old.png' }
+    const iconManager = new McpManager()
+    await iconManager.addServer('srv', iconCfg)
+
+    const kept = await applyMcpServerUpdate({
+      name: 'srv',
+      patch: { timeout: 30 },
+      existing: iconManager.getServer('srv')!,
+      persistedCfg: iconCfg,
+      mcpManager: iconManager,
+      save,
+    })
+    expect(kept.error).toBeUndefined()
+    expect(kept.serverCfg.icon).toBe('https://example.test/old.png')
+
+    const updated = await applyMcpServerUpdate({
+      name: 'srv',
+      patch: { icon: 'https://example.test/new.png' },
+      existing: iconManager.getServer('srv')!,
+      persistedCfg: iconCfg,
+      mcpManager: iconManager,
+      save,
+    })
+    expect(updated.error).toBeUndefined()
+    expect(updated.serverCfg.icon).toBe('https://example.test/new.png')
+  })
 })

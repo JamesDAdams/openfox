@@ -12,6 +12,7 @@ import { useClickOutside } from '../../hooks/useClickOutside'
 import { useIsTouchDevice } from '../../hooks/useIsTouchDevice'
 import { DropdownPanel } from '../shared/DropdownPanel'
 import { ApmBadge } from '../settings/ApmBadge'
+import { McpServerIcon } from '../shared/McpServerIcon'
 
 export function McpSelector() {
   const t = useT()
@@ -150,6 +151,7 @@ export function McpSelector() {
                           <span className={`text-sm ${mcpStatusColor(effectiveDisabled ? 'disabled' : server.status)}`}>
                             {mcpStatusDot(effectiveDisabled ? 'disabled' : server.status)}
                           </span>
+                          <McpServerIcon icon={server.config.icon} />
                           <span className="text-sm font-medium text-text-primary truncate">{server.name}</span>
                           {server.source === 'apm' && <ApmBadge />}
                         </div>

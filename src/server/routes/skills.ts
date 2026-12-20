@@ -150,8 +150,43 @@ function createConfig(configDir: string, projectDir?: string): CrudRouteConfig<S
         items: items.map(mapToResponse),
         selectedDirectory,
         diagnostics: [...diagnostics, ...discovery.diagnostics, ...items.flatMap((skill) => skill.warnings ?? [])],
+        projectGroups: await loadProjectSkillGroups(),
       }
     },
+  }
+}
+
+export interface ProjectSkillsGroup {
+  projectId: string
+  projectName: string
+  workdir: string
+  skills: Array<ReturnType<typeof mapToResponse> & { projectId: string; projectName: string; workdir: string }>
+}
+
+/** Project-scoped skills across every registered project, grouped by project name. */
+async function loadProjectSkillGroups(): Promise<ProjectSkillsGroup[]> {
+  try {
+    const { listProjects } = await import('../db/projects.js')
+    const projects = listProjects().sort((a, b) => a.name.localeCompare(b.name))
+    const groups = await Promise.all(
+      projects.map(async (project) => {
+        const skills = await loadProjectSkills(project.workdir)
+        return {
+          projectId: project.id,
+          projectName: project.name,
+          workdir: project.workdir,
+          skills: skills.map((skill) => ({
+            ...mapToResponse(skill),
+            projectId: project.id,
+            projectName: project.name,
+            workdir: project.workdir,
+          })),
+        }
+      }),
+    )
+    return groups.filter((group) => group.skills.length > 0)
+  } catch {
+    return []
   }
 }
 

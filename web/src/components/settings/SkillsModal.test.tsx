@@ -121,6 +121,60 @@ describe('SkillsContent', () => {
     })
   })
 
+  it('groups project skills by project name and shows the project name', async () => {
+    const projectSkillA: SkillInfo = {
+      ...skill,
+      id: 'proj-a',
+      name: 'Project Skill A',
+      source: 'project-openfox',
+      path: '/p1/.openfox/skills/proj-a/SKILL.md',
+    }
+    const projectSkillB: SkillInfo = {
+      ...skill,
+      id: 'proj-b',
+      name: 'Project Skill B',
+      source: 'project-openfox',
+      path: '/p2/.openfox/skills/proj-b/SKILL.md',
+    }
+    vi.mocked(authFetch).mockImplementation(
+      async () =>
+        ({
+          ok: true,
+          json: async () => ({
+            defaults: [],
+            userItems: [skill],
+            projectItems: [],
+            items: [skill],
+            projectGroups: [
+              {
+                projectId: 'p2',
+                projectName: 'Zeta Project',
+                workdir: '/p2',
+                skills: [{ ...projectSkillB, projectId: 'p2', projectName: 'Zeta Project', workdir: '/p2' }],
+              },
+              {
+                projectId: 'p1',
+                projectName: 'Alpha Project',
+                workdir: '/p1',
+                skills: [{ ...projectSkillA, projectId: 'p1', projectName: 'Alpha Project', workdir: '/p1' }],
+              },
+            ],
+            selectedDirectory: null,
+            diagnostics: [],
+          }),
+        }) as unknown as Response,
+    )
+    await skillsResource.refresh()
+
+    render(<SkillsContent isOpen={false} />)
+
+    await waitFor(() => expect(screen.getByText('Alpha Project')).toBeTruthy())
+    expect(screen.getByText('Zeta Project')).toBeTruthy()
+    const alpha = screen.getByText('Alpha Project')
+    const zeta = screen.getByText('Zeta Project')
+    expect(alpha.compareDocumentPosition(zeta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('renders skills in subdirectories under collapsed-by-default collapsible sections and supports folder toggle', async () => {
     const nestedSkill1: SkillInfo = {
       id: 'nested-1',

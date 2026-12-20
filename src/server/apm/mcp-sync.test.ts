@@ -58,6 +58,40 @@ describe('normalizeApmMcpConfig', () => {
     delete process.env['APM_TEST_TOKEN']
     expect(normalizeApmMcpConfig({ type: 'stdio' })).toBeNull()
   })
+
+  it('keeps the APM icon field when present', () => {
+    expect(normalizeApmMcpConfig({ type: 'stdio', command: 'npx', icon: 'https://example.test/i.png' })).toEqual({
+      transport: 'stdio',
+      command: 'npx',
+      icon: 'https://example.test/i.png',
+    })
+    expect(normalizeApmMcpConfig({ type: 'http', url: 'https://mcp.example.com', icon: 'https://x/i.svg' })).toEqual({
+      transport: 'http',
+      url: 'https://mcp.example.com',
+      icon: 'https://x/i.svg',
+    })
+    expect(normalizeApmMcpConfig({ type: 'stdio', command: 'npx', icon: '  ' })).not.toHaveProperty('icon')
+  })
+
+  it('reads the APM description and settings fields', () => {
+    expect(
+      normalizeApmMcpConfig({
+        type: 'stdio',
+        command: 'npx',
+        description: ' Mobile MCP server ',
+        settings: { androidHome: '/opt/android' },
+      }),
+    ).toEqual({
+      transport: 'stdio',
+      command: 'npx',
+      description: 'Mobile MCP server',
+      settings: { androidHome: '/opt/android' },
+    })
+    expect(normalizeApmMcpConfig({ type: 'http', url: 'https://x', description: '  ' })).not.toHaveProperty(
+      'description',
+    )
+    expect(normalizeApmMcpConfig({ type: 'http', url: 'https://x', settings: {} })).not.toHaveProperty('settings')
+  })
 })
 
 describe('syncApmMcpServers', () => {

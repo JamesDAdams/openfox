@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ToolsTab, McpServerFormFields, buildMcpTransportBody, DEFAULT_MCP_FORM_DATA } from './ToolsTab'
 
@@ -301,5 +301,56 @@ describe('McpServerFormFields — key/value editor and APM lock', () => {
     expect((screen.getByLabelText('Environment variables key 1') as HTMLInputElement).readOnly).toBe(true)
     expect((screen.getByLabelText('Environment variables value 1') as HTMLInputElement).readOnly).toBe(false)
     expect(screen.queryByText('+ Add')).toBeNull()
+  })
+
+  it('exposes an icon URL field and sends it in the transport body', () => {
+    const onChange = vi.fn()
+    render(<McpServerFormFields formData={DEFAULT_MCP_FORM_DATA} onChange={onChange} />)
+
+    const iconInput = screen.getByLabelText('Icon URL') as HTMLInputElement
+    fireEvent.change(iconInput, { target: { value: 'https://example.test/icon.png' } })
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ icon: 'https://example.test/icon.png' }))
+
+    expect(
+      buildMcpTransportBody(
+        { ...DEFAULT_MCP_FORM_DATA, command: 'npx', icon: ' https://example.test/icon.png ' },
+        false,
+      ),
+    ).toMatchObject({ icon: 'https://example.test/icon.png' })
+    expect(buildMcpTransportBody({ ...DEFAULT_MCP_FORM_DATA, command: 'npx' }, false)).not.toHaveProperty('icon')
+  })
+
+  it('exposes description and settings fields and sends them in the transport body', () => {
+    const onChange = vi.fn()
+    const { rerender } = render(<McpServerFormFields formData={DEFAULT_MCP_FORM_DATA} onChange={onChange} />)
+
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Mobile MCP server' } })
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ description: 'Mobile MCP server' }))
+
+    rerender(
+      <McpServerFormFields
+        formData={{
+          ...DEFAULT_MCP_FORM_DATA,
+          description: 'Mobile MCP server',
+          settings: [{ key: 'androidHome', value: '/opt/android' }],
+        }}
+        onChange={onChange}
+      />,
+    )
+    expect((screen.getByLabelText('Settings key 1') as HTMLInputElement).value).toBe('androidHome')
+    expect((screen.getByLabelText('Settings value 1') as HTMLInputElement).value).toBe('/opt/android')
+
+    expect(
+      buildMcpTransportBody(
+        {
+          ...DEFAULT_MCP_FORM_DATA,
+          command: 'npx',
+          description: ' Mobile MCP server ',
+          settings: [{ key: 'androidHome', value: '/opt/android' }],
+        },
+        false,
+      ),
+    ).toMatchObject({ description: 'Mobile MCP server', settings: { androidHome: '/opt/android' } })
+    expect(buildMcpTransportBody({ ...DEFAULT_MCP_FORM_DATA, command: 'npx' }, false)).not.toHaveProperty('settings')
   })
 })

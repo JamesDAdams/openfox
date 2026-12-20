@@ -44,10 +44,12 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
   const defaults = data?.defaults ?? []
   const userItems = data?.userItems ?? []
   const projectItems = data?.projectItems ?? []
+  const projectGroups = data?.projectGroups ?? []
   const items = data?.items ?? []
   const selectedDirectory = data?.selectedDirectory ?? null
   const diagnostics = data?.diagnostics ?? []
   const [pendingDelete, setPendingDelete] = useState<SkillInfo | null>(null)
+  const [pendingDeleteWorkdir, setPendingDeleteWorkdir] = useState<string | undefined>(undefined)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
 
@@ -76,7 +78,8 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
     })
   }
 
-  const handleView = async (skillId: string) => {
+  const handleView = async (skillId: string, targetWorkdir?: string) => {
+    const wd = targetWorkdir ?? workdir
     const isDefault = defaults.some((d) => d.id === skillId)
     if (isDefault) {
       const content = await skillDefaultResource.refresh(skillId)
@@ -86,7 +89,7 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
       setFormError('')
       setView('edit')
     } else {
-      const skill = await skillResource.refresh(skillId, workdir)
+      const skill = await skillResource.refresh(skillId, wd)
       if (!skill) return
       setSkillFormData(skill, true)
       setEditingId(skillId)
@@ -95,11 +98,10 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
     }
   }
 
-  const handleDuplicate = async (skillId: string) => {
+  const handleDuplicate = async (skillId: string, targetWorkdir?: string) => {
+    const wd = targetWorkdir ?? workdir
     const isDefault = defaults.some((d) => d.id === skillId)
-    const content = isDefault
-      ? await skillDefaultResource.refresh(skillId)
-      : await skillResource.refresh(skillId, workdir)
+    const content = isDefault ? await skillDefaultResource.refresh(skillId) : await skillResource.refresh(skillId, wd)
     if (!content) return
     const newId = `${skillId}-copy-${Date.now()}`
     setSkillFormData(content, false, newId, `${content.metadata.name} ${t({ en: '(copy)', fr: '(copie)' })}`)
@@ -121,8 +123,9 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
     setView('edit')
   }
 
-  const handleEdit = async (skillId: string) => {
-    const skill = await skillResource.refresh(skillId, workdir)
+  const handleEdit = async (skillId: string, targetWorkdir?: string) => {
+    const wd = targetWorkdir ?? workdir
+    const skill = await skillResource.refresh(skillId, wd)
     if (!skill) return
     setSkillFormData(skill, false)
     setEditingId(skillId)
@@ -134,7 +137,7 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
     if (!pendingDelete) return
     setDeleting(true)
     setDeleteError('')
-    const result = await deleteSkill(pendingDelete.id, workdir)
+    const result = await deleteSkill(pendingDelete.id, pendingDeleteWorkdir ?? workdir)
     setDeleting(false)
     if (!result.success) {
       setDeleteError(
@@ -301,7 +304,16 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
     )
   }
 
-  function GroupedSkillItems({ items, isBuiltIn }: { items: SkillInfo[]; isBuiltIn?: boolean }) {
+  function GroupedSkillItems({
+    items,
+    isBuiltIn,
+    projectWorkdir,
+  }: {
+    items: SkillInfo[]
+    isBuiltIn?: boolean
+    projectWorkdir?: string
+  }) {
+    const effectiveWorkdir = projectWorkdir ?? workdir
     const ungrouped = items.filter((s) => !s.group)
     const grouped = items.filter((s) => Boolean(s.group))
     const { expandedGroups, toggleGroup } = useExpandedGroups()
@@ -319,18 +331,19 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
         skill={skill}
         isBuiltIn={isBuiltIn ?? false}
         isConfirmingDelete={false}
-        onView={() => handleView(skill.id)}
-        onEdit={!isBuiltIn ? () => handleEdit(skill.id) : undefined}
-        onDuplicate={() => handleDuplicate(skill.id)}
+        onView={() => handleView(skill.id, effectiveWorkdir)}
+        onEdit={!isBuiltIn ? () => handleEdit(skill.id, effectiveWorkdir) : undefined}
+        onDuplicate={() => handleDuplicate(skill.id, effectiveWorkdir)}
         onDelete={
           !isBuiltIn
             ? () => {
                 setDeleteError('')
                 setPendingDelete(skill)
+                setPendingDeleteWorkdir(effectiveWorkdir)
               }
             : undefined
         }
-        onToggle={() => toggleSkill(skill.id, workdir)}
+        onToggle={() => toggleSkill(skill.id, effectiveWorkdir)}
         readOnly={skill.readOnly}
       />
     )
@@ -347,7 +360,7 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
             const targetState = !allEnabled
             for (const s of groupSkills) {
               if (s.enabled !== targetState) {
-                void toggleSkill(s.id, workdir)
+                void toggleSkill(s.id, effectiveWorkdir)
               }
             }
           }
@@ -429,12 +442,30 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
           </div>
         )}
 
-        {projectItems.length > 0 && (
+        {projectGroups.length > 0 ? (
           <div className="mt-4">
             <ItemsHeader label={t({ en: 'Project', fr: 'Projet' })}>
-              <GroupedSkillItems items={projectItems} />
+              <div className="space-y-3">
+                {projectGroups
+                  .slice()
+                  .sort((a, b) => a.projectName.localeCompare(b.projectName))
+                  .map((group) => (
+                    <div key={`${group.projectId}:${group.workdir}`}>
+                      <div className="text-xs font-medium text-text-secondary mb-1">{group.projectName}</div>
+                      <GroupedSkillItems items={group.skills} projectWorkdir={group.workdir} />
+                    </div>
+                  ))}
+              </div>
             </ItemsHeader>
           </div>
+        ) : (
+          projectItems.length > 0 && (
+            <div className="mt-4">
+              <ItemsHeader label={t({ en: 'Project', fr: 'Projet' })}>
+                <GroupedSkillItems items={projectItems} />
+              </ItemsHeader>
+            </div>
+          )
         )}
       </CRUDListScaffold>
     </div>

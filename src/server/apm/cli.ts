@@ -704,16 +704,44 @@ export async function uninstallApmPackage(
   const gitlabHosts = await detectGitLabHosts([uninstallTarget, ...(manifest?.dependencies ?? []).map((d) => d.raw)])
 
   const res = await runApmCommand(binary.path, args, execCwd, 60_000, gitlabHosts)
-  const output = [res.stdout, res.stderr].filter(Boolean).join('\n').trim()
-  if (res.exitCode !== 0) {
+  let exitCode = res.exitCode
+  let output = [res.stdout, res.stderr].filter(Boolean).join('\n').trim()
+  if (exitCode !== 0 && scope === 'project' && needsReinstallBeforeRetry(output)) {
+    // A previous attempt (or a stale relocated copy) can leave APM without
+    // `apm_modules/` or with target files that no longer match its hashes.
+    // Re-deploy from the preserved manifest, put the files back where APM
+    // expects them, then retry once.
+    const reinstall = await runApmCommand(binary.path, ['install'], execCwd, 120_000, gitlabHosts)
+    if (reinstall.exitCode === 0) {
+      const { restoreApmProjectFiles } = await import('./relocate.js')
+      await restoreApmProjectFiles(workdir)
+      const retry = await runApmCommand(binary.path, args, execCwd, 60_000, gitlabHosts)
+      exitCode = retry.exitCode
+      output = [retry.stdout, retry.stderr].filter(Boolean).join('\n').trim()
+    }
+  }
+  if (exitCode !== 0) {
     return {
       ok: false,
       output,
-      error: output || `apm uninstall exited with code ${res.exitCode}`,
+      error: output || `apm uninstall exited with code ${exitCode}`,
     }
+  }
+  if (scope === 'project') {
+    const { cleanupApmHarnessArtifacts } = await import('./relocate.js')
+    await cleanupApmHarnessArtifacts(workdir).catch(() => undefined)
   }
   clearCachedOutdated(scope, workdir)
   return { ok: true, output }
+}
+
+/** APM's uninstall can refuse on stale target files or a missing package copy; reinstalling fixes both. */
+function needsReinstallBeforeRetry(output: string): boolean {
+  return (
+    output.includes('not found in apm_modules') ||
+    output.includes('Retained user-edited file') ||
+    output.includes('could not remove tracked target files')
+  )
 }
 
 export function parseOutdatedOutput(stdout: string): CachedOutdatedEntry[] {

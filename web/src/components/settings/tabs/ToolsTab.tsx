@@ -29,6 +29,16 @@ export function recordToKeyValues(record?: Record<string, string>): McpKeyValue[
   return record ? Object.entries(record).map(([key, value]) => ({ key, value })) : []
 }
 
+/** Settings can hold non-string JSON values; render them as text for the key/value editor. */
+export function settingsToKeyValues(record?: Record<string, unknown>): McpKeyValue[] {
+  return record
+    ? Object.entries(record).map(([key, value]) => ({
+        key,
+        value: typeof value === 'string' ? value : JSON.stringify(value),
+      }))
+    : []
+}
+
 function keyValuesToRecord(rows: McpKeyValue[]): Record<string, string> {
   const result: Record<string, string> = {}
   for (const row of rows) {
@@ -49,6 +59,10 @@ export interface McpFormData {
   oauth: boolean
   oauthClientName: string
   timeout: string
+  icon: string
+  description: string
+  /** Opaque settings map (APM `settings`), edited as key/value rows like headers. */
+  settings: McpKeyValue[]
 }
 
 interface McpKeyValueEditorProps {
@@ -247,6 +261,27 @@ export function McpServerFormFields({ formData, onChange, lockStructure = false 
         </>
       )}
       <FormField
+        label={t({ en: 'Icon URL', fr: 'URL de l’icône' })}
+        value={formData.icon}
+        onChange={(v) => onChange({ ...formData, icon: v })}
+        placeholder={t({ en: 'https://example.com/icon.png', fr: 'https://exemple.com/icone.png' })}
+        readOnly={locked}
+      />
+      <FormField
+        label={t({ en: 'Description', fr: 'Description' })}
+        value={formData.description}
+        onChange={(v) => onChange({ ...formData, description: v })}
+        placeholder={t({ en: 'What this server provides', fr: 'Ce que fournit ce serveur' })}
+        readOnly={locked}
+      />
+      <McpKeyValueEditor
+        label={t({ en: 'Settings', fr: 'Paramètres' })}
+        rows={formData.settings}
+        onChange={(settings) => onChange({ ...formData, settings })}
+        keysReadOnly={locked}
+        disabled={locked && formData.settings.length === 0}
+      />
+      <FormField
         label={t({ en: 'Timeout (seconds)', fr: 'Délai d’expiration (secondes)' })}
         value={formData.timeout}
         onChange={(v) => onChange({ ...formData, timeout: v })}
@@ -439,6 +474,9 @@ export const DEFAULT_MCP_FORM_DATA: McpFormData = {
   oauth: false,
   oauthClientName: '',
   timeout: '',
+  icon: '',
+  description: '',
+  settings: [],
 }
 
 export function buildMcpTransportBody(formData: McpFormData, includeName: boolean): Record<string, unknown> {
@@ -455,6 +493,10 @@ export function buildMcpTransportBody(formData: McpFormData, includeName: boolea
     body.oauth = formData.oauth
     if (formData.oauthClientName.trim()) body.oauthClientName = formData.oauthClientName.trim()
   }
+  if (formData.icon.trim()) body.icon = formData.icon.trim()
+  if (formData.description.trim()) body.description = formData.description.trim()
+  const settings = keyValuesToRecord(formData.settings)
+  if (Object.keys(settings).length > 0) body.settings = settings
   if (formData.timeout) {
     const parsed = parseFloat(formData.timeout)
     if (!isNaN(parsed) && parsed > 0) {
@@ -636,6 +678,9 @@ export function ToolsTab() {
       oauth: server.config.oauth ?? false,
       oauthClientName: server.config.oauthClientName ?? '',
       timeout: server.config.timeout !== undefined ? String(server.config.timeout) : '',
+      icon: server.config.icon ?? '',
+      description: server.config.description ?? '',
+      settings: settingsToKeyValues(server.config.settings),
     })
     setFormError('')
     setEditingServer(server.name)

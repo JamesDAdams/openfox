@@ -257,11 +257,19 @@ export const templateVariablesResource = resource<TemplateVariablesData, []>({
   fetch: fetchTemplateVariables,
 })
 
+export interface ProjectSkillsGroup {
+  projectId: string
+  projectName: string
+  workdir: string
+  skills: Array<SkillInfo & { projectId: string; projectName: string; workdir: string }>
+}
+
 export interface SkillsData {
   defaults: SkillInfo[]
   userItems: SkillInfo[]
   projectItems: SkillInfo[]
   items: SkillInfo[]
+  projectGroups: ProjectSkillsGroup[]
   selectedDirectory: SelectedSkillDirectory | null
   diagnostics: string[]
 }
@@ -275,6 +283,7 @@ export async function fetchSkills(workdir?: string): Promise<SkillsData> {
     userItems: data.userItems ?? [],
     projectItems: data.projectItems ?? [],
     items: data.items ?? [],
+    projectGroups: data.projectGroups ?? [],
     selectedDirectory: data.selectedDirectory ?? null,
     diagnostics: data.diagnostics ?? [],
   }
@@ -366,6 +375,9 @@ export interface McpServerInfo {
     oauthClientName?: string
     timeout?: number
     disabled?: boolean
+    icon?: string
+    description?: string
+    settings?: Record<string, unknown>
   }
 }
 

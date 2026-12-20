@@ -4,12 +4,12 @@ import type { PluginWorkflowStepTypeView } from '@shared/plugin.js'
 import { ArrowRightIcon, ChevronDownIcon } from '../../shared/icons'
 import { CONDITION_TYPES } from './layout'
 import { useT } from '../../../hooks/useT'
+import { PropertyLabel } from './PropertyLabel'
 
 const inputClass =
   'w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-accent-primary'
 const selectClass =
   'w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-accent-primary'
-const labelClass = 'block text-[11px] text-text-secondary mb-0.5'
 
 export function TransitionPanel({
   fromLabel,
@@ -95,7 +95,13 @@ export function TransitionPanel({
       </div>
 
       <div>
-        <label className={labelClass}>{t({ en: 'Condition', fr: 'Condition' })}</label>
+        <PropertyLabel
+          label={t({ en: 'Condition', fr: 'Condition' })}
+          hint={t({
+            en: 'When this transition is taken: a step result, metadata matching, or always.',
+            fr: 'Quand cette transition est prise : résultat d’étape, correspondance de métadonnées ou toujours.',
+          })}
+        />
         <select
           value={condition.type}
           onChange={(e) => {
@@ -115,7 +121,13 @@ export function TransitionPanel({
 
       {condition.type === 'step_result' && (
         <div>
-          <label className={labelClass}>{t({ en: 'Result', fr: 'Résultat' })}</label>
+          <PropertyLabel
+            label={t({ en: 'Result', fr: 'Résultat' })}
+            hint={t({
+              en: 'The outcome value produced by the previous step that triggers this transition.',
+              fr: 'La valeur de résultat de l’étape précédente qui déclenche cette transition.',
+            })}
+          />
           {hasResults ? (
             <select
               value={condition.result ?? resultOptions![0]}
@@ -145,7 +157,13 @@ export function TransitionPanel({
       {(condition.type === 'metadata_all_match' || condition.type === 'metadata_all_in') && (
         <>
           <div>
-            <label className={labelClass}>{t({ en: 'Metadata Key', fr: 'Clé de métadonnées' })}</label>
+            <PropertyLabel
+              label={t({ en: 'Metadata Key', fr: 'Clé de métadonnées' })}
+              hint={t({
+                en: 'Session metadata collection to inspect, e.g. criteria, todos or review_findings.',
+                fr: 'Collection de métadonnées de session à inspecter, ex. criteria, todos ou review_findings.',
+              })}
+            />
             <input
               type="text"
               value={condition.key ?? ''}
@@ -155,7 +173,13 @@ export function TransitionPanel({
             />
           </div>
           <div>
-            <label className={labelClass}>{t({ en: 'Field', fr: 'Champ' })}</label>
+            <PropertyLabel
+              label={t({ en: 'Field', fr: 'Champ' })}
+              hint={t({
+                en: 'Item field to compare, e.g. status or severity.',
+                fr: 'Champ de l’élément à comparer, ex. status ou severity.',
+              })}
+            />
             <input
               type="text"
               value={condition.field ?? ''}
@@ -166,7 +190,13 @@ export function TransitionPanel({
           </div>
           {condition.type === 'metadata_all_match' ? (
             <div>
-              <label className={labelClass}>{t({ en: 'Value', fr: 'Valeur' })}</label>
+              <PropertyLabel
+                label={t({ en: 'Value', fr: 'Valeur' })}
+                hint={t({
+                  en: 'The field value every item must have for this transition to fire.',
+                  fr: 'La valeur que chaque élément doit avoir pour déclencher cette transition.',
+                })}
+              />
               <input
                 type="text"
                 value={condition.value ?? ''}
@@ -177,9 +207,13 @@ export function TransitionPanel({
             </div>
           ) : (
             <div>
-              <label className={labelClass}>
-                {t({ en: 'Values (comma-separated)', fr: 'Valeurs (séparées par des virgules)' })}
-              </label>
+              <PropertyLabel
+                label={t({ en: 'Values (comma-separated)', fr: 'Valeurs (séparées par des virgules)' })}
+                hint={t({
+                  en: 'List of accepted field values; all items must match one of them.',
+                  fr: 'Liste des valeurs acceptées du champ ; tous les éléments doivent correspondre à l’une d’elles.',
+                })}
+              />
               <input
                 type="text"
                 value={condition.values?.join(', ') ?? ''}
@@ -201,7 +235,13 @@ export function TransitionPanel({
       )}
 
       <div>
-        <label className={labelClass}>{t({ en: 'Sub-group', fr: 'Sous-groupe' })}</label>
+        <PropertyLabel
+          label={t({ en: 'Sub-group', fr: 'Sous-groupe' })}
+          hint={t({
+            en: 'Optional grouping label used to organize transitions in the diagram.',
+            fr: 'Libellé de regroupement optionnel pour organiser les transitions dans le diagramme.',
+          })}
+        />
         <input
           type="text"
           value={subGroup ?? ''}

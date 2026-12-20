@@ -12,6 +12,9 @@ export interface McpServerPatch {
   oauthClientName?: string
   timeout?: number
   disabled?: boolean
+  icon?: string
+  description?: string
+  settings?: Record<string, unknown> | null
 }
 
 export interface ApplyMcpServerUpdateOptions {
@@ -48,6 +51,9 @@ export function buildUpdatedServerConfig(
         : existing.config.oauthClientName
   const mergedTimeout = patch.timeout !== undefined ? patch.timeout : existing.config.timeout
   const mergedDisabled = patch.disabled !== undefined ? patch.disabled : existing.config.disabled
+  const mergedIcon = patch.icon !== undefined ? patch.icon : existing.config.icon
+  const mergedDescription = patch.description !== undefined ? patch.description : existing.config.description
+  const mergedSettings = patch.settings !== undefined ? patch.settings : existing.config.settings
 
   if (patch.timeout !== undefined && (typeof patch.timeout !== 'number' || patch.timeout <= 0)) {
     return { serverCfg: {} as McpServerConfig, error: 'timeout must be a positive number' }
@@ -71,6 +77,9 @@ export function buildUpdatedServerConfig(
     ...(mergedOauthClientName?.trim() ? { oauthClientName: mergedOauthClientName.trim() } : {}),
     ...(mergedTimeout !== undefined ? { timeout: mergedTimeout } : {}),
     ...(mergedDisabled !== undefined ? { disabled: mergedDisabled } : {}),
+    ...(mergedIcon?.trim() ? { icon: mergedIcon.trim() } : {}),
+    ...(mergedDescription?.trim() ? { description: mergedDescription.trim() } : {}),
+    ...(mergedSettings && Object.keys(mergedSettings).length > 0 ? { settings: mergedSettings } : {}),
     ...(persistedCfg?.disabledTools && persistedCfg.disabledTools.length > 0
       ? { disabledTools: persistedCfg.disabledTools }
       : {}),

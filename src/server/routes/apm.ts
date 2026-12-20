@@ -150,6 +150,10 @@ export function createApmRoutes(options: ApmRoutesOptions = {}): Router {
     const resolved = resolveScopeParams(req.query['scope'], req.query['workdir'])
     if (!resolved.ok) return res.status(400).json({ error: resolved.error })
     try {
+      if (resolved.scope === 'project') {
+        const { relocateApmProjectFiles } = await import('../apm/relocate.js')
+        await relocateApmProjectFiles(resolved.workdir).catch(() => undefined)
+      }
       const status = await getApmStatus(resolved.scope, resolved.workdir)
       res.json({ status })
     } catch (err) {

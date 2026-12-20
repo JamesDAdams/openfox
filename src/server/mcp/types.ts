@@ -25,6 +25,12 @@ export interface McpServerConfig {
   cachedTools?: CachedToolInfo[]
   timeout?: number
   disabled?: boolean
+  /** Optional icon URL shown in the MCP selector / cards. */
+  icon?: string
+  /** Optional human-readable description shown in settings and the MCP selector. */
+  description?: string
+  /** Optional opaque server settings passed through from the source (e.g. APM). */
+  settings?: Record<string, unknown>
 }
 
 export interface McpServerState {
