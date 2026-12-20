@@ -1,6 +1,6 @@
 {
   "name": "@james_d_adams/openfox",
-  "version": "3.10.0",
+  "version": "3.10.1",
   "description": "Local-LLM-first agentic coding assistant (fork with plugins, scripts and workflow upgrades)",
   "type": "module",
   "publishConfig": {
