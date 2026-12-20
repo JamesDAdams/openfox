@@ -1,12 +1,14 @@
 import { useState, useEffect, useCallback } from 'react'
 import type { Project, DangerLevel } from '@shared/types.js'
 import { Modal } from '../shared/SelfContainedModal'
+import { Button } from '../shared/Button'
 import { ModalCrumbTitle } from '../shared/ModalCrumbTitle'
 import { ScrollArea } from '../shared/ScrollArea'
 import { McpServerCard } from './McpServerCard'
 import type { McpServerInfo } from '../../lib/resources'
 import {
   McpServerFormFields,
+  McpFormActions,
   DEFAULT_MCP_FORM_DATA,
   buildMcpTransportBody,
   recordToKeyValues,
@@ -125,6 +127,11 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
   const [editingApmServer, setEditingApmServer] = useState<McpServerInfo | null>(null)
   const [apmForm, setApmForm] = useState<McpFormData>(DEFAULT_MCP_FORM_DATA)
   const [apmSaveError, setApmSaveError] = useState<string | null>(null)
+  const [showAddUserServer, setShowAddUserServer] = useState(false)
+  const [editingUserServer, setEditingUserServer] = useState<string | null>(null)
+  const [userForm, setUserForm] = useState<McpFormData>(DEFAULT_MCP_FORM_DATA)
+  const [userSaveError, setUserSaveError] = useState<string | null>(null)
+  const [userSaving, setUserSaving] = useState(false)
 
   const isDirty =
     instructionsDirty ||
@@ -166,10 +173,12 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
     setMcpOverrides(wsConfig?.mcpOverrides ?? {})
   }, [wsConfig])
 
-  const rawMcpServers = useResource(projectMcpServersResource, project.workdir).data
+  const { data: rawMcpServers, refresh: refreshMcpServers } = useResource(projectMcpServersResource, project.workdir)
   const mcpServers = Array.isArray(rawMcpServers) ? rawMcpServers : []
   const globalMcpServers = mcpServers.filter((server) => !server.projectWorkdir)
   const projectScopedMcpServers = mcpServers.filter((server) => server.projectWorkdir === project.workdir)
+  const projectApmMcpServers = projectScopedMcpServers.filter((server) => server.source === 'apm')
+  const projectUserMcpServers = projectScopedMcpServers.filter((server) => server.source !== 'apm')
 
   const getServerOverride = (name: string) => mcpOverrides[name] ?? {}
   const isServerDisabled = (name: string) => {
@@ -249,6 +258,124 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
       setEditingApmServer(null)
     } catch (err) {
       setApmSaveError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const validateProjectMcpForm = (form: McpFormData): string | null => {
+    if (form.transport === 'stdio' && !form.command.trim()) {
+      return t({ en: 'Command is required for stdio transport', fr: 'La commande est requise pour le transport stdio' })
+    }
+    if (form.transport === 'http' && !form.url.trim()) {
+      return t({ en: 'URL is required for HTTP transport', fr: 'L’URL est requise pour le transport HTTP' })
+    }
+    return null
+  }
+
+  const handleAddProjectMcpServer = async () => {
+    setUserSaveError(null)
+    if (!userForm.name.trim()) {
+      setUserSaveError(t({ en: 'Name is required', fr: 'Le nom est requis' }))
+      return
+    }
+    const validationError = validateProjectMcpForm(userForm)
+    if (validationError) {
+      setUserSaveError(validationError)
+      return
+    }
+    setUserSaving(true)
+    try {
+      const body = { ...buildMcpTransportBody(userForm, true), workdir: project.workdir }
+      const res = await authFetch('/api/mcp/servers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(
+          (data as { error?: string }).error ?? t({ en: 'Failed to add server', fr: 'Échec de l’ajout du serveur' }),
+        )
+      }
+      setShowAddUserServer(false)
+      setUserForm(DEFAULT_MCP_FORM_DATA)
+      await refreshMcpServers()
+    } catch (err) {
+      setUserSaveError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setUserSaving(false)
+    }
+  }
+
+  const handleEditProjectMcpServer = (server: McpServerInfo) => {
+    setUserForm({
+      name: server.name,
+      transport: (server.config.transport as 'stdio' | 'http') ?? 'stdio',
+      command: server.config.command ?? '',
+      args: server.config.args?.join(' ') ?? '',
+      env: recordToKeyValues(server.config.env),
+      url: server.config.url ?? '',
+      headers: recordToKeyValues(server.config.headers),
+      oauth: server.config.oauth ?? false,
+      oauthClientName: server.config.oauthClientName ?? '',
+      timeout: server.config.timeout !== undefined ? String(server.config.timeout) : '',
+      icon: server.config.icon ?? '',
+      description: server.config.description ?? '',
+      settings: settingsToKeyValues(server.config.settings),
+    })
+    setUserSaveError(null)
+    setEditingUserServer(server.name)
+  }
+
+  const handleUpdateProjectMcpServer = async () => {
+    if (!editingUserServer) return
+    setUserSaveError(null)
+    const validationError = validateProjectMcpForm(userForm)
+    if (validationError) {
+      setUserSaveError(validationError)
+      return
+    }
+    setUserSaving(true)
+    try {
+      const body = { ...buildMcpTransportBody(userForm, false), workdir: project.workdir }
+      const res = await authFetch(`/api/mcp/servers/${encodeURIComponent(editingUserServer)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(
+          (data as { error?: string }).error ??
+            t({ en: 'Failed to update server', fr: 'Échec de la mise à jour du serveur' }),
+        )
+      }
+      setEditingUserServer(null)
+      setUserForm(DEFAULT_MCP_FORM_DATA)
+      await refreshMcpServers()
+    } catch (err) {
+      setUserSaveError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setUserSaving(false)
+    }
+  }
+
+  const handleRemoveProjectMcpServer = async (name: string) => {
+    setUserSaveError(null)
+    try {
+      const res = await authFetch(
+        `/api/mcp/servers/${encodeURIComponent(name)}?workdir=${encodeURIComponent(project.workdir)}`,
+        { method: 'DELETE' },
+      )
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(
+          (data as { error?: string }).error ??
+            t({ en: 'Failed to remove server', fr: 'Échec de la suppression du serveur' }),
+        )
+      }
+      await refreshMcpServers()
+    } catch (err) {
+      setUserSaveError(err instanceof Error ? err.message : String(err))
     }
   }
 
@@ -511,7 +638,7 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
     { id: 'general', label: t({ en: 'General', fr: 'Général' }) },
     { id: 'skills', label: t({ en: 'Skills', fr: 'Compétences' }) },
     { id: 'workspace', label: t({ en: 'Workspace', fr: 'Workspace' }) },
-    ...(mcpServers.length > 0 ? [{ id: 'mcp' as const, label: t({ en: 'MCP Servers', fr: 'Serveurs MCP' }) }] : []),
+    { id: 'mcp', label: t({ en: 'MCP Servers', fr: 'Serveurs MCP' }) },
     { id: 'apm', label: t({ en: 'APM', fr: 'APM' }) },
     ...projectPluginTabs.map((tab) => ({
       id: `plugin:${tab.pluginId}:${tab.id}` as ProjectTab,
@@ -841,26 +968,78 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
             </div>
           )}
 
-          {activeTab === 'mcp' && mcpServers.length > 0 && (
+          {activeTab === 'mcp' && (
             <div className="flex flex-col gap-5 -mt-1">
               <div>
-                <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">MCP Servers</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-sm font-medium text-text-primary flex-shrink-0">
+                    {t({ en: 'Project MCP Servers', fr: 'Serveurs MCP du projet' })}
+                  </label>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      setUserForm(DEFAULT_MCP_FORM_DATA)
+                      setUserSaveError(null)
+                      setShowAddUserServer(true)
+                    }}
+                  >
+                    {t({ en: '+ Add Server', fr: '+ Ajouter un serveur' })}
+                  </Button>
+                </div>
                 <p className="text-sm text-text-muted mb-3">
                   {t({
-                    en: 'Override MCP server availability for this project. These overrides apply to new conversations in this project and can be further overridden per conversation from the chat MCP selector.',
-                    fr: 'Remplacez la disponibilité des serveurs MCP pour ce projet. Ces remplacements s’appliquent aux nouvelles conversations de ce projet et peuvent être redéfinis par conversation depuis le sélecteur MCP du chat.',
+                    en: 'Add MCP servers manually for this project only. Stored in .openfox/mcp.json and available to conversations in this project.',
+                    fr: 'Ajoutez manuellement des serveurs MCP pour ce projet uniquement. Enregistrés dans .openfox/mcp.json et disponibles dans les conversations de ce projet.',
                   })}
                 </p>
-                <McpServerList
-                  servers={globalMcpServers}
-                  expandedServers={expandedServers}
-                  toggleExpand={toggleExpand}
-                  isServerDisabled={isServerDisabled}
-                  toggleServer={toggleServer}
-                  isToolDisabled={isToolDisabled}
-                  toggleTool={toggleTool}
-                />
+                {userSaveError && !showAddUserServer && editingUserServer === null && (
+                  <div className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded px-3 py-2 mb-2">
+                    {userSaveError}
+                  </div>
+                )}
+                {projectUserMcpServers.length === 0 ? (
+                  <p className="text-sm text-text-muted">
+                    {t({ en: 'No project-specific MCP servers yet.', fr: 'Aucun serveur MCP spécifique au projet.' })}
+                  </p>
+                ) : (
+                  <McpServerList
+                    servers={projectUserMcpServers}
+                    expandedServers={expandedServers}
+                    toggleExpand={toggleExpand}
+                    isServerDisabled={isServerDisabled}
+                    toggleServer={toggleServer}
+                    isToolDisabled={isToolDisabled}
+                    toggleTool={toggleTool}
+                    onEdit={handleEditProjectMcpServer}
+                    onDelete={handleRemoveProjectMcpServer}
+                  />
+                )}
               </div>
+
+              {globalMcpServers.length > 0 && (
+                <div>
+                  <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
+                    {t({ en: 'Global MCP Servers', fr: 'Serveurs MCP globaux' })}
+                  </label>
+                  <p className="text-sm text-text-muted mb-3">
+                    {t({
+                      en: 'Override MCP server availability for this project. These overrides apply to new conversations in this project and can be further overridden per conversation from the chat MCP selector.',
+                      fr: 'Remplacez la disponibilité des serveurs MCP pour ce projet. Ces remplacements s’appliquent aux nouvelles conversations de ce projet et peuvent être redéfinis par conversation depuis le sélecteur MCP du chat.',
+                    })}
+                  </p>
+                  <McpServerList
+                    servers={globalMcpServers}
+                    expandedServers={expandedServers}
+                    toggleExpand={toggleExpand}
+                    isServerDisabled={isServerDisabled}
+                    toggleServer={toggleServer}
+                    isToolDisabled={isToolDisabled}
+                    toggleTool={toggleTool}
+                  />
+                </div>
+              )}
+
               <div>
                 <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
                   {t({ en: 'Project MCP Servers (APM)', fr: 'Serveurs MCP du projet (APM)' })}
@@ -872,7 +1051,7 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
                   })}
                 </p>
                 <McpServerList
-                  servers={projectScopedMcpServers}
+                  servers={projectApmMcpServers}
                   expandedServers={expandedServers}
                   toggleExpand={toggleExpand}
                   isServerDisabled={isServerDisabled}
@@ -979,6 +1158,77 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
           </p>
         </Modal>
       )}
+      {showAddUserServer && (
+        <Modal
+          isOpen
+          onClose={() => {
+            setShowAddUserServer(false)
+            setUserSaveError(null)
+            setUserForm(DEFAULT_MCP_FORM_DATA)
+          }}
+          title={t({ en: 'Add Project MCP Server', fr: 'Ajouter un serveur MCP au projet' })}
+          size="sm"
+        >
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs text-text-secondary mb-1">{t({ en: 'Name', fr: 'Nom' })}</label>
+              <input
+                value={userForm.name}
+                onChange={(e) => setUserForm({ ...userForm, name: e.target.value })}
+                placeholder={t({ en: 'e.g. home-assistant', fr: 'ex. home-assistant' })}
+                className="w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
+              />
+            </div>
+            <McpServerFormFields formData={userForm} onChange={setUserForm} />
+            {userSaveError && <p className="text-xs text-accent-error">{userSaveError}</p>}
+            <McpFormActions
+              saving={userSaving}
+              saveLabel={t({ en: 'Add', fr: 'Ajouter' })}
+              savingLabel={t({ en: 'Adding...', fr: 'Ajout…' })}
+              onCancel={() => {
+                setShowAddUserServer(false)
+                setUserSaveError(null)
+                setUserSaving(false)
+                setUserForm(DEFAULT_MCP_FORM_DATA)
+              }}
+              onSave={handleAddProjectMcpServer}
+            />
+          </div>
+        </Modal>
+      )}
+
+      {editingUserServer !== null && (
+        <Modal
+          isOpen
+          onClose={() => {
+            setEditingUserServer(null)
+            setUserSaveError(null)
+          }}
+          title={t(
+            { en: 'Edit Project MCP Server: {{name}}', fr: 'Modifier le serveur MCP du projet : {{name}}' },
+            { name: editingUserServer },
+          )}
+          size="sm"
+        >
+          <div className="space-y-3">
+            <McpServerFormFields formData={userForm} onChange={setUserForm} />
+            {userSaveError && <p className="text-xs text-accent-error">{userSaveError}</p>}
+            <McpFormActions
+              saving={userSaving}
+              saveLabel={t({ en: 'Save', fr: 'Enregistrer' })}
+              savingLabel={t({ en: 'Saving...', fr: 'Enregistrement…' })}
+              onCancel={() => {
+                setEditingUserServer(null)
+                setUserSaveError(null)
+                setUserSaving(false)
+                setUserForm(DEFAULT_MCP_FORM_DATA)
+              }}
+              onSave={handleUpdateProjectMcpServer}
+            />
+          </div>
+        </Modal>
+      )}
+
       {editingApmServer && (
         <Modal
           isOpen
@@ -1022,6 +1272,7 @@ interface McpServerListProps {
   isToolDisabled: (serverName: string, toolName: string) => boolean
   toggleTool: (serverName: string, toolName: string) => void
   onEdit?: (server: McpServerInfo) => void
+  onDelete?: (name: string) => void
 }
 
 function McpServerList({
@@ -1033,6 +1284,7 @@ function McpServerList({
   isToolDisabled,
   toggleTool,
   onEdit,
+  onDelete,
 }: McpServerListProps) {
   const t = useT()
   if (servers.length === 0) return null
@@ -1056,14 +1308,27 @@ function McpServerList({
             statusDot={mcpStatusDot(effectiveDisabled ? 'disabled' : server.status)}
             statusColor={mcpStatusColor(effectiveDisabled ? 'disabled' : server.status)}
             actions={
-              onEdit ? (
-                <button
-                  type="button"
-                  onClick={() => onEdit(server)}
-                  className="px-2 py-1 rounded text-xs font-medium text-text-muted hover:text-text-primary hover:bg-bg-primary transition-colors"
-                >
-                  {t({ en: 'Edit', fr: 'Modifier' })}
-                </button>
+              onEdit || onDelete ? (
+                <>
+                  {onEdit && (
+                    <button
+                      type="button"
+                      onClick={() => onEdit(server)}
+                      className="px-2 py-1 rounded text-xs font-medium text-text-muted hover:text-text-primary hover:bg-bg-primary transition-colors"
+                    >
+                      {t({ en: 'Edit', fr: 'Modifier' })}
+                    </button>
+                  )}
+                  {onDelete && (
+                    <button
+                      type="button"
+                      onClick={() => onDelete(server.name)}
+                      className="px-2 py-1 rounded text-xs font-medium text-accent-error/80 hover:text-accent-error hover:bg-accent-error/10 transition-colors"
+                    >
+                      {t({ en: 'Remove', fr: 'Supprimer' })}
+                    </button>
+                  )}
+                </>
               ) : null
             }
           />

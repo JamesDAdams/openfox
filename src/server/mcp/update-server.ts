@@ -24,6 +24,7 @@ export interface ApplyMcpServerUpdateOptions {
   persistedCfg: McpServerConfig | undefined
   mcpManager: McpManager
   save: (serverCfg: McpServerConfig) => Promise<void>
+  projectWorkdir?: string | undefined
 }
 
 export function buildUpdatedServerConfig(
@@ -94,24 +95,29 @@ export function buildUpdatedServerConfig(
 export async function applyMcpServerUpdate(
   options: ApplyMcpServerUpdateOptions,
 ): Promise<{ serverCfg: McpServerConfig; error?: string }> {
-  const { name, patch, existing, persistedCfg, mcpManager, save } = options
+  const { name, patch, existing, persistedCfg, mcpManager, save, projectWorkdir } = options
 
   const { serverCfg, error } = buildUpdatedServerConfig(patch, existing, persistedCfg)
   if (error) return { serverCfg: {} as McpServerConfig, error }
 
-  mcpManager.removeServer(name)
+  const scope = projectWorkdir !== undefined ? { projectWorkdir } : undefined
+  const add = async (cfg: McpServerConfig): Promise<void> => {
+    if (scope) await mcpManager.addServer(name, cfg, scope)
+    else await mcpManager.addServer(name, cfg)
+  }
+  mcpManager.removeServer(name, projectWorkdir)
   try {
-    await mcpManager.addServer(name, serverCfg)
+    await add(serverCfg)
   } catch (addError) {
-    await mcpManager.addServer(name, existing.config)
+    await add(existing.config)
     throw addError
   }
 
   try {
     await save(serverCfg)
   } catch (saveError) {
-    mcpManager.removeServer(name)
-    await mcpManager.addServer(name, existing.config)
+    mcpManager.removeServer(name, projectWorkdir)
+    await add(existing.config)
     throw saveError
   }
 

@@ -349,9 +349,16 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       await syncApmMcpServers(mcpManager, 'global')
       const { listProjects } = await import('./db/projects.js')
       const { relocateApmProjectFiles } = await import('./apm/relocate.js')
+      const { syncProjectMcpServers } = await import('./mcp/project-config.js')
       for (const proj of listProjects()) {
         await syncApmMcpServers(mcpManager, 'project', proj.workdir)
         await relocateApmProjectFiles(proj.workdir).catch(() => undefined)
+        await syncProjectMcpServers(mcpManager, proj.workdir).catch((err) =>
+          logger.warn('Failed to sync project MCP servers on startup', {
+            workdir: proj.workdir,
+            error: String(err),
+          }),
+        )
       }
     } catch (err) {
       logger.warn('Failed to sync APM MCP servers on startup', { error: String(err) })
@@ -544,7 +551,9 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       try {
         const { syncApmMcpServers } = await import('./apm/mcp-sync.js')
         const synced = await syncApmMcpServers(mcpManager, 'project', project.workdir)
-        if (synced.changed) {
+        const { syncProjectMcpServers } = await import('./mcp/project-config.js')
+        const syncedUser = await syncProjectMcpServers(mcpManager, project.workdir)
+        if (synced.changed || syncedUser.changed) {
           await rebuildMcpTools()
           wssExports.broadcastAll(createServerMessage('mcp.servers.changed', { servers: mcpManager.getAllServers() }))
         }
@@ -3042,6 +3051,15 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   app.get('/api/mcp/servers', async (req, res) => {
     const workdir =
       typeof req.query['workdir'] === 'string' && req.query['workdir'].trim() ? req.query['workdir'].trim() : undefined
+    if (workdir) {
+      try {
+        const { syncProjectMcpServers } = await import('./mcp/project-config.js')
+        const synced = await syncProjectMcpServers(mcpManager, workdir)
+        if (synced.changed) await rebuildMcpTools()
+      } catch (err) {
+        logger.warn('Failed to sync project MCP config file', { workdir, error: String(err) })
+      }
+    }
     const servers = mcpManager.getAllServers(workdir)
     let projectNames = new Map<string, string>()
     try {
@@ -3121,6 +3139,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       icon,
       description,
       settings,
+      workdir: rawWorkdir,
     } = req.body as {
       name?: string
       transport?: string
@@ -3135,7 +3154,14 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       icon?: string
       description?: string
       settings?: Record<string, unknown>
+      workdir?: string
     }
+    const workdir =
+      typeof rawWorkdir === 'string' && rawWorkdir.trim()
+        ? rawWorkdir.trim()
+        : typeof req.query['workdir'] === 'string' && req.query['workdir'].trim()
+          ? req.query['workdir'].trim()
+          : undefined
     if (!name) {
       return res.status(400).json({ error: 'name is required' })
     }
@@ -3176,6 +3202,30 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
         ...(description?.trim() ? { description: description.trim() } : {}),
         ...(settings && Object.keys(settings).length > 0 ? { settings } : {}),
       }
+      if (workdir) {
+        const { setProjectMcpServerInFile } = await import('./mcp/project-config.js')
+        await mcpManager.addServer(name, serverCfg, { projectWorkdir: workdir, source: 'config' })
+        try {
+          await setProjectMcpServerInFile(workdir, name, serverCfg)
+        } catch (persistError) {
+          mcpManager.removeServer(name, workdir)
+          throw persistError
+        }
+        await rebuildMcpTools()
+        const sessions = sessionManager
+          .listSessions()
+          .filter((s) => s.workdir === workdir || (s.projectId ? getProject(s.projectId)?.workdir === workdir : false))
+        for (const s of sessions) {
+          sessionManager.setDynamicContextChanged(s.id, true)
+        }
+        await announceContextDrift(
+          sessionManager,
+          sessions.map((s) => s.id),
+        )
+        const server = mcpManager.getServer(name, workdir)
+        wssExports.broadcastAll(createServerMessage('mcp.servers.changed', { servers: mcpManager.getAllServers() }))
+        return res.status(201).json({ server })
+      }
       await mcpManager.addServer(name, serverCfg)
       const server = mcpManager.getServer(name)
 
@@ -3215,10 +3265,24 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     }
   })
 
+  const mcpServerWorkdir = (req: express.Request): string | undefined => {
+    const body = req.body as { workdir?: unknown } | undefined
+    if (typeof body?.workdir === 'string' && body.workdir.trim()) return body.workdir.trim()
+    if (typeof req.query['workdir'] === 'string' && req.query['workdir'].trim()) return req.query['workdir'].trim()
+    return undefined
+  }
+
   app.put('/api/mcp/servers/:name', async (req, res) => {
     const { name } = req.params
-    const existing = mcpManager.getServer(name)
+    const workdir = mcpServerWorkdir(req)
+    const existing = mcpManager.getServer(name, workdir)
     if (!existing) {
+      return res.status(404).json({ error: `MCP server '${name}' not found` })
+    }
+    if (workdir && existing.projectWorkdir !== workdir) {
+      return res.status(404).json({ error: `MCP project server '${name}' not found` })
+    }
+    if (!workdir && existing.projectWorkdir) {
       return res.status(404).json({ error: `MCP server '${name}' not found` })
     }
 
@@ -3292,15 +3356,6 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     }
 
     try {
-      const { loadGlobalConfig, saveGlobalConfig } = await import('../cli/config.js')
-      const { applyMcpServerUpdate } = await import('./mcp/update-server.js')
-
-      const globalConfig = await loadGlobalConfig(config.mode ?? 'production', config.globalConfigPath)
-      const mcpServers = { ...(globalConfig.mcpServers ?? {}) } as Record<
-        string,
-        import('./mcp/types.js').McpServerConfig
-      >
-
       const patch = {
         ...(rawTransport !== undefined ? { transport: rawTransport as 'stdio' | 'http' } : {}),
         ...(command !== undefined ? { command: command as string } : {}),
@@ -3316,6 +3371,47 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
         ...(description !== undefined ? { description: description as string } : {}),
         ...(settings !== undefined ? { settings: settings as Record<string, unknown> } : {}),
       }
+
+      const { applyMcpServerUpdate } = await import('./mcp/update-server.js')
+
+      if (workdir) {
+        const { setProjectMcpServerInFile } = await import('./mcp/project-config.js')
+        const persistedCfg = existing.config
+        const { serverCfg, error: updateError } = await applyMcpServerUpdate({
+          name,
+          patch,
+          existing,
+          persistedCfg,
+          mcpManager,
+          projectWorkdir: workdir,
+          save: async (cfg) => {
+            await setProjectMcpServerInFile(workdir, name, cfg)
+          },
+        })
+        if (updateError) {
+          return res.status(400).json({ error: updateError })
+        }
+        await rebuildMcpTools()
+        const sessions = sessionManager
+          .listSessions()
+          .filter((s) => s.workdir === workdir || (s.projectId ? getProject(s.projectId)?.workdir === workdir : false))
+        for (const s of sessions) {
+          sessionManager.setDynamicContextChanged(s.id, true)
+        }
+        await announceContextDrift(
+          sessionManager,
+          sessions.map((s) => s.id),
+        )
+        wssExports.broadcastAll(createServerMessage('mcp.servers.changed', { servers: mcpManager.getAllServers() }))
+        return res.json({ server: mcpManager.getServer(name, workdir), serverCfg })
+      }
+
+      const { loadGlobalConfig, saveGlobalConfig } = await import('../cli/config.js')
+      const globalConfig = await loadGlobalConfig(config.mode ?? 'production', config.globalConfigPath)
+      const mcpServers = { ...(globalConfig.mcpServers ?? {}) } as Record<
+        string,
+        import('./mcp/types.js').McpServerConfig
+      >
 
       const { error: updateError } = await applyMcpServerUpdate({
         name,
@@ -3351,34 +3447,55 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
   app.delete('/api/mcp/servers/:name', async (req, res) => {
     const { name } = req.params
-    const server = mcpManager.getServer(name)
+    const workdir = mcpServerWorkdir(req)
+    const server = mcpManager.getServer(name, workdir)
     if (!server) {
       return res.status(404).json({ error: `MCP server '${name}' not found` })
     }
-    mcpManager.removeServer(name)
+    if (workdir && server.projectWorkdir !== workdir) {
+      return res.status(404).json({ error: `MCP project server '${name}' not found` })
+    }
+    if (!workdir && server.projectWorkdir) {
+      return res.status(404).json({ error: `MCP server '${name}' not found` })
+    }
+    if (server.source === 'apm') {
+      return res.status(400).json({
+        error: 'This MCP server is managed by APM. Remove it from the APM package instead.',
+      })
+    }
+    mcpManager.removeServer(name, workdir)
 
     // Removing a server means dropping what it was authorized with, not leaving it behind on disk.
     const { clearMcpOAuthEntry } = await import('./mcp/oauth-store.js')
     await clearMcpOAuthEntry(name)
 
-    // Persist to global config
-    const { loadGlobalConfig, saveGlobalConfig } = await import('../cli/config.js')
-    const globalConfig = await loadGlobalConfig(config.mode ?? 'production', config.globalConfigPath)
-    const updatedMcpServers = { ...(globalConfig.mcpServers ?? {}) }
-    delete updatedMcpServers[name]
-    await saveGlobalConfig(
-      config.mode ?? 'production',
-      {
-        ...globalConfig,
-        mcpServers: updatedMcpServers as Record<string, import('./mcp/types.js').McpServerConfig>,
-      },
-      config.globalConfigPath,
-    )
+    if (workdir) {
+      const { setProjectMcpServerInFile } = await import('./mcp/project-config.js')
+      await setProjectMcpServerInFile(workdir, name, null)
+    } else {
+      // Persist to global config
+      const { loadGlobalConfig, saveGlobalConfig } = await import('../cli/config.js')
+      const globalConfig = await loadGlobalConfig(config.mode ?? 'production', config.globalConfigPath)
+      const updatedMcpServers = { ...(globalConfig.mcpServers ?? {}) }
+      delete updatedMcpServers[name]
+      await saveGlobalConfig(
+        config.mode ?? 'production',
+        {
+          ...globalConfig,
+          mcpServers: updatedMcpServers as Record<string, import('./mcp/types.js').McpServerConfig>,
+        },
+        config.globalConfigPath,
+      )
+    }
 
     await rebuildMcpTools()
 
     // Set dynamic context changed
-    const sessions = sessionManager.listSessions()
+    const sessions = workdir
+      ? sessionManager
+          .listSessions()
+          .filter((s) => s.workdir === workdir || (s.projectId ? getProject(s.projectId)?.workdir === workdir : false))
+      : sessionManager.listSessions()
     for (const s of sessions) {
       sessionManager.setDynamicContextChanged(s.id, true)
     }
@@ -3572,38 +3689,59 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   app.put('/api/mcp/servers/:name/tools/:toolName', async (req, res) => {
     const { name, toolName } = req.params
     const { enabled } = req.body as { enabled?: boolean }
+    const workdir = mcpServerWorkdir(req)
     if (enabled === undefined) {
       return res.status(400).json({ error: 'enabled is required' })
     }
     try {
-      await mcpManager.setToolEnabled(name, toolName, enabled)
+      await mcpManager.setToolEnabled(name, toolName, enabled, workdir)
 
-      // Persist disabledTools to global config
-      const server = mcpManager.getServer(name)
+      const server = mcpManager.getServer(name, workdir)
       if (server) {
-        const { loadGlobalConfig, saveGlobalConfig } = await import('../cli/config.js')
-        const globalConfig = await loadGlobalConfig(config.mode ?? 'production', config.globalConfigPath)
-        const mcpServers = { ...(globalConfig.mcpServers ?? {}) }
-        const serverCfg = mcpServers[name]
-        if (serverCfg) {
-          const disabledTools = server.tools.filter((t) => !t.enabled).map((t) => t.name)
-          const cfg = { ...serverCfg, ...(disabledTools.length > 0 ? { disabledTools } : { disabledTools: undefined }) }
-          mcpServers[name] = cfg
-          await saveGlobalConfig(
-            config.mode ?? 'production',
-            {
-              ...globalConfig,
-              mcpServers: mcpServers as Record<string, import('./mcp/types.js').McpServerConfig>,
-            },
-            config.globalConfigPath,
-          )
+        const disabledTools = server.tools.filter((t) => !t.enabled).map((t) => t.name)
+        if (workdir) {
+          const { setProjectMcpServerInFile } = await import('./mcp/project-config.js')
+          const scoped = mcpManager.getServer(name, workdir)
+          if (scoped && scoped.projectWorkdir === workdir && scoped.source !== 'apm') {
+            const cfg = { ...scoped.config }
+            if (disabledTools.length > 0) cfg.disabledTools = disabledTools
+            else delete cfg.disabledTools
+            await setProjectMcpServerInFile(workdir, name, cfg)
+          }
+        } else {
+          // Persist disabledTools to global config
+          const { loadGlobalConfig, saveGlobalConfig } = await import('../cli/config.js')
+          const globalConfig = await loadGlobalConfig(config.mode ?? 'production', config.globalConfigPath)
+          const mcpServers = { ...(globalConfig.mcpServers ?? {}) }
+          const serverCfg = mcpServers[name]
+          if (serverCfg) {
+            const cfg = {
+              ...serverCfg,
+              ...(disabledTools.length > 0 ? { disabledTools } : { disabledTools: undefined }),
+            }
+            mcpServers[name] = cfg
+            await saveGlobalConfig(
+              config.mode ?? 'production',
+              {
+                ...globalConfig,
+                mcpServers: mcpServers as Record<string, import('./mcp/types.js').McpServerConfig>,
+              },
+              config.globalConfigPath,
+            )
+          }
         }
       }
 
       await rebuildMcpTools()
 
       // Set dynamic context changed
-      const sessions = sessionManager.listSessions()
+      const sessions = workdir
+        ? sessionManager
+            .listSessions()
+            .filter(
+              (s) => s.workdir === workdir || (s.projectId ? getProject(s.projectId)?.workdir === workdir : false),
+            )
+        : sessionManager.listSessions()
       for (const s of sessions) {
         sessionManager.setDynamicContextChanged(s.id, true)
       }

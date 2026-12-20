@@ -204,6 +204,15 @@ export async function syncApmMcpServers(
   /** Existing user server whose name matches `name` once case/separators are ignored. */
   const findConflictingUserServer = (name: string): McpServerState | undefined => {
     const normalized = normalizeApmId(name)
+    if (scope === 'project' && workdir) {
+      const scoped = mcpManager
+        .getAllProjectServers()
+        .find(
+          ({ projectWorkdir, state }) =>
+            projectWorkdir === workdir && state.source !== 'apm' && normalizeApmId(state.name) === normalized,
+        )
+      if (scoped) return scoped.state
+    }
     return mcpManager
       .getAllServers()
       .find((server) => server.source !== 'apm' && normalizeApmId(server.name) === normalized)
@@ -213,7 +222,8 @@ export async function syncApmMcpServers(
   const releaseConflict = (name: string): void => {
     const userServer = findConflictingUserServer(name)
     if (!userServer) return
-    mcpManager.removeServer(userServer.name)
+    const scoped = scope === 'project' && userServer.projectWorkdir === workdir
+    mcpManager.removeServer(userServer.name, scoped ? workdir : undefined)
     removed.push(userServer.name)
   }
 
@@ -261,7 +271,7 @@ export async function syncApmMcpServers(
     if (!workdir) return { added, updated, removed, changed: false }
     const currentProject = mcpManager
       .getAllProjectServers()
-      .filter((item) => item.projectWorkdir === workdir)
+      .filter((item) => item.projectWorkdir === workdir && item.state.source === 'apm')
       .map((item) => item.state)
     const currentByName = new Map(currentProject.map((s) => [s.name, s]))
 
@@ -283,6 +293,9 @@ export async function syncApmMcpServers(
           )
         added.push(name)
       } else if (!configsEqual(existing.config, cfg)) {
+        // Reconnecting through the manager would collide with the existing bucket
+        // entry, so drop it first; the user-owned entries (source 'config') are
+        // never part of currentByName and stay untouched.
         mcpManager.removeServer(name, workdir)
         await mcpManager
           .addServer(name, cfg, { projectWorkdir: workdir, source: 'apm' })
