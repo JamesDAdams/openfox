@@ -609,7 +609,7 @@ content, so the static declaration is only ever the fallback.
 
 **Panel Lifecycle Hooks:**
 
-When a declarative panel or settings tab opens, the host automatically calls the plugin's `initPanel` RPC method with `{ panelId: string, tabId?: string }` and the effective project/session context (`workdir`, `projectId`, `sessionId`). The RPC can return `{ content: DeclarativeNode[] }` or publish state to dynamically hydrate or refresh content upon modal display. When a panel is opened via an action returning `{ openPanel, content }`, the pre-filled content takes precedence and `initPanel` is not invoked to prevent accidental overwrites.
+When a declarative panel or settings tab opens, the host automatically calls the plugin's `initPanel` RPC method with `{ panelId: string, tabId?: string }` and the effective project/session context (`workdir`, `projectId`, `sessionId`). The RPC can return `{ content: DeclarativeNode[] }` or publish state to dynamically hydrate or refresh content upon modal display. When a panel is opened via an action returning `{ openPanel, content }`, the pre-filled content takes precedence and `initPanel` is not invoked to prevent accidental overwrites. `registerSettingsTab` tabs are global by default; set `scope: 'project'` to show the tab in the project settings modal instead (the host passes the modal's `projectId`/`workdir` to `initPanel`).
 
 Iframe panels:
 

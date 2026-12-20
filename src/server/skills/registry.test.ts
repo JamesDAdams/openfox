@@ -585,3 +585,16 @@ describe('getDefaultSkillIds', () => {
     expect(ids).toContain('scripts')
   })
 })
+
+describe('APM-deployed Claude skills', () => {
+  it('discovers project .claude/skills and user ~/.claude/skills', async () => {
+    const { mkdir: md, writeFile: wf } = await import('node:fs/promises')
+    await md(join(tempDir, '.claude', 'skills', 'apm-skill'), { recursive: true })
+    await wf(
+      join(tempDir, '.claude', 'skills', 'apm-skill', 'SKILL.md'),
+      '---\nname: apm-skill\ndescription: From APM\n---\nDo apm things.\n',
+    )
+    const projectSkills = await loadAllSkills(tempDir, tempDir)
+    expect(projectSkills.some((s) => s.metadata.id === 'apm-skill')).toBe(true)
+  })
+})

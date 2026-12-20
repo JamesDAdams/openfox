@@ -150,6 +150,8 @@ export type ServerMessageType =
   | 'tasks.update' // A task (or task config) changed; clients owning the project update their boards
   // MCP server events
   | 'mcp.servers.changed' // MCP server configuration was modified by agent
+  // APM events
+  | 'apm.changed' // APM packages or status changed for global or project scope
   // Plugin events
   | 'plugin.notification' // Plugin emitted an in-app notification
   | 'plugin.notification_read' // Notification read state changed (unread count refresh)

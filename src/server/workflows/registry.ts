@@ -15,6 +15,8 @@ import type { WorkflowDefinition } from './types.js'
 import type { WorkflowLaunchScope, WorkflowScope } from '../../shared/types.js'
 import { logger } from '../utils/logger.js'
 import { saveItemToDir, jsonSerializer, deleteItemFromDir } from '../shared/item-loader.js'
+import { readApmDeployedScope } from '../apm/deployed.js'
+import { readApmDisabledSet, readApmResolutionMap, resolveApmItems } from '../apm/resolve.js'
 
 const __bundleDir = dirname(fileURLToPath(import.meta.url))
 const DEFAULTS_DIR = join(__bundleDir, 'defaults')
@@ -63,10 +65,11 @@ async function loadWorkflowsFromDir(dir: string): Promise<WorkflowDefinition[]> 
   const workflows: WorkflowDefinition[] = []
   for (const file of files) {
     try {
-      const raw = await readFile(join(dir, file), 'utf-8')
+      const filePath = join(dir, file)
+      const raw = await readFile(filePath, 'utf-8')
       const parsed = JSON.parse(raw) as WorkflowDefinition
       if (parsed.metadata?.id && parsed.steps?.length > 0) {
-        workflows.push(parsed)
+        workflows.push({ ...parsed, sourcePath: filePath })
       } else {
         logger.warn('Skipping invalid workflow file', { file })
       }
@@ -94,25 +97,34 @@ export async function loadProjectWorkflows(projectDir: string): Promise<Workflow
   return loadWorkflowsFromDir(getProjectWorkflowsDir(projectDir))
 }
 
+async function loadWorkflowLayers(
+  configDir: string,
+  projectDir?: string,
+): Promise<{
+  defaultWorkflows: WorkflowDefinition[]
+  userWorkflows: WorkflowDefinition[]
+  projectWorkflows: WorkflowDefinition[]
+}> {
+  const [defaultWorkflows, userWorkflows, projectWorkflows] = await Promise.all([
+    loadDefaultWorkflows(),
+    loadUserWorkflows(configDir),
+    projectDir ? loadProjectWorkflows(projectDir) : Promise.resolve([] as WorkflowDefinition[]),
+  ])
+  return { defaultWorkflows, userWorkflows, projectWorkflows }
+}
+
 export async function loadAllWorkflows(configDir: string, projectDir?: string): Promise<WorkflowDefinition[]> {
-  const [defaultWorkflows, userWorkflows] = await Promise.all([loadDefaultWorkflows(), loadUserWorkflows(configDir)])
-
-  const workflowMap = new Map<string, WorkflowDefinition>()
-  for (const workflow of defaultWorkflows) {
-    workflowMap.set(workflow.metadata.id, workflow)
-  }
-  for (const workflow of userWorkflows) {
-    workflowMap.set(workflow.metadata.id, workflow)
-  }
-
-  if (projectDir) {
-    const projectWorkflows = await loadProjectWorkflows(projectDir)
-    for (const workflow of projectWorkflows) {
-      workflowMap.set(workflow.metadata.id, workflow)
-    }
-  }
-
-  return Array.from(workflowMap.values())
+  const { defaultWorkflows, userWorkflows, projectWorkflows } = await loadWorkflowLayers(configDir, projectDir)
+  const deployed = await readApmDeployedScope({ workdir: projectDir })
+  return resolveApmItems(
+    [...defaultWorkflows, ...userWorkflows, ...projectWorkflows],
+    'workflow',
+    deployed,
+    readApmResolutionMap(projectDir),
+    (workflow) => ({ id: workflow.metadata.id, path: workflow.sourcePath }),
+    (workflow, apm) => (apm ? { ...workflow, metadata: { ...workflow.metadata, apm: true } } : workflow),
+    readApmDisabledSet(projectDir),
+  )
 }
 
 export interface WorkflowCatalogEntry {
@@ -130,11 +142,7 @@ export interface WorkflowCatalogEntry {
  * tagged with the scope that supplied it.
  */
 export async function listAvailableWorkflows(configDir: string, projectDir?: string): Promise<WorkflowCatalogEntry[]> {
-  const [defaultWorkflows, userWorkflows, projectWorkflows] = await Promise.all([
-    loadDefaultWorkflows(),
-    loadUserWorkflows(configDir),
-    projectDir ? loadProjectWorkflows(projectDir) : Promise.resolve([] as WorkflowDefinition[]),
-  ])
+  const { defaultWorkflows, userWorkflows, projectWorkflows } = await loadWorkflowLayers(configDir, projectDir)
 
   const projectIds = new Set(projectWorkflows.map((w) => w.metadata.id))
   const userIds = new Set(userWorkflows.map((w) => w.metadata.id))

@@ -9,6 +9,7 @@
 import { readdir, readFile, writeFile, mkdir, access, unlink } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { constants } from 'node:fs'
+import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import matter from 'gray-matter'
 import type { AgentDefinition, AgentMetadata } from './types.js'
@@ -18,6 +19,8 @@ import { getRuntimeConfig } from '../runtime-config.js'
 import { getGlobalConfigDir } from '../../cli/paths.js'
 import { getSetting, SETTINGS_KEYS } from '../db/settings.js'
 import { getProjectDefaultAgent } from '../db/projects.js'
+import { readApmDeployedScope, type ApmDeployedScope } from '../apm/deployed.js'
+import { readApmDisabledSet, readApmResolutionMap, resolveApmItems } from '../apm/resolve.js'
 
 const __bundleDir = dirname(fileURLToPath(import.meta.url))
 const DEFAULTS_DIR = join(__bundleDir, 'defaults')
@@ -49,21 +52,108 @@ function isAgentConfig(value: unknown): value is Record<string, string | number 
   )
 }
 
-function parseAgentFile(raw: string, filename: string): AgentDefinition | undefined {
+const DEFAULT_EXTERNAL_TOOLS = [
+  'read_file',
+  'write_file',
+  'edit_file',
+  'run_command',
+  'web_fetch',
+  'web_search',
+  'load_skill',
+]
+
+const EXTERNAL_TOOL_ALIASES: Record<string, string> = {
+  read: 'read_file',
+  read_file: 'read_file',
+  grep: 'read_file',
+  glob: 'read_file',
+  ls: 'read_file',
+  list_dir: 'read_file',
+  grep_search: 'read_file',
+  write: 'write_file',
+  write_file: 'write_file',
+  edit: 'edit_file',
+  multiedit: 'edit_file',
+  edit_file: 'edit_file',
+  bash: 'run_command',
+  shell: 'run_command',
+  execute_bash: 'run_command',
+  run_command: 'run_command',
+  webfetch: 'web_fetch',
+  read_url_content: 'web_fetch',
+  web_fetch: 'web_fetch',
+  web: 'web_fetch',
+  websearch: 'web_search',
+  search_web: 'web_search',
+  web_search: 'web_search',
+  task: 'call_sub_agent',
+  subagent: 'call_sub_agent',
+  invoke_subagent: 'call_sub_agent',
+  invoke_sub_agent: 'call_sub_agent',
+  call_sub_agent: 'call_sub_agent',
+}
+
+function mapExternalTools(rawTools: unknown, isSubagent: boolean): string[] {
+  const names: string[] = []
+  if (Array.isArray(rawTools)) {
+    for (const item of rawTools) {
+      if (typeof item === 'string' && item.trim()) names.push(item.trim())
+    }
+  } else if (rawTools && typeof rawTools === 'object') {
+    for (const [key, enabled] of Object.entries(rawTools as Record<string, unknown>)) {
+      if (enabled === true && key.trim()) names.push(key.trim())
+    }
+  } else if (typeof rawTools === 'string') {
+    for (const part of rawTools.split(/[,\s]+/)) {
+      if (part.trim()) names.push(part.trim())
+    }
+  }
+
+  if (names.length === 0 || names.includes('*')) {
+    return isSubagent ? [...DEFAULT_EXTERNAL_TOOLS] : [...DEFAULT_EXTERNAL_TOOLS, 'call_sub_agent']
+  }
+
+  const mapped = new Set<string>()
+  for (const name of names) {
+    const alias = EXTERNAL_TOOL_ALIASES[name.toLowerCase()]
+    mapped.add(alias ?? name)
+  }
+  return Array.from(mapped)
+}
+
+function parseAgentFile(raw: string, filename: string, options?: { external?: boolean }): AgentDefinition | undefined {
   const { data, content } = matter(raw)
   const meta = data as Record<string, unknown>
 
-  if (!meta['id'] || !content.trim()) {
+  if (!options?.external) {
+    if (!meta['id'] || !content.trim()) {
+      logger.warn('Skipping invalid agent file', { filename })
+      return undefined
+    }
+  }
+
+  const stem = filename.replace(/\.(?:agent\.)?md$/i, '')
+  const rawId = meta['id'] ?? (options?.external ? (meta['name'] ?? stem) : undefined)
+  const id = typeof rawId === 'string' ? rawId.trim() : ''
+  const prompt = content.trim()
+  if (!id || !prompt) {
     logger.warn('Skipping invalid agent file', { filename })
     return undefined
   }
 
+  const subagent = meta['subagent'] === true || (options?.external === true && meta['mode'] === 'subagent')
+  const allowedTools = Array.isArray(meta['allowedTools'])
+    ? meta['allowedTools'].map(String)
+    : options?.external
+      ? mapExternalTools(meta['tools'], subagent)
+      : []
+
   const metadata: AgentMetadata = {
-    id: String(meta['id']),
-    name: String(meta['name'] ?? meta['id']),
+    id,
+    name: String(meta['name'] ?? id),
     description: String(meta['description'] ?? ''),
-    subagent: meta['subagent'] === true,
-    allowedTools: Array.isArray(meta['allowedTools']) ? meta['allowedTools'].map(String) : [],
+    subagent,
+    allowedTools,
     ...(typeof meta['color'] === 'string' ? { color: meta['color'] } : {}),
     ...(Array.isArray(meta['results']) ? { results: meta['results'].map(String) } : {}),
     ...(typeof meta['type'] === 'string' && meta['type'] ? { type: meta['type'] } : {}),
@@ -71,17 +161,21 @@ function parseAgentFile(raw: string, filename: string): AgentDefinition | undefi
     ...(Array.isArray(meta['autoSkills']) ? { autoSkills: meta['autoSkills'].map(String) } : {}),
   }
 
-  return { metadata, prompt: content.trim() }
+  return { metadata, prompt }
 }
 
-async function loadAgentsFromDir(dir: string): Promise<AgentDefinition[]> {
+async function loadAgentsFromDir(
+  dir: string,
+  options?: { extension?: string; external?: boolean },
+): Promise<AgentDefinition[]> {
   if (!(await pathExists(dir))) {
     return []
   }
 
+  const ext = options?.extension ?? AGENT_EXTENSION
   let files: string[]
   try {
-    files = (await readdir(dir)).filter((f) => f.endsWith(AGENT_EXTENSION))
+    files = (await readdir(dir)).filter((f) => f.endsWith(ext))
   } catch {
     return []
   }
@@ -89,10 +183,11 @@ async function loadAgentsFromDir(dir: string): Promise<AgentDefinition[]> {
   const agents: AgentDefinition[] = []
   for (const file of files) {
     try {
-      const raw = await readFile(join(dir, file), 'utf-8')
-      const agent = parseAgentFile(raw, file)
+      const filePath = join(dir, file)
+      const raw = await readFile(filePath, 'utf-8')
+      const agent = parseAgentFile(raw, file, { ...(options?.external ? { external: true } : {}) })
       if (agent) {
-        agents.push(agent)
+        agents.push({ ...agent, sourcePath: filePath })
       }
     } catch (err) {
       logger.warn('Failed to parse agent file', { file, error: err instanceof Error ? err.message : String(err) })
@@ -108,39 +203,83 @@ export async function loadDefaultAgents(): Promise<AgentDefinition[]> {
   return loadAgentsFromDir(DEFAULTS_DIR_ALT)
 }
 
-export async function loadUserAgents(configDir: string): Promise<AgentDefinition[]> {
-  return loadAgentsFromDir(getAgentsDir(configDir))
+function resolveUserExternalAgentDirs(homeDir?: string): Array<{ dir: string; extension: string }> {
+  if (!homeDir && (process.env['VITEST'] || process.env['OPENFOX_TEST_DIR'])) {
+    return []
+  }
+  const home = homeDir ?? homedir()
+  const copilotHome = process.env['COPILOT_HOME']?.trim() || join(home, '.copilot')
+  const claudeHome = process.env['CLAUDE_CONFIG_DIR']?.trim() || join(home, '.claude')
+  const xdgConfig = process.env['XDG_CONFIG_HOME']?.trim()
+  const opencodeHome = xdgConfig ? join(xdgConfig, 'opencode') : join(home, '.config', 'opencode')
+  return [
+    { dir: join(copilotHome, 'agents'), extension: '.agent.md' },
+    { dir: join(claudeHome, 'agents'), extension: '.md' },
+    { dir: join(opencodeHome, 'agents'), extension: '.md' },
+  ]
+}
+
+export async function loadUserAgents(configDir: string, options?: { homeDir?: string }): Promise<AgentDefinition[]> {
+  const externalDirs = resolveUserExternalAgentDirs(options?.homeDir)
+  const groups = await Promise.all([
+    ...externalDirs.map((entry) => loadAgentsFromDir(entry.dir, { extension: entry.extension, external: true })),
+    loadAgentsFromDir(getAgentsDir(configDir)),
+  ])
+  const deployed = await readApmDeployedScope({ homeDir: options?.homeDir })
+  return resolveApmAgents(groups.flat(), deployed)
 }
 
 export async function loadProjectAgents(projectDir: string): Promise<AgentDefinition[]> {
-  return loadAgentsFromDir(getProjectAgentsDir(projectDir))
+  const groups = await Promise.all([
+    loadAgentsFromDir(join(projectDir, '.github', 'agents'), { extension: '.agent.md', external: true }),
+    loadAgentsFromDir(join(projectDir, '.claude', 'agents'), { extension: '.md', external: true }),
+    loadAgentsFromDir(join(projectDir, '.opencode', 'agents'), { extension: '.md', external: true }),
+    loadAgentsFromDir(join(projectDir, '.cursor', 'agents'), { extension: '.md', external: true }),
+    loadAgentsFromDir(getProjectAgentsDir(projectDir)),
+  ])
+  const deployed = await readApmDeployedScope({ workdir: projectDir })
+  return resolveApmAgents(groups.flat(), deployed, projectDir)
 }
 
-export async function loadAllAgents(configDir: string, projectDir?: string): Promise<AgentDefinition[]> {
-  const [defaultAgents, userAgents] = await Promise.all([loadDefaultAgents(), loadUserAgents(configDir)])
+export async function loadAllAgents(
+  configDir: string,
+  projectDir?: string,
+  options?: { homeDir?: string },
+): Promise<AgentDefinition[]> {
+  const [defaultAgents, userAgents, projectAgents] = await Promise.all([
+    loadDefaultAgents(),
+    loadUserAgents(configDir, options),
+    projectDir ? loadProjectAgents(projectDir) : Promise.resolve([]),
+  ])
+  const deployed = await readApmDeployedScope({ workdir: projectDir, homeDir: options?.homeDir })
+  return resolveApmAgents([...defaultAgents, ...userAgents, ...projectAgents], deployed, projectDir)
+}
 
-  const agentMap = new Map<string, AgentDefinition>()
-  for (const agent of defaultAgents) {
-    agentMap.set(agent.metadata.id, agent)
-  }
-  for (const agent of userAgents) {
-    agentMap.set(agent.metadata.id, agent)
-  }
-
-  if (projectDir) {
-    const projectAgents = await loadProjectAgents(projectDir)
-    for (const agent of projectAgents) {
-      agentMap.set(agent.metadata.id, agent)
-    }
-  }
-
-  return Array.from(agentMap.values())
+/** Tag APM agents and keep one side of every ID conflict. */
+function resolveApmAgents(
+  agents: AgentDefinition[],
+  deployed: ApmDeployedScope,
+  projectDir?: string,
+): AgentDefinition[] {
+  return resolveApmItems(
+    agents,
+    'agent',
+    deployed,
+    readApmResolutionMap(projectDir),
+    (agent) => ({ id: agent.metadata.id, path: agent.sourcePath }),
+    (agent, apm) => (apm ? { ...agent, metadata: { ...agent.metadata, apm: true } } : agent),
+    readApmDisabledSet(projectDir),
+  )
 }
 
 export async function saveAgentToProject(projectDir: string, agent: AgentDefinition): Promise<void> {
-  await saveItemToDir(getProjectAgentsDir(projectDir), agent, AGENT_EXTENSION, (a) =>
-    matter.stringify(a.prompt, a.metadata),
-  )
+  await saveItemToDir(getProjectAgentsDir(projectDir), agent, AGENT_EXTENSION, serializeAgent)
+}
+
+/** Serialize agent frontmatter without the derived `apm` flag (set on load only). */
+function serializeAgent(a: AgentDefinition): string {
+  const { apm: _apm, ...metadata } = a.metadata
+  return matter.stringify(a.prompt, metadata)
 }
 
 export async function deleteProjectAgent(
@@ -234,7 +373,7 @@ export async function saveAgent(configDir: string, agent: AgentDefinition): Prom
     await mkdir(agentsDir, { recursive: true })
   }
   const filePath = join(agentsDir, `${agent.metadata.id}${AGENT_EXTENSION}`)
-  const content = matter.stringify(agent.prompt, agent.metadata)
+  const content = serializeAgent(agent)
   await writeFile(filePath, content, 'utf-8')
 }
 

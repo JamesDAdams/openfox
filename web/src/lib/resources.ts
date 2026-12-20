@@ -36,6 +36,7 @@ import type { DevServerConfig, DevServerStatus } from '@shared/dev-server.js'
 import type { OpenTarget } from '@shared/open-targets.js'
 import type { ConversationsStorage, StorageBreakdownEntry, StoragePruneResult } from '@shared/storage.js'
 import { PRUNE_CALLER_SESSION_HEADER } from '@shared/storage.js'
+import type { ApmItemKind, ApmResolution, ApmScope, ApmStatus } from '@shared/apm.js'
 
 export interface AgentsData {
   defaults: AgentInfo[]
@@ -320,11 +321,21 @@ export const skillDefaultResource = resource<SkillFull | null, [string]>({
   fetch: fetchSkillDefault,
 })
 
-export async function fetchMcpServers(): Promise<McpServerInfo[]> {
-  const res = await authFetch('/api/mcp/servers')
+export async function fetchMcpServers(workdir?: string): Promise<McpServerInfo[]> {
+  const url = workdir ? `/api/mcp/servers?workdir=${encodeURIComponent(workdir)}` : '/api/mcp/servers'
+  const res = await authFetch(url)
   if (!res.ok) throw new Error(`Failed to load MCP servers (${res.status})`)
   const data = (await res.json()) as { servers?: McpServerInfo[] }
   return [...(data.servers ?? [])].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export async function fetchProjectMcpServers(): Promise<McpServerInfo[]> {
+  const res = await authFetch('/api/mcp/servers')
+  if (!res.ok) throw new Error(`Failed to load project MCP servers (${res.status})`)
+  const data = (await res.json()) as { projectServers?: McpServerInfo[] }
+  return [...(data.projectServers ?? [])].sort(
+    (a, b) => (a.projectWorkdir ?? '').localeCompare(b.projectWorkdir ?? '') || a.name.localeCompare(b.name),
+  )
 }
 
 export interface McpToolInfo {
@@ -338,9 +349,12 @@ export interface McpToolInfo {
 export interface McpServerInfo {
   name: string
   status: string
+  projectWorkdir?: string
+  projectName?: string
   tools: McpToolInfo[]
   estimatedTokens: number
   error?: string
+  source?: 'config' | 'apm'
   config: {
     transport?: 'stdio' | 'http' | string
     command?: string
@@ -598,8 +612,201 @@ export async function openProjectIn(projectId: string, target: string): Promise<
  */
 export const mcpServersResource = resource<McpServerInfo[], []>({
   key: () => 'mcp:servers',
-  fetch: fetchMcpServers,
+  fetch: () => fetchMcpServers(),
 })
+
+/** APM MCP servers isolated per project (read-only outside their project). */
+export const projectMcpServersByProjectResource = resource<McpServerInfo[], []>({
+  key: () => 'mcp:servers:projects',
+  fetch: fetchProjectMcpServers,
+})
+
+/** Project-scoped MCP server list (includes global + project-isolated APM MCP servers). */
+export const projectMcpServersResource = resource<McpServerInfo[], [string]>({
+  key: (workdir) => `mcp:servers:${workdir}`,
+  fetch: (workdir) => fetchMcpServers(workdir),
+})
+
+export async function fetchApmStatus(scope: ApmScope, workdir?: string): Promise<ApmStatus> {
+  const params = new URLSearchParams({ scope })
+  if (scope === 'project' && workdir) params.set('workdir', workdir)
+  const res = await authFetch(`/api/apm/status?${params.toString()}`)
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string }
+    throw new Error(err.error ?? `Failed to load APM status (${res.status})`)
+  }
+  const data = (await res.json()) as { status: ApmStatus }
+  return data.status
+}
+
+export const apmStatusResource = resource<ApmStatus, [ApmScope, string?]>({
+  key: (scope, workdir) => (scope === 'global' ? 'apm:status:global' : `apm:status:project:${workdir ?? ''}`),
+  fetch: fetchApmStatus,
+})
+
+function syncApmClientResources(status: ApmStatus | undefined, scope: ApmScope, workdir?: string): void {
+  if (status) {
+    apmStatusResource.write(status, scope, workdir)
+  }
+  refreshItemResources(['skills', 'agents', 'mcpServers'])
+  refreshPrefix('mcp:servers:')
+}
+
+export interface ApmMutationResponse {
+  ok: boolean
+  output?: string
+  error?: string
+  status?: ApmStatus
+}
+
+export async function installApmRepo(scope: ApmScope, repoRef: string, workdir?: string): Promise<ApmMutationResponse> {
+  const res = await authFetch('/api/apm/install', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scope, repoRef, ...(workdir ? { workdir } : {}) }),
+  })
+  const data = (await res.json().catch(() => ({}))) as ApmMutationResponse
+  if (data.status) syncApmClientResources(data.status, scope, workdir)
+  if (!res.ok || !data.ok) {
+    return {
+      ok: false,
+      error: data.error ?? `Install failed (${res.status})`,
+      ...(data.status ? { status: data.status } : {}),
+    }
+  }
+  return data
+}
+
+export async function uninstallApmRepo(
+  scope: ApmScope,
+  pkgRef: string,
+  workdir?: string,
+): Promise<ApmMutationResponse> {
+  const res = await authFetch('/api/apm/uninstall', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scope, pkgRef, ...(workdir ? { workdir } : {}) }),
+  })
+  const data = (await res.json().catch(() => ({}))) as ApmMutationResponse
+  if (data.status) syncApmClientResources(data.status, scope, workdir)
+  if (!res.ok || !data.ok) {
+    return {
+      ok: false,
+      error: data.error ?? `Uninstall failed (${res.status})`,
+      ...(data.status ? { status: data.status } : {}),
+    }
+  }
+  return data
+}
+
+export async function checkApmUpdates(scope: ApmScope, workdir?: string): Promise<ApmMutationResponse> {
+  const res = await authFetch('/api/apm/check-updates', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scope, ...(workdir ? { workdir } : {}) }),
+  })
+  const data = (await res.json().catch(() => ({}))) as ApmMutationResponse
+  if (data.status) apmStatusResource.write(data.status, scope, workdir)
+  if (!res.ok) {
+    return { ok: false, error: data.error ?? `Check failed (${res.status})` }
+  }
+  return data
+}
+
+export async function updateApmRepos(scope: ApmScope, workdir?: string, pkgRef?: string): Promise<ApmMutationResponse> {
+  const res = await authFetch('/api/apm/update', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scope, ...(workdir ? { workdir } : {}), ...(pkgRef ? { pkgRef } : {}) }),
+  })
+  const data = (await res.json().catch(() => ({}))) as ApmMutationResponse
+  if (data.status) syncApmClientResources(data.status, scope, workdir)
+  if (!res.ok || !data.ok) {
+    return {
+      ok: false,
+      error: data.error ?? `Update failed (${res.status})`,
+      ...(data.status ? { status: data.status } : {}),
+    }
+  }
+  return data
+}
+
+export async function setApmAutoUpdateEnabled(
+  scope: ApmScope,
+  enabled: boolean,
+  workdir?: string,
+): Promise<ApmMutationResponse> {
+  const res = await authFetch('/api/apm/auto-update', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scope, enabled, ...(workdir ? { workdir } : {}) }),
+  })
+  const data = (await res.json().catch(() => ({}))) as ApmMutationResponse
+  if (data.status) apmStatusResource.write(data.status, scope, workdir)
+  if (!res.ok || !data.ok) {
+    return { ok: false, error: data.error ?? `Save failed (${res.status})` }
+  }
+  return data
+}
+
+export async function setApmItemDisabled(
+  scope: ApmScope,
+  kind: ApmItemKind,
+  id: string,
+  disabled: boolean,
+  workdir?: string,
+): Promise<ApmMutationResponse> {
+  const res = await authFetch('/api/apm/item-disabled', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scope, kind, id, disabled, ...(workdir ? { workdir } : {}) }),
+  })
+  const data = (await res.json().catch(() => ({}))) as ApmMutationResponse
+  if (data.status) syncApmClientResources(data.status, scope, workdir)
+  if (!res.ok || !data.ok) {
+    return { ok: false, error: data.error ?? `Save failed (${res.status})` }
+  }
+  return data
+}
+
+export async function setApmMcpConfig(
+  scope: ApmScope,
+  name: string,
+  config: Record<string, unknown> | null,
+  workdir?: string,
+): Promise<ApmMutationResponse> {
+  const res = await authFetch('/api/apm/mcp-config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scope, kind: 'mcp', id: name, config, ...(workdir ? { workdir } : {}) }),
+  })
+  const data = (await res.json().catch(() => ({}))) as ApmMutationResponse
+  if (data.status) syncApmClientResources(data.status, scope, workdir)
+  if (!res.ok || !data.ok) {
+    return { ok: false, error: data.error ?? `Save failed (${res.status})` }
+  }
+  return data
+}
+
+export async function setApmConflictResolution(
+  scope: ApmScope,
+  kind: ApmItemKind,
+  id: string,
+  resolution: ApmResolution,
+  workdir?: string,
+): Promise<ApmMutationResponse> {
+  const res = await authFetch('/api/apm/resolution', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scope, kind, id, resolution, ...(workdir ? { workdir } : {}) }),
+  })
+  const data = (await res.json().catch(() => ({}))) as ApmMutationResponse
+  if (data.status) syncApmClientResources(data.status, scope, workdir)
+  if (!res.ok || !data.ok) {
+    return { ok: false, error: data.error ?? `Save failed (${res.status})` }
+  }
+  return data
+}
 
 /** Per-key server-persisted setting. The server applies its defaults, so a null
  * value is normalized to '' exactly like the retired settings store did. */
@@ -785,6 +992,7 @@ export const SETTINGS_KEYS = {
   DISPLAY_DEFER_CODE_HIGHLIGHT_WHILE_STREAMING: 'display.deferCodeHighlightWhileStreaming',
   DISPLAY_SHOW_TOOL_CALL_STREAMING: 'display.showToolCallStreaming',
   DISPLAY_FEED_VIRTUALIZATION: 'display.feedVirtualization',
+  DISPLAY_COMPACT_ACTIVITY_LINE: 'display.compactActivityLine',
   DISPLAY_MODEL_SELECTOR_HEIGHT: 'display.modelSelectorHeight',
   DISPLAY_COLLAPSE_PROVIDERS_BY_DEFAULT: 'display.collapseProvidersByDefault',
   DISPLAY_COLLAPSE_FAVORITES_BY_DEFAULT: 'display.collapseFavoritesByDefault',
@@ -840,6 +1048,7 @@ export const DISPLAY_SETTINGS_KEYS = [
   SETTINGS_KEYS.DISPLAY_DEFER_CODE_HIGHLIGHT_WHILE_STREAMING,
   SETTINGS_KEYS.DISPLAY_SHOW_TOOL_CALL_STREAMING,
   SETTINGS_KEYS.DISPLAY_FEED_VIRTUALIZATION,
+  SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE,
   SETTINGS_KEYS.DISPLAY_SHOW_PROJECTS_ABOVE_SESSIONS,
   SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER,
   SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER_PERCENT,

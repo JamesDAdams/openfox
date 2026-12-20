@@ -21,6 +21,8 @@ export interface WorkflowMetadata {
   version: string
   color?: string
   parameters?: WorkflowParameter[]
+  /** Derived on load: this workflow file was deployed by APM. */
+  apm?: boolean
 }
 
 export interface WorkflowSettings {
@@ -39,6 +41,8 @@ export interface WorkflowDefinition {
   startCondition?: TransitionCondition
   /** Manually saved positions of the terminal nodes in the flow diagram. */
   terminalPositions?: { start?: { x: number; y: number }; done?: { x: number; y: number } }
+  /** File this definition was loaded from (used to tell APM files from user files). */
+  sourcePath?: string
 }
 
 // ============================================================================

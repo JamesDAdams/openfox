@@ -59,6 +59,15 @@ const FEED_TOGGLES: ToggleDefinition[] = [
     },
   },
   {
+    key: SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE,
+    label: { en: 'Compact activity line', fr: 'Ligne d’activité compacte' },
+    description: {
+      en: 'Collapse thinking blocks and tool calls of each turn into a single live-updating line. Click the line to expand everything.',
+      fr: 'Replie les blocs de réflexion et les appels d’outils de chaque tour sur une seule ligne mise à jour en direct. Cliquez sur la ligne pour tout afficher.',
+    },
+    defaultValue: 'false',
+  },
+  {
     key: SETTINGS_KEYS.DISPLAY_SHOW_VERBOSE_TOOL_OUTPUT,
     label: { en: 'Show expanded tool output', fr: 'Afficher la sortie détaillée des outils' },
     description: {
@@ -186,6 +195,7 @@ export function DisplayTab() {
   const t = useT()
   const applyLocale = useLocaleStore((state) => state.applyLocale)
   const showThinking = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_THINKING, 'true')
+  const compactActivityLine = useSetting(SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE, 'false')
   const showVerboseToolOutput = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_VERBOSE_TOOL_OUTPUT, 'true')
   const showStats = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_STATS, 'true')
   const showAgentDefinitions = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_AGENT_DEFINITIONS, 'true')
@@ -226,6 +236,7 @@ export function DisplayTab() {
     [SETTINGS_KEYS.DISPLAY_SHOW_PROJECTS_ABOVE_SESSIONS]: showProjectsAboveSessions.value,
     [SETTINGS_KEYS.DISPLAY_SHOW_TOOL_CALL_STREAMING]: showToolCallStreaming.value,
     [SETTINGS_KEYS.DISPLAY_SHOW_THINKING]: showThinking.value,
+    [SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE]: compactActivityLine.value,
     [SETTINGS_KEYS.DISPLAY_SHOW_VERBOSE_TOOL_OUTPUT]: showVerboseToolOutput.value,
     [SETTINGS_KEYS.DISPLAY_SHOW_STATS]: showStats.value,
     [SETTINGS_KEYS.DISPLAY_SHOW_AGENT_DEFINITIONS]: showAgentDefinitions.value,

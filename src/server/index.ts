@@ -320,6 +320,13 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   setGlobalMcpServersProvider(() =>
     mcpManager.getAllServers().map((s) => ({ name: s.name, disabled: s.config.disabled })),
   )
+  const { setApmMcpServersProvider } = await import('./apm/conflicts.js')
+  setApmMcpServersProvider(() =>
+    mcpManager.getAllServers().map((server) => ({
+      name: server.name,
+      ...(server.source ? { source: server.source } : {}),
+    })),
+  )
   setMcpConfigMode(config.mode ?? 'production')
   setMcpConfigPath(config.globalConfigPath)
   setMcpOAuthStoreMode(config.mode ?? 'production')
@@ -337,6 +344,16 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
         }),
       ),
     )
+    try {
+      const { syncApmMcpServers } = await import('./apm/mcp-sync.js')
+      await syncApmMcpServers(mcpManager, 'global')
+      const { listProjects } = await import('./db/projects.js')
+      for (const proj of listProjects()) {
+        await syncApmMcpServers(mcpManager, 'project', proj.workdir)
+      }
+    } catch (err) {
+      logger.warn('Failed to sync APM MCP servers on startup', { error: String(err) })
+    }
     const mcpTools = createMcpTools(mcpManager)
     if (mcpTools.length > 0) {
       setMcpTools(mcpTools)
@@ -522,6 +539,16 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     const globalConfig = await loadGlobalConfig(config.mode ?? 'production', config.globalConfigPath)
     try {
       const project = await createProjectDirectory(name, workdir, globalConfig.workspace?.autoGitInit ?? true)
+      try {
+        const { syncApmMcpServers } = await import('./apm/mcp-sync.js')
+        const synced = await syncApmMcpServers(mcpManager, 'project', project.workdir)
+        if (synced.changed) {
+          await rebuildMcpTools()
+          wssExports.broadcastAll(createServerMessage('mcp.servers.changed', { servers: mcpManager.getAllServers() }))
+        }
+      } catch (err) {
+        logger.warn('Failed to sync APM MCP servers for new project', { workdir: project.workdir, error: String(err) })
+      }
       res.status(201).json({ project })
     } catch (err) {
       const eaccError = err as Error & { code?: string; cause?: unknown }
@@ -3010,9 +3037,23 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     toolRegistry = createToolRegistry()
   }
 
-  app.get('/api/mcp/servers', (_req, res) => {
-    const servers = mcpManager.getAllServers()
-    res.json({ servers })
+  app.get('/api/mcp/servers', async (req, res) => {
+    const workdir =
+      typeof req.query['workdir'] === 'string' && req.query['workdir'].trim() ? req.query['workdir'].trim() : undefined
+    const servers = mcpManager.getAllServers(workdir)
+    let projectNames = new Map<string, string>()
+    try {
+      const { listProjects } = await import('./db/projects.js')
+      projectNames = new Map(listProjects().map((project) => [project.workdir, project.name]))
+    } catch {
+      projectNames = new Map()
+    }
+    const projectServers = mcpManager.getAllProjectServers().map(({ projectWorkdir, state }) => ({
+      ...state,
+      projectWorkdir,
+      ...(projectNames.get(projectWorkdir) ? { projectName: projectNames.get(projectWorkdir) } : {}),
+    }))
+    res.json({ servers, projectServers })
   })
 
   app.post('/api/mcp/servers/test', async (req, res) => {
@@ -3551,6 +3592,46 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   app.use('/api/dev-server', createDevServerRoutes())
   app.use('/api/workspace', createWorkspaceConfigRoutes(sessionManager))
   app.use('/api/terminals', createTerminalRoutes())
+
+  const broadcastApmStatus = async (scope: import('../shared/apm.js').ApmScope, workdir?: string): Promise<void> => {
+    const { getApmStatus } = await import('./apm/cli.js')
+    const status = await getApmStatus(scope, workdir)
+    wssExports.broadcastAll(createServerMessage('apm.changed', { scope, ...(workdir ? { workdir } : {}), status }))
+  }
+
+  const handleApmScopeUpdated = async (scope: import('../shared/apm.js').ApmScope, workdir?: string): Promise<void> => {
+    const { syncApmMcpServers } = await import('./apm/mcp-sync.js')
+    const synced = await syncApmMcpServers(mcpManager, scope, workdir)
+    await rebuildMcpTools()
+    const matchingSessions =
+      scope === 'global'
+        ? sessionManager.listSessions()
+        : sessionManager
+            .listSessions()
+            .filter(
+              (s) => s.workdir === workdir || (s.projectId ? getProject(s.projectId)?.workdir === workdir : false),
+            )
+    for (const s of matchingSessions) {
+      sessionManager.setDynamicContextChanged(s.id, true)
+    }
+    await announceContextDrift(
+      sessionManager,
+      matchingSessions.map((s) => s.id),
+    )
+    if (synced.changed) {
+      wssExports.broadcastAll(createServerMessage('mcp.servers.changed', { servers: mcpManager.getAllServers() }))
+    }
+    await broadcastApmStatus(scope, workdir)
+  }
+
+  const { createApmRoutes } = await import('./routes/apm.js')
+  app.use(
+    '/api/apm',
+    createApmRoutes({
+      onScopeMutated: handleApmScopeUpdated,
+      onStatusChanged: broadcastApmStatus,
+    }),
+  )
   app.use(
     '/api/auto-update',
     createAutoUpdateRoutes({
@@ -3855,6 +3936,14 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   const updateChecker = new OpenFoxUpdateChecker(pluginHost.notifications)
   updateChecker.start()
 
+  const { ApmUpdateChecker } = await import('./apm/update-checker.js')
+  const apmUpdateChecker = new ApmUpdateChecker({
+    notifications: pluginHost.notifications,
+    onScopeUpdated: handleApmScopeUpdated,
+    onStatusChanged: broadcastApmStatus,
+  })
+  apmUpdateChecker.start()
+
   // Point the tasks service at the live WebSocket broadcaster now that it exists.
   // Broadcast to ALL clients (not just the project's active session): a task
   // board can be open in a window with no session loaded (homepage) or in
@@ -4144,6 +4233,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
           queueProcessor.stop()
           taskScheduler.stop()
           updateChecker.stop()
+          apmUpdateChecker.stop()
           const { stopAllInspectProxies } = await import('./dev-server/inspect-proxy.js')
           stopAllInspectProxies()
           const { cleanupAllProcesses } = await import('./tools/background-process/store.js')

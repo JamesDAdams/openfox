@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { clearCache } from '../../lib/resourceCache'
-import { mcpServersResource } from '../../lib/resources'
+import { projectMcpServersResource } from '../../lib/resources'
 
 let isTouch = true
 vi.mock('../../hooks/useIsTouchDevice', () => ({ useIsTouchDevice: () => isTouch }))
@@ -24,15 +24,18 @@ describe('McpSelector panel', () => {
   beforeEach(() => {
     isTouch = true
     clearCache()
-    mcpServersResource.write([
-      {
-        name: 'alpha',
-        status: 'connected',
-        tools: [{ name: 'tool-a', enabled: true, estimatedTokens: 100 }],
-        estimatedTokens: 100,
-        config: {},
-      },
-    ])
+    projectMcpServersResource.write(
+      [
+        {
+          name: 'alpha',
+          status: 'connected',
+          tools: [{ name: 'tool-a', enabled: true, estimatedTokens: 100 }],
+          estimatedTokens: 100,
+          config: {},
+        },
+      ],
+      '',
+    )
   })
   afterEach(cleanup)
 

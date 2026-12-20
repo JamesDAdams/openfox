@@ -1,5 +1,32 @@
 # Journal des modifications
 
+## 3.9.0 - 2026-12-20
+
+### Fonctionnalités
+
+- **Prise en charge d’APM (Agent Package Manager)** — installez des paquets APM depuis leur URL de dépôt git dans un nouvel onglet **APM** des paramètres et une section **APM** dans les paramètres de chaque projet ; installation, mise à jour, suppression, recherche de mises à jour et bascule de mise à jour automatique horaire.
+- **Les compétences, agents et serveurs MCP APM sont des éléments de première classe** — les compétences, agents, workflows et serveurs MCP déployés par APM sont découverts aux côtés des vôtres, marqués d’un badge APM, activables un par un, et les conflits d’ID proposent Garder APM / Garder l’existant par élément.
+- **Les serveurs MCP APM sont isolés par projet** — un serveur MCP APM de projet ne se charge que dans les sessions de son propre projet et apparaît dans le sélecteur MCP du chat avec un badge APM ; les serveurs APM globaux gardent la liste partagée.
+- **Modifier un serveur MCP APM sans toucher au lockfile** — l’onglet Serveurs MCP des paramètres du projet dispose d’un formulaire d’édition (transport, commande, arguments, URL, variables d’environnement/en-têtes, délai) ; seules les valeurs des variables et des en-têtes sont modifiables, le reste est verrouillé.
+- **Les fichiers APM du projet arrivent dans `.openfox/`** — les compétences APM du projet sont déployées dans `.openfox/skills/` et les serveurs MCP dans `.openfox/mcp.json` après installation/mise à jour, puis restaurés à leur emplacement APM avant la désinstallation.
+- **Les agents externes sont chargés depuis chaque harnais** — `.github/agents`, `.claude/agents`, `.opencode/agents`, `.cursor/agents` (et leurs équivalents utilisateur) sont lus et leurs noms d’outils convertis en outils OpenFox.
+- **Ligne d’activité compacte dans le fil** — un nouveau réglage d’affichage du fil replie les blocs de réflexion et les appels d’outils de chaque tour en une seule ligne mise à jour en direct (`Thinking… (8s)`, `Running <tool> 16s`, puis `Thought for 12s · 17 tool calls`) ; un clic déploie tout.
+- **Les compétences chargées automatiquement s’affichent comme un appel `load_skill`** — les compétences injectées dans le prompt système au début d’une conversation émettent désormais un indicateur `load_skill` visible et dépliable (aucun jeton supplémentaire, aucun vrai appel d’outil).
+- **Onglets de paramètres de plugin dans les paramètres du projet** — un plugin peut déclarer un onglet avec `scope: 'project'` pour qu’il apparaisse dans le modal des paramètres du projet, avec le contexte du projet.
+- **Consulter une compétence depuis les paramètres du projet** — l’onglet Compétences du projet ouvre un lecteur en lecture seule affichant le prompt.
+
+### Améliorations
+
+- **Étiquettes EN/FR partout dans les paramètres du projet** — le modal des paramètres du projet est désormais organisé en onglets (Général, Compétences, Workspace, Serveurs MCP, APM, onglets de plugins) et son contenu est entièrement traduit.
+- **Variables d’environnement et en-têtes édités ligne par ligne** — le formulaire de serveur MCP remplace le textarea CLÉ=VALEUR par un éditeur clé/valeur qui ajoute et supprime des lignes.
+- **Les remplacements MCP APM survivent aux mises à jour** — les modifications de l’utilisateur sont stockées dans les réglages et réappliquées par-dessus le lockfile à chaque synchronisation.
+- **Vérification APM toutes les heures** — un vérificateur en arrière-plan met à jour ou notifie quand un paquet APM installé est obsolète, en portée globale et projet.
+
+### Corrections de bugs
+
+- **L’onglet des paramètres du projet ne se réinitialise plus** — l’onglet sélectionné reste actif lors du rafraîchissement de la ressource projet au lieu de revenir sur Général.
+- **Les paramètres du projet affichent les serveurs MCP du projet** — l’onglet Serveurs MCP lit la liste du projet, les serveurs APM isolés des autres projets n’y apparaissent plus.
+
 ## 3.8.3 - 2026-12-18
 
 ### Améliorations

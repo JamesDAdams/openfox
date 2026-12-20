@@ -341,10 +341,12 @@ function isPluginToolAvailable(tool: Tool, context: PluginToolAvailabilityContex
   }
 }
 
-function getAllToolsMap(context?: PluginToolAvailabilityContext): Map<string, Tool> {
+export function getAllToolsMap(context?: PluginToolAvailabilityContext): Map<string, Tool> {
   const builtInEntries: [string, Tool][] = getBuiltInTools().map((t) => [t.name, t])
-  const mcpEntries: [string, Tool][] = mcpToolsOverride.map((t) => [t.name, t])
   const gateContext: PluginToolAvailabilityContext = context ?? {}
+  const mcpEntries: [string, Tool][] = mcpToolsOverride
+    .filter((tool) => isPluginToolAvailable(tool, gateContext))
+    .map((t) => [t.name, t])
   const pluginEntries: [string, Tool][] = pluginToolsOverride
     .filter((tool) => isPluginToolAvailable(tool, gateContext))
     .map((t) => [t.name, t])

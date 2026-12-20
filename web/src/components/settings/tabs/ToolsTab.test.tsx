@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ToolsTab } from './ToolsTab'
+import { ToolsTab, McpServerFormFields, buildMcpTransportBody, DEFAULT_MCP_FORM_DATA } from './ToolsTab'
 
 const { mockSettings, mockSetSetting } = vi.hoisted(() => ({
   mockSettings: {} as Record<string, string>,
@@ -90,10 +90,22 @@ vi.mock('../../shared/Input', () => ({
 
 vi.mock('../CRUDModal', () => ({
   useConfirmDialog: () => ({ requestDelete: vi.fn(), clearConfirm: vi.fn(), isConfirming: vi.fn(() => false) }),
-  FormField: ({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) => (
+  FormField: ({
+    label,
+    value,
+    onChange,
+    readOnly,
+  }: {
+    label: string
+    value: string
+    onChange: (v: string) => void
+    readOnly?: boolean
+  }) => (
     <div>
-      <label>{label}</label>
-      <input value={value} onChange={(e) => onChange(e.target.value)} />
+      <label>
+        {label}
+        <input value={value} readOnly={readOnly} onChange={(e) => onChange(e.target.value)} />
+      </label>
     </div>
   ),
   ErrorBanner: ({ message }: { message: string }) => <div role="alert">{message}</div>,
@@ -244,5 +256,50 @@ describe('ToolsTab Search Engine settings', () => {
     expect(mockSetSetting).not.toHaveBeenCalledWith('search.tavilyApiKey', 'tvly-new-key-456')
     vi.advanceTimersByTime(300)
     expect(mockSetSetting).toHaveBeenCalledWith('search.tavilyApiKey', 'tvly-new-key-456')
+  })
+})
+
+describe('McpServerFormFields — key/value editor and APM lock', () => {
+  afterEach(() => {
+    cleanup()
+  })
+
+  it('renders one key/value row per env entry and builds the record', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(
+      <McpServerFormFields
+        formData={{ ...DEFAULT_MCP_FORM_DATA, command: 'npx', env: [{ key: 'API_KEY', value: 'old' }] }}
+        onChange={onChange}
+      />,
+    )
+
+    expect((screen.getByLabelText('Environment variables key 1') as HTMLInputElement).value).toBe('API_KEY')
+    await user.type(screen.getByLabelText('Environment variables value 1'), '2')
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ env: [{ key: 'API_KEY', value: 'old2' }] }))
+
+    expect(
+      buildMcpTransportBody(
+        { ...DEFAULT_MCP_FORM_DATA, transport: 'http', url: 'https://x', headers: [{ key: 'A', value: 'B' }] },
+        false,
+      ),
+    ).toMatchObject({ headers: { A: 'B' } })
+  })
+
+  it('locks every APM field except the environment variable value', () => {
+    render(
+      <McpServerFormFields
+        formData={{ ...DEFAULT_MCP_FORM_DATA, command: 'npx', args: '-y pkg', env: [{ key: 'TOKEN', value: 'v' }] }}
+        onChange={vi.fn()}
+        lockStructure
+      />,
+    )
+
+    const command = screen.getByLabelText('Command') as HTMLInputElement
+    expect(command.readOnly).toBe(true)
+    expect((screen.getByLabelText('Arguments') as HTMLInputElement).readOnly).toBe(true)
+    expect((screen.getByLabelText('Environment variables key 1') as HTMLInputElement).readOnly).toBe(true)
+    expect((screen.getByLabelText('Environment variables value 1') as HTMLInputElement).readOnly).toBe(false)
+    expect(screen.queryByText('+ Add')).toBeNull()
   })
 })

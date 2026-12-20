@@ -5,7 +5,13 @@ import { Button } from '../../shared/Button'
 import { Toggle } from '../../shared/Toggle'
 import { Input } from '../../shared/Input'
 import { mcpStatusColor, mcpStatusDot } from '../../../lib/mcp-utils'
-import { SETTINGS_KEYS, setSetting, mcpServersResource, type McpServerInfo } from '../../../lib/resources'
+import {
+  SETTINGS_KEYS,
+  setSetting,
+  mcpServersResource,
+  projectMcpServersByProjectResource,
+  type McpServerInfo,
+} from '../../../lib/resources'
 import { useSetting } from '../../../hooks/useSetting'
 import { useResource } from '../../../hooks/useResource'
 import { useTestButton } from '../../../hooks/useTestButton'
@@ -14,62 +20,143 @@ import { useConfirmDialog, FormField, ErrorBanner } from '../CRUDModal'
 import { Modal } from '../../shared/SelfContainedModal'
 import { McpServerCard } from '../McpServerCard'
 
-function parseKeyValueLines(text: string): Record<string, string> {
+export interface McpKeyValue {
+  key: string
+  value: string
+}
+
+export function recordToKeyValues(record?: Record<string, string>): McpKeyValue[] {
+  return record ? Object.entries(record).map(([key, value]) => ({ key, value })) : []
+}
+
+function keyValuesToRecord(rows: McpKeyValue[]): Record<string, string> {
   const result: Record<string, string> = {}
-  text
-    .split('\n')
-    .filter(Boolean)
-    .forEach((line) => {
-      const eqIdx = line.indexOf('=')
-      if (eqIdx > 0) {
-        result[line.slice(0, eqIdx).trim()] = line.slice(eqIdx + 1).trim()
-      }
-    })
+  for (const row of rows) {
+    const key = row.key.trim()
+    if (key) result[key] = row.value.trim()
+  }
   return result
 }
 
-interface McpFormData {
+export interface McpFormData {
   name: string
   transport: 'stdio' | 'http'
   command: string
   args: string
-  env: string
+  env: McpKeyValue[]
   url: string
-  headers: string
+  headers: McpKeyValue[]
   oauth: boolean
   oauthClientName: string
   timeout: string
 }
 
+interface McpKeyValueEditorProps {
+  label: string
+  rows: McpKeyValue[]
+  onChange: (rows: McpKeyValue[]) => void
+  /** Keep the keys static (APM-owned servers): only the values can be edited. */
+  keysReadOnly?: boolean
+  disabled?: boolean
+}
+
+export function McpKeyValueEditor({
+  label,
+  rows,
+  onChange,
+  keysReadOnly = false,
+  disabled = false,
+}: McpKeyValueEditorProps) {
+  const t = useT()
+  const update = (index: number, patch: Partial<McpKeyValue>) => {
+    onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)))
+  }
+  return (
+    <div>
+      <label className="block text-xs text-text-secondary mb-1">{label}</label>
+      <div className="space-y-1">
+        {rows.map((row, index) => (
+          <div key={index} className="flex items-center gap-1">
+            <input
+              value={row.key}
+              readOnly={keysReadOnly || disabled}
+              onChange={(e) => update(index, { key: e.target.value })}
+              placeholder={t({ en: 'KEY', fr: 'CLÉ' })}
+              aria-label={`${label} key ${index + 1}`}
+              className={`w-2/5 px-2 py-1 bg-bg-tertiary border border-border rounded text-sm font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary ${
+                keysReadOnly ? 'opacity-60 cursor-not-allowed' : ''
+              } ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
+            />
+            <input
+              value={row.value}
+              readOnly={disabled}
+              onChange={(e) => update(index, { value: e.target.value })}
+              placeholder={t({ en: 'VALUE', fr: 'VALEUR' })}
+              aria-label={`${label} value ${index + 1}`}
+              className={`flex-1 min-w-0 px-2 py-1 bg-bg-tertiary border border-border rounded text-sm font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary ${
+                disabled ? 'opacity-40 cursor-not-allowed' : ''
+              }`}
+            />
+            {!disabled && !keysReadOnly && (
+              <button
+                type="button"
+                onClick={() => onChange(rows.filter((_, i) => i !== index))}
+                aria-label={t({ en: 'Remove row', fr: 'Supprimer la ligne' })}
+                className="px-2 py-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-primary transition-colors"
+              >
+                ×
+              </button>
+            )}
+          </div>
+        ))}
+        {!disabled && !keysReadOnly && (
+          <button
+            type="button"
+            onClick={() => onChange([...rows, { key: '', value: '' }])}
+            className="text-xs text-accent-primary hover:underline"
+          >
+            + {t({ en: 'Add', fr: 'Ajouter' })}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 interface McpServerFormFieldsProps {
   formData: McpFormData
   onChange: (data: McpFormData) => void
+  /** APM servers: everything is locked except the environment variable / header values. */
+  lockStructure?: boolean
 }
 
-function McpServerFormFields({ formData, onChange }: McpServerFormFieldsProps) {
+export function McpServerFormFields({ formData, onChange, lockStructure = false }: McpServerFormFieldsProps) {
   const t = useT()
+  const locked = lockStructure
   return (
     <>
       <div>
         <label className="block text-xs text-text-secondary mb-1">{t({ en: 'Transport', fr: 'Transport' })}</label>
         <div className="flex gap-1">
           <button
-            onClick={() => onChange({ ...formData, transport: 'stdio' })}
+            onClick={() => !locked && onChange({ ...formData, transport: 'stdio' })}
+            disabled={locked}
             className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
               formData.transport === 'stdio'
                 ? 'bg-accent-primary text-white'
                 : 'bg-bg-tertiary text-text-secondary hover:bg-bg-primary'
-            }`}
+            } ${locked ? 'opacity-60 cursor-not-allowed' : ''}`}
           >
             Stdio
           </button>
           <button
-            onClick={() => onChange({ ...formData, transport: 'http' })}
+            onClick={() => !locked && onChange({ ...formData, transport: 'http' })}
+            disabled={locked}
             className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
               formData.transport === 'http'
                 ? 'bg-accent-primary text-white'
                 : 'bg-bg-tertiary text-text-secondary hover:bg-bg-primary'
-            }`}
+            } ${locked ? 'opacity-60 cursor-not-allowed' : ''}`}
           >
             HTTP
           </button>
@@ -83,28 +170,22 @@ function McpServerFormFields({ formData, onChange }: McpServerFormFieldsProps) {
             value={formData.command}
             onChange={(v) => onChange({ ...formData, command: v })}
             placeholder="e.g. npx"
+            readOnly={locked}
           />
           <FormField
             label={t({ en: 'Arguments', fr: 'Arguments' })}
             value={formData.args}
             onChange={(v) => onChange({ ...formData, args: v })}
             placeholder={t({ en: 'space-separated args', fr: 'arguments séparés par des espaces' })}
+            readOnly={locked}
           />
-          <div>
-            <label className="block text-xs text-text-secondary mb-1">
-              {t({ en: 'Environment variables', fr: 'Variables d’environnement' })}{' '}
-              <span className="text-text-muted">
-                ({t({ en: 'KEY=VALUE, one per line', fr: 'KEY=VALEUR, une par ligne' })})
-              </span>
-            </label>
-            <textarea
-              value={formData.env}
-              onChange={(e) => onChange({ ...formData, env: e.target.value })}
-              placeholder="API_KEY=xxx"
-              className="w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm font-mono resize-none focus:outline-none focus:ring-1 focus:ring-accent-primary"
-              rows={3}
-            />
-          </div>
+          <McpKeyValueEditor
+            label={t({ en: 'Environment variables', fr: 'Variables d’environnement' })}
+            rows={formData.env}
+            onChange={(env) => onChange({ ...formData, env })}
+            keysReadOnly={locked}
+            disabled={locked && formData.env.length === 0}
+          />
         </>
       ) : (
         <>
@@ -113,26 +194,20 @@ function McpServerFormFields({ formData, onChange }: McpServerFormFieldsProps) {
             value={formData.url}
             onChange={(v) => onChange({ ...formData, url: v })}
             placeholder="e.g. https://mcp.example.com/mcp"
+            readOnly={locked}
           />
-          <div>
-            <label className="block text-xs text-text-secondary mb-1">
-              {t({ en: 'Headers', fr: 'En-têtes' })}{' '}
-              <span className="text-text-muted">
-                ({t({ en: 'KEY=VALUE, one per line', fr: 'KEY=VALEUR, une par ligne' })})
-              </span>
-            </label>
-            <textarea
-              value={formData.headers}
-              onChange={(e) => onChange({ ...formData, headers: e.target.value })}
-              placeholder="X-API-Key=xxx"
-              className="w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm font-mono resize-none focus:outline-none focus:ring-1 focus:ring-accent-primary"
-              rows={3}
-            />
-          </div>
-          <label className="flex items-start gap-2 cursor-pointer">
+          <McpKeyValueEditor
+            label={t({ en: 'Headers', fr: 'En-têtes' })}
+            rows={formData.headers}
+            onChange={(headers) => onChange({ ...formData, headers })}
+            keysReadOnly={locked}
+            disabled={locked && formData.headers.length === 0}
+          />
+          <label className={`flex items-start gap-2 ${locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
             <input
               type="checkbox"
               checked={formData.oauth}
+              disabled={locked}
               onChange={(e) => onChange({ ...formData, oauth: e.target.checked })}
               className="mt-0.5"
             />
@@ -154,9 +229,12 @@ function McpServerFormFields({ formData, onChange }: McpServerFormFieldsProps) {
               </label>
               <input
                 value={formData.oauthClientName}
+                readOnly={locked}
                 onChange={(e) => onChange({ ...formData, oauthClientName: e.target.value })}
                 placeholder="OpenFox"
-                className="w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
+                className={`w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary ${
+                  locked ? 'opacity-60' : ''
+                }`}
               />
               <span className="block text-xs text-text-muted mt-1">
                 {t({
@@ -173,6 +251,7 @@ function McpServerFormFields({ formData, onChange }: McpServerFormFieldsProps) {
         value={formData.timeout}
         onChange={(v) => onChange({ ...formData, timeout: v })}
         placeholder={t({ en: 'optional, e.g. 30', fr: 'facultatif, ex. 30' })}
+        readOnly={locked}
       />
     </>
   )
@@ -323,7 +402,7 @@ function useDebouncedSave(
   }, [value, settingsKey, delay, setSetting])
 }
 
-function McpFormActions({
+export function McpFormActions({
   saving,
   saveLabel,
   savingLabel,
@@ -347,6 +426,42 @@ function McpFormActions({
       </Button>
     </div>
   )
+}
+
+export const DEFAULT_MCP_FORM_DATA: McpFormData = {
+  name: '',
+  transport: 'stdio',
+  command: '',
+  args: '',
+  env: [],
+  url: '',
+  headers: [],
+  oauth: false,
+  oauthClientName: '',
+  timeout: '',
+}
+
+export function buildMcpTransportBody(formData: McpFormData, includeName: boolean): Record<string, unknown> {
+  const body: Record<string, unknown> = includeName
+    ? { name: formData.name, transport: formData.transport }
+    : { transport: formData.transport }
+  if (formData.transport === 'stdio') {
+    body.command = formData.command
+    body.args = formData.args ? formData.args.split(' ').filter(Boolean) : []
+    body.env = keyValuesToRecord(formData.env)
+  } else {
+    body.url = formData.url
+    body.headers = keyValuesToRecord(formData.headers)
+    body.oauth = formData.oauth
+    if (formData.oauthClientName.trim()) body.oauthClientName = formData.oauthClientName.trim()
+  }
+  if (formData.timeout) {
+    const parsed = parseFloat(formData.timeout)
+    if (!isNaN(parsed) && parsed > 0) {
+      body.timeout = parsed
+    }
+  }
+  return body
 }
 
 export function ToolsTab() {
@@ -435,21 +550,12 @@ export function ToolsTab() {
   // ── MCP state ──
   const { data: rawServers, loading, refresh: refreshServers } = useResource(mcpServersResource)
   const servers = rawServers ?? []
+  const { data: rawProjectServers } = useResource(projectMcpServersByProjectResource)
+  const projectServers = rawProjectServers ?? []
   const [showAddForm, setShowAddForm] = useState(false)
   const [editingServer, setEditingServer] = useState<string | null>(null)
   const [expandedServers, setExpandedServers] = useState<Set<string>>(new Set())
-  const [formData, setFormData] = useState<McpFormData>({
-    name: '',
-    transport: 'stdio' as 'stdio' | 'http',
-    command: '',
-    args: '',
-    env: '',
-    url: '',
-    headers: '',
-    oauth: false,
-    oauthClientName: '',
-    timeout: '',
-  })
+  const [formData, setFormData] = useState<McpFormData>(DEFAULT_MCP_FORM_DATA)
   const [formError, setFormError] = useState('')
   const [mcpError, setMcpError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -481,41 +587,9 @@ export function ToolsTab() {
     return null
   }
 
-  function buildTransportBody(includeName: boolean): Record<string, unknown> {
-    const body: Record<string, unknown> = includeName
-      ? { name: formData.name, transport: formData.transport }
-      : { transport: formData.transport }
-    if (formData.transport === 'stdio') {
-      body.command = formData.command
-      body.args = formData.args ? formData.args.split(' ').filter(Boolean) : []
-      body.env = parseKeyValueLines(formData.env)
-    } else {
-      body.url = formData.url
-      body.headers = parseKeyValueLines(formData.headers)
-      body.oauth = formData.oauth
-      if (formData.oauthClientName.trim()) body.oauthClientName = formData.oauthClientName.trim()
-    }
-    if (formData.timeout) {
-      const parsed = parseFloat(formData.timeout)
-      if (!isNaN(parsed) && parsed > 0) {
-        body.timeout = parsed
-      }
-    }
-    return body
-  }
+  const buildTransportBody = (includeName: boolean) => buildMcpTransportBody(formData, includeName)
 
-  const defaultFormData = {
-    name: '',
-    transport: 'stdio' as const,
-    command: '',
-    args: '',
-    env: '',
-    url: '',
-    headers: '',
-    oauth: false,
-    oauthClientName: '',
-    timeout: '',
-  }
+  const defaultFormData = DEFAULT_MCP_FORM_DATA
 
   const handleAdd = async () => {
     setFormError('')
@@ -556,17 +630,9 @@ export function ToolsTab() {
       transport: (server.config.transport as 'stdio' | 'http') ?? 'stdio',
       command: server.config.command ?? '',
       args: server.config.args?.join(' ') ?? '',
-      env: server.config.env
-        ? Object.entries(server.config.env)
-            .map(([k, v]) => `${k}=${v}`)
-            .join('\n')
-        : '',
+      env: recordToKeyValues(server.config.env),
       url: server.config.url ?? '',
-      headers: server.config.headers
-        ? Object.entries(server.config.headers)
-            .map(([k, v]) => `${k}=${v}`)
-            .join('\n')
-        : '',
+      headers: recordToKeyValues(server.config.headers),
       oauth: server.config.oauth ?? false,
       oauthClientName: server.config.oauthClientName ?? '',
       timeout: server.config.timeout !== undefined ? String(server.config.timeout) : '',
@@ -996,6 +1062,52 @@ export function ToolsTab() {
             )
           })}
         </CRUDListView>
+
+        {projectServers.length > 0 && (
+          <div className="mt-6">
+            <h4 className="text-sm font-medium text-text-primary mb-1">
+              {t({ en: 'Project MCP Servers (APM)', fr: 'Serveurs MCP des projets (APM)' })}
+            </h4>
+            <p className="text-sm text-text-muted mb-3">
+              {t({
+                en: 'Added by APM packages installed in each project. Toggle and remove them from the project APM settings.',
+                fr: 'Ajoutés par les paquets APM installés dans chaque projet. Activez-les et supprimez-les depuis les réglages APM du projet.',
+              })}
+            </p>
+            <div className="space-y-4">
+              {Array.from(
+                projectServers.reduce((byProject, server) => {
+                  const key = server.projectWorkdir ?? ''
+                  const list = byProject.get(key) ?? []
+                  list.push(server)
+                  byProject.set(key, list)
+                  return byProject
+                }, new Map<string, McpServerInfo[]>()),
+              ).map(([workdir, group]) => (
+                <div key={workdir}>
+                  <div className="text-xs font-medium text-text-secondary mb-1">{group[0]?.projectName ?? workdir}</div>
+                  <div className="space-y-2">
+                    {group.map((server) => (
+                      <McpServerCard
+                        key={`${workdir}:${server.name}`}
+                        server={server}
+                        expanded={expandedServers.has(`project:${workdir}:${server.name}`)}
+                        onToggleExpand={() => toggleExpand(`project:${workdir}:${server.name}`)}
+                        serverToggleEnabled={!server.config.disabled}
+                        onServerToggle={() => undefined}
+                        tools={server.tools}
+                        onToolToggle={() => undefined}
+                        statusDot={mcpStatusDot(server.status)}
+                        statusColor={mcpStatusColor(server.status)}
+                        readOnly
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {showAddForm && (
           <Modal

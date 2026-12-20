@@ -3,6 +3,8 @@ import { useState } from 'react'
 import { useT } from '../../hooks/useT'
 import type { Message } from '@shared/types.js'
 import { Modal } from '../shared/SelfContainedModal'
+import { ToolCallDisplay } from '../shared/ToolCallDisplay'
+import { useDisplaySettings } from '../../hooks/useDisplaySettings'
 
 interface AutoPromptCardProps {
   message: Message
@@ -11,12 +13,25 @@ interface AutoPromptCardProps {
 export function AutoPromptCard({ message }: AutoPromptCardProps) {
   const t = useT()
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const { showVerboseToolOutput } = useDisplaySettings()
 
   if (message.messageKind !== 'auto-prompt') {
     return null
   }
 
   const metadata = message.metadata
+  if (metadata?.type === 'skill') {
+    return (
+      <ToolCallDisplay
+        tool="load_skill"
+        args={{ skillId: metadata.skillId ?? '' }}
+        status="success"
+        variant="expandable"
+        forceCompact={!showVerboseToolOutput}
+        result={metadata.skillPrompt ?? ''}
+      />
+    )
+  }
   const metaColor = metadata?.color ?? '#6b7280'
   const metaType = metadata?.type ?? 'agent'
   const metaName =

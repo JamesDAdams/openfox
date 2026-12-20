@@ -34,6 +34,8 @@ export interface McpServerState {
   tools: McpToolInfo[]
   estimatedTokens: number
   error?: string
+  projectWorkdir?: string | undefined
+  source?: 'config' | 'apm' | undefined
 }
 
 export interface McpToolInfo {

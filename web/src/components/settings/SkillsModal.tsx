@@ -358,6 +358,7 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
               count={groupSkills.length}
               totalTokens={groupSkills.reduce((sum, s) => sum + (s.estimatedTokens ?? 0), 0)}
               allEnabled={allEnabled}
+              apm={groupSkills.every((s) => s.apm === true)}
               onToggleAll={handleToggleFolder}
               expanded={expandedGroups.has(g)}
               onToggleExpand={() => toggleGroup(g)}

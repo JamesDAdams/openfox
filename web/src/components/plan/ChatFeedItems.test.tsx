@@ -789,3 +789,52 @@ describe('ChatFeedItems progressive rendering', () => {
     }
   })
 })
+
+describe('ChatFeedItems compact activity line', () => {
+  beforeEach(() => {
+    clearCache()
+    settingResource.write('false', SETTINGS_KEYS.DISPLAY_FEED_VIRTUALIZATION)
+    settingResource.write('false', SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE)
+  })
+
+  afterEach(() => {
+    settingResource.write('false', SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE)
+  })
+
+  function assistantWithThinking(id: string): DisplayItem {
+    return {
+      type: 'message',
+      message: {
+        id,
+        role: 'assistant',
+        content: '',
+        thinkingContent: 'pondering',
+        timestamp: new Date().toISOString(),
+        isStreaming: false,
+      },
+    }
+  }
+
+  it('keeps each assistant message separate when the option is off', () => {
+    const items = [msg('u1', 'user', 'Question'), assistantWithThinking('a1'), assistantWithThinking('a2')]
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    flushSync(() => root.render(<ChatFeedItems displayItems={items} />))
+
+    expect(container.querySelectorAll('[aria-expanded]')).toHaveLength(2)
+  })
+
+  it('collapses the turn into a single clickable line when the option is on', () => {
+    settingResource.write('true', SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE)
+    const items = [msg('u1', 'user', 'Question'), assistantWithThinking('a1'), assistantWithThinking('a2')]
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    flushSync(() => root.render(<ChatFeedItems displayItems={items} />))
+
+    expect(container.querySelectorAll('[aria-expanded]')).toHaveLength(1)
+  })
+})

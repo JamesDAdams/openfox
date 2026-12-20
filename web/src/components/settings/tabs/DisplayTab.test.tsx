@@ -338,3 +338,31 @@ describe('DisplayTab sidebar edge hover settings', () => {
     expect(mockSetSetting).toHaveBeenCalledWith(SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER_PERCENT, '20')
   })
 })
+
+describe('DisplayTab compact activity line toggle', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    Object.keys(mockSettings).forEach((k) => delete mockSettings[k])
+    setLocale('en')
+  })
+
+  it('renders the compact activity line toggle off by default', () => {
+    render(<DisplayTab />)
+
+    const label = screen.getByText('Compact activity line').closest('label') as HTMLElement
+    expect(label).toBeTruthy()
+    const toggle = within(label).getByRole('button')
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('persists turning the compact activity line toggle on', async () => {
+    const user = userEvent.setup()
+    render(<DisplayTab />)
+
+    const label = screen.getByText('Compact activity line').closest('label') as HTMLElement
+    const toggle = within(label).getByRole('button')
+    await user.click(toggle)
+
+    expect(mockSetSetting).toHaveBeenCalledWith(SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE, 'true')
+  })
+})

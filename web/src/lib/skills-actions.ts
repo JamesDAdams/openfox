@@ -21,6 +21,7 @@ export interface SkillInfo {
   estimatedTokens?: number
   enabled: boolean
   source: SkillSource
+  apm?: boolean
   path: string | null
   legacy: boolean
   readOnly: boolean

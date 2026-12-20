@@ -13,6 +13,9 @@ import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 import matter from 'gray-matter'
 import { pathExists, loadItemsFromDir, deleteItemFromDir } from '../shared/item-loader.js'
+import { readApmDeployedIds, readApmDeployedScope } from '../apm/deployed.js'
+import { readApmDisabledSet, readApmResolutionMap, resolveApmItems } from '../apm/resolve.js'
+import { apmItemKey } from '../../shared/apm.js'
 import { getSetting, setSetting, deleteSetting } from '../db/settings.js'
 import type { SkillDefinition, SkillSource } from './types.js'
 
@@ -176,12 +179,44 @@ export async function loadDefaultSkills(): Promise<SkillDefinition[]> {
   return loadSkillsDirectory(DEFAULTS_DIR_ALT, 'bundled')
 }
 
+function markApmSkills(skills: SkillDefinition[], deployedIds: Set<string>, disabled: Set<string>): SkillDefinition[] {
+  if (deployedIds.size === 0) return skills
+  return skills
+    .filter((skill) => !disabled.has(apmItemKey('skill', skill.metadata.id)))
+    .map((skill) => (deployedIds.has(skill.metadata.id) ? { ...skill, apm: true } : skill))
+}
+
+/**
+ * Group APM skills that share a name prefix (`gtec-testing`, `gtec-data-access`
+ * → group `gtec`), so they render in one collapsible folder like a skill
+ * directory. A prefix needs at least two APM skills; an existing group wins.
+ */
+export function assignApmGroups(skills: SkillDefinition[]): SkillDefinition[] {
+  const prefixOf = (id: string) => id.split(/[-_]/)[0]?.toLowerCase() ?? ''
+  const counts = new Map<string, number>()
+  for (const skill of skills) {
+    if (!skill.apm || skill.metadata.group) continue
+    const prefix = prefixOf(skill.metadata.id)
+    if (prefix) counts.set(prefix, (counts.get(prefix) ?? 0) + 1)
+  }
+  return skills.map((skill) => {
+    if (!skill.apm || skill.metadata.group) return skill
+    const prefix = prefixOf(skill.metadata.id)
+    if (!prefix || (counts.get(prefix) ?? 0) < 2) return skill
+    return { ...skill, metadata: { ...skill.metadata, group: prefix } }
+  })
+}
+
 export async function loadUserSkills(configDir: string): Promise<SkillDefinition[]> {
-  return loadSkillsDirectory(getSkillsDir(configDir), 'global-openfox')
+  const skills = await loadSkillsDirectory(getSkillsDir(configDir), 'global-openfox')
+  return assignApmGroups(markApmSkills(skills, (await readApmDeployedIds()).skills, readApmDisabledSet()))
 }
 
 export async function loadProjectSkills(projectDir: string): Promise<SkillDefinition[]> {
-  return loadSkillsDirectory(getProjectSkillsDir(projectDir), 'project-openfox')
+  const skills = await loadSkillsDirectory(getProjectSkillsDir(projectDir), 'project-openfox')
+  return assignApmGroups(
+    markApmSkills(skills, (await readApmDeployedIds({ workdir: projectDir })).skills, readApmDisabledSet(projectDir)),
+  )
 }
 
 let pluginSkillsOverride: SkillDefinition[] = []
@@ -209,34 +244,54 @@ export async function loadAllSkillsWithDiagnostics(
   )
   const locations: Array<Promise<SkillDefinition[]>> = [
     loadDefaultSkills(),
+    loadSkillsDirectory(join(home, '.claude', 'skills'), 'global-shared'),
     loadSkillsDirectory(join(home, '.agents', 'skills'), 'global-shared'),
     loadUserSkills(configDir),
     ...selected.map((dir) => loadSkillsDirectory(dir, 'selected')),
     ...(projectDir
-      ? [loadSkillsDirectory(join(projectDir, '.agents', 'skills'), 'project-shared'), loadProjectSkills(projectDir)]
+      ? [
+          loadSkillsDirectory(join(projectDir, '.claude', 'skills'), 'project-shared'),
+          loadSkillsDirectory(join(projectDir, '.agents', 'skills'), 'project-shared'),
+          loadProjectSkills(projectDir),
+        ]
       : []),
     ...(pluginSkillsOverride.length > 0 ? [Promise.resolve(pluginSkillsOverride)] : []),
   ]
   const groups = await Promise.all(locations)
-  const skillMap = new Map<string, SkillDefinition>()
-  const diagnostics: string[] = []
-  for (const group of groups) {
-    for (const skill of group) {
-      const previous = skillMap.get(skill.metadata.id)
-      if (previous) {
-        if (previous.directory === skill.directory && previous.legacy === skill.legacy) {
-          diagnostics.push(`Skill "${skill.metadata.id}" reached through multiple paths`)
-        } else {
-          diagnostics.push(
-            `Skill "${skill.metadata.id}" from ${skill.source ?? 'unknown'} overrides ${previous.source ?? 'unknown'}`,
-          )
-        }
-      }
-      skillMap.set(skill.metadata.id, skill)
-    }
-  }
+  const deployed = await readApmDeployedScope({ workdir: projectDir, homeDir: options.homeDir })
+  const all = groups.flat()
 
-  return { skills: Array.from(skillMap.values()), diagnostics }
+  const diagnostics = collectSkillDiagnostics(all)
+  const resolved = resolveApmItems(
+    all,
+    'skill',
+    deployed,
+    readApmResolutionMap(projectDir),
+    (skill) => ({ id: skill.metadata.id, path: skill.entrypoint }),
+    (skill, apm) => (apm ? { ...skill, apm: true } : skill),
+    readApmDisabledSet(projectDir),
+  )
+  return { skills: assignApmGroups(resolved), diagnostics }
+}
+
+/** Precedence notes for skills loaded through several roots. */
+function collectSkillDiagnostics(all: SkillDefinition[]): string[] {
+  const diagnostics: string[] = []
+  const seen = new Map<string, SkillDefinition>()
+  for (const skill of all) {
+    const previous = seen.get(skill.metadata.id)
+    if (previous) {
+      if (previous.directory === skill.directory && previous.legacy === skill.legacy) {
+        diagnostics.push(`Skill "${skill.metadata.id}" reached through multiple paths`)
+      } else {
+        diagnostics.push(
+          `Skill "${skill.metadata.id}" from ${skill.source ?? 'unknown'} overrides ${previous.source ?? 'unknown'}`,
+        )
+      }
+    }
+    seen.set(skill.metadata.id, skill)
+  }
+  return diagnostics
 }
 
 export async function getEnabledSkills(configDir: string, projectDir?: string): Promise<SkillDefinition[]> {

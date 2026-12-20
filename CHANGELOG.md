@@ -1,5 +1,32 @@
 # Changelog
 
+## 3.9.0 - 2026-12-20
+
+### Features
+
+- **APM (Agent Package Manager) support** — install APM packages from their git repo URL in a new **APM** tab in Settings and an **APM** section in each project's settings; install, update, remove, check for updates and an hourly auto-update toggle.
+- **APM skills, agents and MCP servers are first-class items** — APM-deployed skills, agents, workflows and MCP servers are discovered alongside your own, marked with an APM badge, toggleable one by one, and ID conflicts offer Keep APM / Keep existing per item.
+- **APM MCP servers are isolated per project** — project-scoped APM MCP servers only load in their own project's sessions and show up in the chat MCP selector with an APM badge; global APM servers keep the shared list.
+- **Edit an APM MCP server without touching its lockfile** — project settings' MCP Servers tab now has an Edit form (transport, command, args, URL, env/headers, timeout); only environment variable and header values are editable, the rest is locked.
+- **APM project files land under `.openfox/`** — project APM skills deploy to `.openfox/skills/` and MCP servers to `.openfox/mcp.json` after install/update, and are restored to their APM paths before uninstall.
+- **External agents are loaded from every harness** — `.github/agents`, `.claude/agents`, `.opencode/agents`, `.cursor/agents` (and their user-scope equivalents) are read and their tool names mapped to OpenFox tools.
+- **Compact activity line in the feed** — a new Feed Display setting collapses thinking blocks and tool calls of each turn into one live-updating line (`Thinking… (8s)`, `Running <tool> 16s`, then `Thought for 12s · 17 tool calls`); click to expand everything.
+- **Auto-loaded skills show as a `load_skill` call** — skills injected in the system prompt at the start of a conversation now emit a visible, expandable `load_skill` indicator (no extra tokens, no real tool call).
+- **Plugin settings tabs in project settings** — a plugin can declare a settings tab with `scope: 'project'` and it appears as a tab in the project settings modal, with the project context.
+- **View a skill from project settings** — the project Skills tab opens a read-only skill viewer showing the prompt.
+
+### Enhancements
+
+- **EN/FR labels everywhere in project settings** — the project settings modal is now tabbed (General, Skills, Workspace, MCP Servers, APM, plugin tabs) and its content is fully translated.
+- **Environment variables and headers are edited row by row** — the MCP server form replaces the KEY=VALUE textarea with a key/value editor that can add and remove rows.
+- **APM MCP overrides survive package updates** — user edits are stored in settings and re-applied over the lockfile on every sync.
+- **Hourly APM update check** — a background checker updates or notifies when an installed APM package is outdated on global and project scopes.
+
+### Bug Fixes
+
+- **Project settings tab no longer resets on refresh** — selecting a tab stays selected when the project resource refreshes instead of jumping back to General.
+- **Project settings shows project-scoped MCP servers** — the MCP Servers tab reads the project list, so APM-isolated servers of other projects no longer leak in.
+
 ## 3.8.3 - 2026-12-18
 
 ### Enhancements

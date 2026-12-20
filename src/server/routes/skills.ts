@@ -77,6 +77,7 @@ function mapToResponse(skill: SkillDefinition) {
     estimatedTokens: estimateSkillTokens(skill.prompt),
     enabled: isSkillEnabled(skill.metadata.id),
     source,
+    ...(skill.apm ? { apm: true } : {}),
     path: skill.entrypoint ?? null,
     legacy: skill.legacy ?? true,
     readOnly:

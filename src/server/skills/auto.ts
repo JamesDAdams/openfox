@@ -14,12 +14,22 @@ export async function resolveAutoSkills(
   if (skillIds.length === 0) return []
   const all = await loadAllSkills(configDir, workdir)
   const result: SkillDefinition[] = []
-  for (const id of skillIds) {
+  for (const id of [...new Set(skillIds)]) {
     if (!isSkillEnabled(id)) continue
     const skill = all.find((s) => s.metadata.id === id)
     if (skill) result.push(skill)
   }
   return result
+}
+
+/** Project autoSkills merged with an agent's autoSkills, deduplicated by id. */
+export function mergeAutoSkillIds(projectSkillIds: string[], agentSkillIds: string[] = []): string[] {
+  return [...new Set([...projectSkillIds, ...agentSkillIds])]
+}
+
+/** Resolve the skill definition shown by the auto-loaded skill indicator. */
+export function formatAutoSkillPrompt(skill: SkillDefinition): string {
+  return formatSkillPrompt(skill)
 }
 
 export function buildAutoSkillsSection(skills: SkillDefinition[]): string {

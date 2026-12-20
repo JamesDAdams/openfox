@@ -6,9 +6,16 @@ import { invokePluginRpc } from '../../lib/plugin-actions'
 import { applyPanelContent, extractScopedValues, nodeDeclarativeKey } from '../plugins/plugin-ui-utils'
 import type { DeclarativeNode, PluginSettingsTab } from '@shared/plugin.js'
 
-export function PluginSettingsTabContent({ tab }: { tab: PluginSettingsTab }) {
+export function PluginSettingsTabContent({
+  tab,
+  project: projectProp,
+}: {
+  tab: PluginSettingsTab
+  project?: { id: string; workdir: string }
+}) {
   const publishedValues = usePluginUiStore((state) => state.values)
-  const project = useCurrentProject()
+  const currentProject = useCurrentProject()
+  const project = projectProp ?? currentProject
   const pluginId = tab.pluginId ?? 'unknown'
   const projectId = project?.id
   const projectWorkdir = project?.workdir

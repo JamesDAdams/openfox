@@ -1,5 +1,6 @@
 import type { AgentInfo } from '../../../lib/agents-actions'
 import { CRUDListItem } from '../CRUDListItem'
+import { ApmBadge } from '../ApmBadge'
 import { useT } from '../../../hooks/useT'
 
 export function AgentListItem({
@@ -45,6 +46,7 @@ export function AgentListItem({
         />
         <span className="text-text-primary text-sm font-medium">{agent.name}</span>
         <span className="text-text-muted text-xs font-mono">{agent.id}</span>
+        {agent.apm && <ApmBadge />}
         {isBuiltIn && (
           <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-bg-primary text-text-muted">
             {t({ en: 'Built-in', fr: 'Intégré' })}

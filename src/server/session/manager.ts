@@ -1449,7 +1449,14 @@ export class SessionManager {
       attachments?: Attachment[] // Optional image attachments
       subAgentId?: string
       subAgentType?: string
-      metadata?: { type: string; name: string; color: string; kind?: 'definition' | 'reminder' }
+      metadata?: {
+        type: string
+        name: string
+        color: string
+        kind?: 'definition' | 'reminder'
+        skillId?: string
+        skillPrompt?: string
+      }
     } = {}
     if (contextWindowId !== undefined) options.contextWindowId = contextWindowId
     if (message.isSystemGenerated !== undefined) options.isSystemGenerated = message.isSystemGenerated

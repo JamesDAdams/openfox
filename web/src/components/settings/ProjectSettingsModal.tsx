@@ -2,17 +2,30 @@ import { useState, useEffect, useCallback } from 'react'
 import type { Project, DangerLevel } from '@shared/types.js'
 import { Modal } from '../shared/SelfContainedModal'
 import { ModalCrumbTitle } from '../shared/ModalCrumbTitle'
+import { ScrollArea } from '../shared/ScrollArea'
 import { McpServerCard } from './McpServerCard'
+import type { McpServerInfo } from '../../lib/resources'
+import {
+  McpServerFormFields,
+  DEFAULT_MCP_FORM_DATA,
+  buildMcpTransportBody,
+  recordToKeyValues,
+  type McpFormData,
+} from './tabs/ToolsTab'
+import { ApmSection } from './ApmSection'
+import { SettingsTabs, type SettingsTabItem } from './SettingsTabs'
+import { PluginSettingsTabContent } from './PluginSettingsTabContent'
 import { ModalFooter } from '../shared/ModalFooter'
 import { useProjectStore } from '../../stores/project'
 import { useResource } from '../../hooks/useResource'
 import {
   agentsResource,
-  mcpServersResource,
+  projectMcpServersResource,
   skillsResource,
   selectActiveSkills,
   workspaceConfigResource,
   saveWorkspaceConfig,
+  setApmMcpConfig,
   type WorkspaceConfigResponse,
 } from '../../lib/resources'
 import { AutoSkillsList } from './AutoSkillsList'
@@ -35,8 +48,12 @@ interface ProjectSettingsModalProps {
   project: Project
 }
 
+type CoreProjectTab = 'general' | 'skills' | 'workspace' | 'mcp' | 'apm'
+type ProjectTab = CoreProjectTab | `plugin:${string}:${string}`
+
 export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettingsModalProps) {
   const t = useT()
+  const [activeTab, setActiveTab] = useState<ProjectTab>('general')
   const loc = useLocalizedString()
   const { contributions } = usePlugins()
   const pluginDangerLevels = contributions.dangerLevels ?? []
@@ -104,6 +121,9 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
   const [autoSkills, setAutoSkills] = useState<string[]>(project.autoSkills ?? [])
   const [autoSkillsDirty, setAutoSkillsDirty] = useState(false)
   const [expandedServers, setExpandedServers] = useState<Set<string>>(new Set())
+  const [editingApmServer, setEditingApmServer] = useState<McpServerInfo | null>(null)
+  const [apmForm, setApmForm] = useState<McpFormData>(DEFAULT_MCP_FORM_DATA)
+  const [apmSaveError, setApmSaveError] = useState<string | null>(null)
 
   const isDirty =
     instructionsDirty ||
@@ -113,6 +133,10 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
     rootDirDirty ||
     mcpDirty ||
     autoSkillsDirty
+
+  useEffect(() => {
+    if (isOpen) setActiveTab('general')
+  }, [isOpen])
 
   useEffect(() => {
     if (isOpen) {
@@ -141,7 +165,10 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
     setMcpOverrides(wsConfig?.mcpOverrides ?? {})
   }, [wsConfig])
 
-  const mcpServers = useResource(mcpServersResource).data ?? []
+  const rawMcpServers = useResource(projectMcpServersResource, project.workdir).data
+  const mcpServers = Array.isArray(rawMcpServers) ? rawMcpServers : []
+  const globalMcpServers = mcpServers.filter((server) => !server.projectWorkdir)
+  const projectScopedMcpServers = mcpServers.filter((server) => server.projectWorkdir === project.workdir)
 
   const getServerOverride = (name: string) => mcpOverrides[name] ?? {}
   const isServerDisabled = (name: string) => {
@@ -186,6 +213,39 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
       n.add(name)
       return n
     })
+  }
+
+  const handleEditApmServer = (server: McpServerInfo) => {
+    setApmForm({
+      name: server.name,
+      transport: (server.config.transport as 'stdio' | 'http') ?? 'stdio',
+      command: server.config.command ?? '',
+      args: server.config.args?.join(' ') ?? '',
+      env: recordToKeyValues(server.config.env),
+      url: server.config.url ?? '',
+      headers: recordToKeyValues(server.config.headers),
+      oauth: server.config.oauth ?? false,
+      oauthClientName: server.config.oauthClientName ?? '',
+      timeout: server.config.timeout !== undefined ? String(server.config.timeout) : '',
+    })
+    setApmSaveError(null)
+    setEditingApmServer(server)
+  }
+
+  const handleSaveApmServer = async () => {
+    if (!editingApmServer) return
+    setApmSaveError(null)
+    try {
+      const body = buildMcpTransportBody(apmForm, false)
+      const result = await setApmMcpConfig('project', editingApmServer.name, body, project.workdir)
+      if (!result.ok) {
+        setApmSaveError(result.error ?? t({ en: 'Failed to save server', fr: 'Échec de l’enregistrement du serveur' }))
+        return
+      }
+      setEditingApmServer(null)
+    } catch (err) {
+      setApmSaveError(err instanceof Error ? err.message : String(err))
+    }
   }
 
   const handleInstructionsChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -438,347 +498,410 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
     handleClose()
   }
 
+  const projectPluginTabs = [...(contributions.settingsTabs ?? [])]
+    .filter((tab) => tab.scope === 'project')
+    .sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
+  const activeProjectPluginTab = projectPluginTabs.find((tab) => `plugin:${tab.pluginId}:${tab.id}` === activeTab)
+
+  const tabs: SettingsTabItem<ProjectTab>[] = [
+    { id: 'general', label: t({ en: 'General', fr: 'Général' }) },
+    { id: 'skills', label: t({ en: 'Skills', fr: 'Compétences' }) },
+    { id: 'workspace', label: t({ en: 'Workspace', fr: 'Workspace' }) },
+    ...(mcpServers.length > 0 ? [{ id: 'mcp' as const, label: t({ en: 'MCP Servers', fr: 'Serveurs MCP' }) }] : []),
+    { id: 'apm', label: t({ en: 'APM', fr: 'APM' }) },
+    ...projectPluginTabs.map((tab) => ({
+      id: `plugin:${tab.pluginId}:${tab.id}` as ProjectTab,
+      label: loc(tab.label),
+    })),
+  ]
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={handleCancel}
       title={<ModalCrumbTitle projectName={project.name}>{t({ en: 'Settings', fr: 'Paramètres' })}</ModalCrumbTitle>}
-      size="lg"
+      size="xl"
+      scrollable={false}
       footer={
         <ModalFooter onCancel={handleCancel} onSave={handleSave} saving={saving} saveDisabled={!isDirty || saving} />
       }
     >
-      <div className="flex flex-col gap-5 -mt-1">
-        <div>
-          <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
-            {t({ en: 'Default Danger Level', fr: 'Niveau de danger par défaut' })}
-          </label>
-          <p className="text-sm text-text-muted mb-3">
-            {t({
-              en: 'Default danger level for new sessions in this project. Existing sessions are not affected.',
-              fr: 'Niveau de danger par défaut pour les nouvelles sessions de ce projet. Les sessions existantes ne sont pas affectées.',
-            })}
-          </p>
-          <div className="flex items-center gap-1 px-1.5 py-1 rounded bg-bg-tertiary/50 w-fit flex-wrap">
-            <button
-              type="button"
-              onClick={() => handleDangerLevelChange('')}
-              className={`px-3 py-1 text-sm font-medium rounded transition-colors ${
-                dangerLevel === ''
-                  ? 'bg-bg-tertiary text-text-primary border border-border'
-                  : 'text-text-muted hover:text-text-primary hover:bg-bg-tertiary'
-              }`}
-              title={t({ en: 'Use global default (Normal)', fr: 'Utiliser le défaut global (Normal)' })}
-            >
-              {t({ en: 'Default', fr: 'Défaut' })}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDangerLevelChange('normal')}
-              className={`px-3 py-1 text-sm font-medium rounded transition-colors ${
-                dangerLevel === 'normal'
-                  ? 'bg-accent-success/20 text-accent-success border border-accent-success/30'
-                  : 'text-text-muted hover:text-text-primary hover:bg-bg-tertiary'
-              }`}
-              title={t({
-                en: 'Normal mode - requires path confirmation',
-                fr: 'Mode normal - nécessite une confirmation du chemin',
-              })}
-            >
-              {t({ en: 'Normal', fr: 'Normal' })}
-            </button>
-            {pluginDangerLevels.map((dl) => (
-              <button
-                key={dl.id}
-                type="button"
-                onClick={() => handleDangerLevelChange(dl.id)}
-                className={`px-3 py-1 text-sm font-medium rounded transition-colors ${
-                  dangerLevel === dl.id
-                    ? 'bg-accent-primary/20 text-accent-primary border border-accent-primary/30'
-                    : 'text-text-muted hover:text-text-primary hover:bg-bg-tertiary'
-                }`}
-                title={dl.description ? loc(dl.description) : undefined}
-              >
-                {loc(dl.label)}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => handleDangerLevelChange('dangerous')}
-              className={`px-3 py-1 text-sm font-medium rounded transition-colors ${
-                dangerLevel === 'dangerous'
-                  ? 'bg-red-500/20 text-red-400 border border-red-500/30'
-                  : 'text-text-muted hover:text-text-primary hover:bg-bg-tertiary'
-              }`}
-              title={t({
-                en: 'Dangerous mode - bypasses all confirmations',
-                fr: 'Mode dangereux - contourne toutes les confirmations',
-              })}
-            >
-              {t({ en: 'Dangerous', fr: 'Dangereux' })}
-            </button>
-          </div>
-          <p className="text-xs text-text-muted mt-2">
-            {dangerLevel === ''
-              ? t({
-                  en: 'Follows the global default danger level (Normal).',
-                  fr: 'Suit le niveau de danger global par défaut (Normal).',
-                })
-              : dangerLevel === 'normal'
-                ? t({
-                    en: 'Normal mode — access to files outside the project or sensitive files requires user confirmation.',
-                    fr: 'Mode normal — l’accès aux fichiers hors du projet ou sensibles nécessite une confirmation.',
-                  })
-                : dangerLevel === 'dangerous'
-                  ? t({
-                      en: 'Dangerous mode — bypasses all path confirmations and auto-approves all file access.',
-                      fr: 'Mode dangereux — contourne toutes les confirmations de chemin et approuve automatiquement l’accès.',
-                    })
-                  : (() => {
-                      const activeDl = pluginDangerLevels.find((d) => d.id === dangerLevel)
-                      return activeDl?.description ? loc(activeDl.description) : null
-                    })()}
-          </p>
-          {(() => {
-            const activeDl = pluginDangerLevels.find((d) => d.id === dangerLevel)
-            if (!activeDl) return null
-            if (activeDl.pluginId === CORE_PLUGIN_ID) {
-              return (
-                <div className="mt-3 p-3 bg-bg-secondary border border-border rounded-lg">
-                  <WhitelistSettingsForm projectId={project.id} dangerLevel={dangerLevel} />
+      <div className="flex flex-col h-full min-h-0 -m-4">
+        <SettingsTabs tabs={tabs} active={activeTab} onChange={setActiveTab} />
+        <ScrollArea className="flex-1 min-h-0 px-4 pb-4">
+          {activeTab === 'general' && (
+            <div className="flex flex-col gap-5 -mt-1">
+              <div>
+                <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
+                  {t({ en: 'Default Danger Level', fr: 'Niveau de danger par défaut' })}
+                </label>
+                <p className="text-sm text-text-muted mb-3">
+                  {t({
+                    en: 'Default danger level for new sessions in this project. Existing sessions are not affected.',
+                    fr: 'Niveau de danger par défaut pour les nouvelles sessions de ce projet. Les sessions existantes ne sont pas affectées.',
+                  })}
+                </p>
+                <div className="flex items-center gap-1 px-1.5 py-1 rounded bg-bg-tertiary/50 w-fit flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => handleDangerLevelChange('')}
+                    className={`px-3 py-1 text-sm font-medium rounded transition-colors ${
+                      dangerLevel === ''
+                        ? 'bg-bg-tertiary text-text-primary border border-border'
+                        : 'text-text-muted hover:text-text-primary hover:bg-bg-tertiary'
+                    }`}
+                    title={t({ en: 'Use global default (Normal)', fr: 'Utiliser le défaut global (Normal)' })}
+                  >
+                    {t({ en: 'Default', fr: 'Défaut' })}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDangerLevelChange('normal')}
+                    className={`px-3 py-1 text-sm font-medium rounded transition-colors ${
+                      dangerLevel === 'normal'
+                        ? 'bg-accent-success/20 text-accent-success border border-accent-success/30'
+                        : 'text-text-muted hover:text-text-primary hover:bg-bg-tertiary'
+                    }`}
+                    title={t({
+                      en: 'Normal mode - requires path confirmation',
+                      fr: 'Mode normal - nécessite une confirmation du chemin',
+                    })}
+                  >
+                    {t({ en: 'Normal', fr: 'Normal' })}
+                  </button>
+                  {pluginDangerLevels.map((dl) => (
+                    <button
+                      key={dl.id}
+                      type="button"
+                      onClick={() => handleDangerLevelChange(dl.id)}
+                      className={`px-3 py-1 text-sm font-medium rounded transition-colors ${
+                        dangerLevel === dl.id
+                          ? 'bg-accent-primary/20 text-accent-primary border border-accent-primary/30'
+                          : 'text-text-muted hover:text-text-primary hover:bg-bg-tertiary'
+                      }`}
+                      title={dl.description ? loc(dl.description) : undefined}
+                    >
+                      {loc(dl.label)}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => handleDangerLevelChange('dangerous')}
+                    className={`px-3 py-1 text-sm font-medium rounded transition-colors ${
+                      dangerLevel === 'dangerous'
+                        ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                        : 'text-text-muted hover:text-text-primary hover:bg-bg-tertiary'
+                    }`}
+                    title={t({
+                      en: 'Dangerous mode - bypasses all confirmations',
+                      fr: 'Mode dangereux - contourne toutes les confirmations',
+                    })}
+                  >
+                    {t({ en: 'Dangerous', fr: 'Dangereux' })}
+                  </button>
                 </div>
-              )
-            }
-            return (
-              <div className="mt-3 p-3 bg-bg-secondary border border-border rounded-lg">
-                <PluginSettingsForm
-                  pluginId={activeDl.pluginId}
-                  scope="project"
-                  projectId={project.id}
-                  dangerLevel={dangerLevel}
-                  hideScopeSelector
+                <p className="text-xs text-text-muted mt-2">
+                  {dangerLevel === ''
+                    ? t({
+                        en: 'Follows the global default danger level (Normal).',
+                        fr: 'Suit le niveau de danger global par défaut (Normal).',
+                      })
+                    : dangerLevel === 'normal'
+                      ? t({
+                          en: 'Normal mode — access to files outside the project or sensitive files requires user confirmation.',
+                          fr: 'Mode normal — l’accès aux fichiers hors du projet ou sensibles nécessite une confirmation.',
+                        })
+                      : dangerLevel === 'dangerous'
+                        ? t({
+                            en: 'Dangerous mode — bypasses all path confirmations and auto-approves all file access.',
+                            fr: 'Mode dangereux — contourne toutes les confirmations de chemin et approuve automatiquement l’accès.',
+                          })
+                        : (() => {
+                            const activeDl = pluginDangerLevels.find((d) => d.id === dangerLevel)
+                            return activeDl?.description ? loc(activeDl.description) : null
+                          })()}
+                </p>
+                {(() => {
+                  const activeDl = pluginDangerLevels.find((d) => d.id === dangerLevel)
+                  if (!activeDl) return null
+                  if (activeDl.pluginId === CORE_PLUGIN_ID) {
+                    return (
+                      <div className="mt-3 p-3 bg-bg-secondary border border-border rounded-lg">
+                        <WhitelistSettingsForm projectId={project.id} dangerLevel={dangerLevel} />
+                      </div>
+                    )
+                  }
+                  return (
+                    <div className="mt-3 p-3 bg-bg-secondary border border-border rounded-lg">
+                      <PluginSettingsForm
+                        pluginId={activeDl.pluginId}
+                        scope="project"
+                        projectId={project.id}
+                        dangerLevel={dangerLevel}
+                        hideScopeSelector
+                      />
+                    </div>
+                  )
+                })()}
+              </div>
+
+              {/* Project Plugin Zone */}
+              <PluginZone
+                id="project.settings"
+                context={{
+                  projectId: project.id,
+                  workdir: project.workdir,
+                  projectName: project.name,
+                }}
+              />
+
+              <div>
+                <label
+                  htmlFor="project-default-agent"
+                  className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0"
+                >
+                  {t({ en: 'Default Agent', fr: 'Agent par défaut' })}
+                </label>
+                <p className="text-sm text-text-muted mb-3">
+                  {t({
+                    en: 'Default agent for new sessions in this project. Choose "Use system default" to follow the global default agent. Existing sessions are not affected.',
+                    fr: 'Agent par défaut pour les nouvelles sessions de ce projet. Choisissez « Utiliser le défaut système » pour suivre l’agent global par défaut. Les sessions existantes ne sont pas affectées.',
+                  })}
+                </p>
+                <select
+                  id="project-default-agent"
+                  value={defaultAgent}
+                  onChange={(e) => {
+                    setDefaultAgent(e.target.value)
+                    setDefaultAgentDirty(true)
+                  }}
+                  className="w-full px-3 py-2 text-sm bg-bg-primary border border-border rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-primary"
+                  disabled={saving}
+                >
+                  <option value="">{t({ en: 'Use system default', fr: 'Utiliser le défaut système' })}</option>
+                  {currentAgentMissing && (
+                    <option value={defaultAgent}>
+                      {defaultAgent} {t({ en: '(missing agent)', fr: '(agent manquant)' })}
+                    </option>
+                  )}
+                  {groupedAgents.map(
+                    ({ label, agents }) =>
+                      agents.length > 0 && (
+                        <optgroup key={label} label={label}>
+                          {agents.map((agent) => (
+                            <option key={agent.id} value={agent.id}>
+                              {agent.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ),
+                  )}
+                </select>
+                {currentAgentMissing && (
+                  <p className="text-xs text-red-400 mt-1">
+                    {t(
+                      {
+                        en: 'The stored default agent "{{agent}}" no longer exists. Pick another agent to restore a valid default.',
+                        fr: 'L’agent par défaut enregistré « {{agent}} » n’existe plus. Choisissez un autre agent pour restaurer un défaut valide.',
+                      },
+                      { agent: defaultAgent },
+                    )}
+                  </p>
+                )}
+                {topLevelAgents.length === 0 && (
+                  <p className="text-xs text-text-muted mt-1">
+                    {t({
+                      en: 'No agents available. Create one in the Agents modal.',
+                      fr: 'Aucun agent disponible. Créez-en un dans la fenêtre Agents.',
+                    })}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
+                  {t({ en: 'Project Path', fr: 'Chemin du projet' })}
+                </label>
+                <p className="text-sm text-text-muted font-mono">{project.workdir}</p>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
+                  {t({ en: 'Project Instructions', fr: 'Instructions du projet' })}
+                </label>
+                <p className="text-sm text-text-muted mb-3 flex-shrink-0">
+                  {t({
+                    en: 'These instructions are injected into prompts when working in this project. They are applied after global instructions but before AGENTS.md files.',
+                    fr: 'Ces instructions sont injectées dans les invites lorsque vous travaillez dans ce projet. Elles sont appliquées après les instructions globales mais avant les fichiers AGENTS.md.',
+                  })}
+                </p>
+                <textarea
+                  value={customInstructions}
+                  onChange={handleInstructionsChange}
+                  placeholder={t({
+                    en: 'Enter project-specific instructions...',
+                    fr: 'Saisissez des instructions spécifiques au projet...',
+                  })}
+                  className="w-full h-32 px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono resize-none focus:outline-none focus:ring-1 focus:ring-accent-primary"
+                  disabled={saving}
                 />
               </div>
-            )
-          })()}
-        </div>
-
-        {/* Project Plugin Zone */}
-        <PluginZone
-          id="project.settings"
-          context={{
-            projectId: project.id,
-            workdir: project.workdir,
-            projectName: project.name,
-          }}
-        />
-
-        <div>
-          <label
-            htmlFor="project-default-agent"
-            className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0"
-          >
-            {t({ en: 'Default Agent', fr: 'Agent par défaut' })}
-          </label>
-          <p className="text-sm text-text-muted mb-3">
-            {t({
-              en: 'Default agent for new sessions in this project. Choose "Use system default" to follow the global default agent. Existing sessions are not affected.',
-              fr: 'Agent par défaut pour les nouvelles sessions de ce projet. Choisissez « Utiliser le défaut système » pour suivre l’agent global par défaut. Les sessions existantes ne sont pas affectées.',
-            })}
-          </p>
-          <select
-            id="project-default-agent"
-            value={defaultAgent}
-            onChange={(e) => {
-              setDefaultAgent(e.target.value)
-              setDefaultAgentDirty(true)
-            }}
-            className="w-full px-3 py-2 text-sm bg-bg-primary border border-border rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-primary"
-            disabled={saving}
-          >
-            <option value="">{t({ en: 'Use system default', fr: 'Utiliser le défaut système' })}</option>
-            {currentAgentMissing && (
-              <option value={defaultAgent}>
-                {defaultAgent} {t({ en: '(missing agent)', fr: '(agent manquant)' })}
-              </option>
-            )}
-            {groupedAgents.map(
-              ({ label, agents }) =>
-                agents.length > 0 && (
-                  <optgroup key={label} label={label}>
-                    {agents.map((agent) => (
-                      <option key={agent.id} value={agent.id}>
-                        {agent.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ),
-            )}
-          </select>
-          {currentAgentMissing && (
-            <p className="text-xs text-red-400 mt-1">
-              {t(
-                {
-                  en: 'The stored default agent "{{agent}}" no longer exists. Pick another agent to restore a valid default.',
-                  fr: 'L’agent par défaut enregistré « {{agent}} » n’existe plus. Choisissez un autre agent pour restaurer un défaut valide.',
-                },
-                { agent: defaultAgent },
-              )}
-            </p>
-          )}
-          {topLevelAgents.length === 0 && (
-            <p className="text-xs text-text-muted mt-1">
-              {t({
-                en: 'No agents available. Create one in the Agents modal.',
-                fr: 'Aucun agent disponible. Créez-en un dans la fenêtre Agents.',
-              })}
-            </p>
-          )}
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
-            {t({ en: 'Project Path', fr: 'Chemin du projet' })}
-          </label>
-          <p className="text-sm text-text-muted font-mono">{project.workdir}</p>
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
-            {t({ en: 'Project Instructions', fr: 'Instructions du projet' })}
-          </label>
-          <p className="text-sm text-text-muted mb-3 flex-shrink-0">
-            {t({
-              en: 'These instructions are injected into prompts when working in this project. They are applied after global instructions but before AGENTS.md files.',
-              fr: 'Ces instructions sont injectées dans les invites lorsque vous travaillez dans ce projet. Elles sont appliquées après les instructions globales mais avant les fichiers AGENTS.md.',
-            })}
-          </p>
-          <textarea
-            value={customInstructions}
-            onChange={handleInstructionsChange}
-            placeholder={t({
-              en: 'Enter project-specific instructions...',
-              fr: 'Saisissez des instructions spécifiques au projet...',
-            })}
-            className="w-full h-32 px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono resize-none focus:outline-none focus:ring-1 focus:ring-accent-primary"
-            disabled={saving}
-          />
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
-            {t({ en: 'Skills loaded in every conversation', fr: 'Compétences chargées à chaque conversation' })}
-          </label>
-          <p className="text-sm text-text-muted mb-3 flex-shrink-0">
-            {t({
-              en: 'Checked skills are injected in full at the start of every conversation in this project.',
-              fr: 'Les compétences cochées sont injectées en entier au début de chaque conversation de ce projet.',
-            })}
-          </p>
-          <AutoSkillsList
-            skills={availableSkills}
-            selected={autoSkills}
-            onChange={(skillIds) => {
-              setAutoSkills(skillIds)
-              setAutoSkillsDirty(true)
-            }}
-            disabled={saving}
-          />
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
-            {t({ en: 'Workspace Setup Command', fr: 'Commande de configuration du workspace' })}
-          </label>
-          <p className="text-sm text-text-muted mb-3">
-            {t({
-              en: 'Command(s) to run after creating a workspace (shared clone). Use',
-              fr: 'Commande(s) à exécuter après la création d’un workspace (clone partagé). Utilisez',
-            })}{' '}
-            <code className="text-xs bg-bg-tertiary px-1 rounded">&amp;&amp;</code>{' '}
-            {t({ en: 'to chain multiple commands. Example:', fr: 'pour enchaîner plusieurs commandes. Exemple :' })}{' '}
-            <code className="text-xs bg-bg-tertiary px-1 rounded">npm install --prefer-offline</code>
-          </p>
-
-          {wsLoading && (
-            <div className="text-xs text-text-muted mb-2">
-              {t({ en: 'Loading config…', fr: 'Chargement de la configuration…' })}
             </div>
           )}
 
-          <input
-            type="text"
-            value={setupCmd}
-            onChange={handleSetupCmdChange}
-            placeholder="npm install --prefer-offline"
-            className="w-full px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
-            disabled={wsLoading || saving}
-          />
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
-            {t({ en: 'Workspace Root Directory', fr: 'Dossier racine du workspace' })}
-          </label>
-          <p className="text-sm text-text-muted mb-3">
-            {t({
-              en: 'Override the default workspace location. Leave empty to use the global directory',
-              fr: 'Remplacez l’emplacement par défaut du workspace. Laissez vide pour utiliser le dossier global',
-            })}{' '}
-            <code className="text-xs bg-bg-tertiary px-1 rounded">~/.local/share/openfox/workspaces/</code>.{' '}
-            {t({
-              en: 'Supports absolute paths or paths relative to the project.',
-              fr: 'Accepte les chemins absolus ou relatifs au projet.',
-            })}
-          </p>
-          <input
-            type="text"
-            value={rootDir}
-            onChange={handleRootDirChange}
-            placeholder="/absolute/or/relative/path"
-            className="w-full px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
-            disabled={wsLoading || saving}
-          />
-        </div>
-
-        {mcpServers.length > 0 && (
-          <div>
-            <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">MCP Servers</label>
-            <p className="text-sm text-text-muted mb-3">
-              {t({
-                en: 'Override MCP server availability for this project. These overrides apply to new conversations in this project and can be further overridden per conversation from the chat MCP selector.',
-                fr: 'Remplacez la disponibilité des serveurs MCP pour ce projet. Ces remplacements s’appliquent aux nouvelles conversations de ce projet et peuvent être redéfinis par conversation depuis le sélecteur MCP du chat.',
-              })}
-            </p>
-            <div className="space-y-2">
-              {mcpServers.map((server) => {
-                const effectiveDisabled = isServerDisabled(server.name)
-                return (
-                  <McpServerCard
-                    key={server.name}
-                    server={server}
-                    expanded={expandedServers.has(server.name)}
-                    onToggleExpand={toggleExpand}
-                    serverToggleEnabled={!effectiveDisabled}
-                    onServerToggle={() => toggleServer(server.name)}
-                    tools={server.tools.map((t) => ({ ...t, enabled: !isToolDisabled(server.name, t.name) }))}
-                    onToolToggle={(toolName) => toggleTool(server.name, toolName)}
-                    statusDot={mcpStatusDot(effectiveDisabled ? 'disabled' : server.status)}
-                    statusColor={mcpStatusColor(effectiveDisabled ? 'disabled' : server.status)}
-                  />
-                )
-              })}
+          {activeTab === 'skills' && (
+            <div className="flex flex-col gap-5 -mt-1">
+              <div>
+                <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
+                  {t({ en: 'Skills loaded in every conversation', fr: 'Compétences chargées à chaque conversation' })}
+                </label>
+                <p className="text-sm text-text-muted mb-3 flex-shrink-0">
+                  {t({
+                    en: 'Checked skills are injected in full at the start of every conversation in this project.',
+                    fr: 'Les compétences cochées sont injectées en entier au début de chaque conversation de ce projet.',
+                  })}
+                </p>
+                <AutoSkillsList
+                  skills={availableSkills}
+                  selected={autoSkills}
+                  onChange={(skillIds) => {
+                    setAutoSkills(skillIds)
+                    setAutoSkillsDirty(true)
+                  }}
+                  disabled={saving}
+                  workdir={project.workdir}
+                />
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Project Plugin Zone */}
+          {activeTab === 'workspace' && (
+            <div className="flex flex-col gap-5 -mt-1">
+              <div>
+                <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
+                  {t({ en: 'Workspace Setup Command', fr: 'Commande de configuration du workspace' })}
+                </label>
+                <p className="text-sm text-text-muted mb-3">
+                  {t({
+                    en: 'Command(s) to run after creating a workspace (shared clone). Use',
+                    fr: 'Commande(s) à exécuter après la création d’un workspace (clone partagé). Utilisez',
+                  })}{' '}
+                  <code className="text-xs bg-bg-tertiary px-1 rounded">&amp;&amp;</code>{' '}
+                  {t({
+                    en: 'to chain multiple commands. Example:',
+                    fr: 'pour enchaîner plusieurs commandes. Exemple :',
+                  })}{' '}
+                  <code className="text-xs bg-bg-tertiary px-1 rounded">npm install --prefer-offline</code>
+                </p>
 
-        {saveError && (
-          <div className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded px-3 py-2">
-            {saveError}
-          </div>
-        )}
+                {wsLoading && (
+                  <div className="text-xs text-text-muted mb-2">
+                    {t({ en: 'Loading config…', fr: 'Chargement de la configuration…' })}
+                  </div>
+                )}
+
+                <input
+                  type="text"
+                  value={setupCmd}
+                  onChange={handleSetupCmdChange}
+                  placeholder="npm install --prefer-offline"
+                  className="w-full px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
+                  disabled={wsLoading || saving}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
+                  {t({ en: 'Workspace Root Directory', fr: 'Dossier racine du workspace' })}
+                </label>
+                <p className="text-sm text-text-muted mb-3">
+                  {t({
+                    en: 'Override the default workspace location. Leave empty to use the global directory',
+                    fr: 'Remplacez l’emplacement par défaut du workspace. Laissez vide pour utiliser le dossier global',
+                  })}{' '}
+                  <code className="text-xs bg-bg-tertiary px-1 rounded">~/.local/share/openfox/workspaces/</code>.{' '}
+                  {t({
+                    en: 'Supports absolute paths or paths relative to the project.',
+                    fr: 'Accepte les chemins absolus ou relatifs au projet.',
+                  })}
+                </p>
+                <input
+                  type="text"
+                  value={rootDir}
+                  onChange={handleRootDirChange}
+                  placeholder="/absolute/or/relative/path"
+                  className="w-full px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
+                  disabled={wsLoading || saving}
+                />
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'mcp' && mcpServers.length > 0 && (
+            <div className="flex flex-col gap-5 -mt-1">
+              <div>
+                <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">MCP Servers</label>
+                <p className="text-sm text-text-muted mb-3">
+                  {t({
+                    en: 'Override MCP server availability for this project. These overrides apply to new conversations in this project and can be further overridden per conversation from the chat MCP selector.',
+                    fr: 'Remplacez la disponibilité des serveurs MCP pour ce projet. Ces remplacements s’appliquent aux nouvelles conversations de ce projet et peuvent être redéfinis par conversation depuis le sélecteur MCP du chat.',
+                  })}
+                </p>
+                <McpServerList
+                  servers={globalMcpServers}
+                  expandedServers={expandedServers}
+                  toggleExpand={toggleExpand}
+                  isServerDisabled={isServerDisabled}
+                  toggleServer={toggleServer}
+                  isToolDisabled={isToolDisabled}
+                  toggleTool={toggleTool}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">
+                  {t({ en: 'Project MCP Servers (APM)', fr: 'Serveurs MCP du projet (APM)' })}
+                </label>
+                <p className="text-sm text-text-muted mb-3">
+                  {t({
+                    en: 'Added by APM packages installed in this project. Manage them from the APM tab.',
+                    fr: 'Ajoutés par les paquets APM installés dans ce projet. Gérez-les depuis l’onglet APM.',
+                  })}
+                </p>
+                <McpServerList
+                  servers={projectScopedMcpServers}
+                  expandedServers={expandedServers}
+                  toggleExpand={toggleExpand}
+                  isServerDisabled={isServerDisabled}
+                  toggleServer={toggleServer}
+                  isToolDisabled={isToolDisabled}
+                  toggleTool={toggleTool}
+                  onEdit={handleEditApmServer}
+                />
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'apm' && (
+            <div className="flex flex-col gap-5 -mt-1">
+              <ApmSection scope="project" workdir={project.workdir} />
+            </div>
+          )}
+
+          {activeProjectPluginTab && (
+            <div className="flex flex-col gap-5 -mt-1">
+              <PluginSettingsTabContent
+                tab={activeProjectPluginTab}
+                project={{ id: project.id, workdir: project.workdir }}
+              />
+            </div>
+          )}
+
+          {saveError && (
+            <div className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded px-3 py-2">
+              {saveError}
+            </div>
+          )}
+        </ScrollArea>
       </div>
 
       {showCreateDirModal && (
@@ -852,7 +975,97 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
           </p>
         </Modal>
       )}
+      {editingApmServer && (
+        <Modal
+          isOpen
+          onClose={() => {
+            setEditingApmServer(null)
+            setApmSaveError(null)
+          }}
+          title={t(
+            { en: 'Edit MCP Server: {{name}}', fr: 'Modifier le serveur MCP : {{name}}' },
+            { name: editingApmServer.name },
+          )}
+          size="sm"
+          footer={
+            <FooterButtons
+              onCancel={() => {
+                setEditingApmServer(null)
+                setApmSaveError(null)
+              }}
+              onConfirm={handleSaveApmServer}
+              confirmLabel={t({ en: 'Save', fr: 'Enregistrer' })}
+              confirmClassName="bg-accent-primary"
+            />
+          }
+        >
+          <div className="space-y-3">
+            <McpServerFormFields formData={apmForm} onChange={setApmForm} lockStructure />
+            {apmSaveError ? <p className="text-xs text-accent-error">{apmSaveError}</p> : null}
+          </div>
+        </Modal>
+      )}
     </Modal>
+  )
+}
+
+interface McpServerListProps {
+  servers: McpServerInfo[]
+  expandedServers: Set<string>
+  toggleExpand: (name: string) => void
+  isServerDisabled: (name: string) => boolean
+  toggleServer: (name: string) => void
+  isToolDisabled: (serverName: string, toolName: string) => boolean
+  toggleTool: (serverName: string, toolName: string) => void
+  onEdit?: (server: McpServerInfo) => void
+}
+
+function McpServerList({
+  servers,
+  expandedServers,
+  toggleExpand,
+  isServerDisabled,
+  toggleServer,
+  isToolDisabled,
+  toggleTool,
+  onEdit,
+}: McpServerListProps) {
+  const t = useT()
+  if (servers.length === 0) return null
+  return (
+    <div className="space-y-2">
+      {servers.map((server) => {
+        const effectiveDisabled = isServerDisabled(server.name)
+        return (
+          <McpServerCard
+            key={server.name}
+            server={server}
+            expanded={expandedServers.has(server.name)}
+            onToggleExpand={toggleExpand}
+            serverToggleEnabled={!effectiveDisabled}
+            onServerToggle={() => toggleServer(server.name)}
+            tools={server.tools.map((tool) => ({
+              ...tool,
+              enabled: !isToolDisabled(server.name, tool.name),
+            }))}
+            onToolToggle={(toolName) => toggleTool(server.name, toolName)}
+            statusDot={mcpStatusDot(effectiveDisabled ? 'disabled' : server.status)}
+            statusColor={mcpStatusColor(effectiveDisabled ? 'disabled' : server.status)}
+            actions={
+              onEdit ? (
+                <button
+                  type="button"
+                  onClick={() => onEdit(server)}
+                  className="px-2 py-1 rounded text-xs font-medium text-text-muted hover:text-text-primary hover:bg-bg-primary transition-colors"
+                >
+                  {t({ en: 'Edit', fr: 'Modifier' })}
+                </button>
+              ) : null
+            }
+          />
+        )
+      })}
+    </div>
   )
 }
 

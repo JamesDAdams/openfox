@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Toggle } from '../shared/Toggle'
+import { ApmBadge } from './ApmBadge'
 import { ChevronDownIcon } from '../shared/icons'
 import { formatTokens } from '../../lib/mcp-utils'
 import type { McpServerInfo } from '../../lib/resources'
@@ -24,6 +25,8 @@ interface McpServerCardProps {
   statusColor: string
   actions?: React.ReactNode
   authPanel?: React.ReactNode
+  /** Managed elsewhere (project settings): show state, hide toggles and settings. */
+  readOnly?: boolean
 }
 
 export function McpServerCard({
@@ -38,6 +41,7 @@ export function McpServerCard({
   statusColor,
   actions,
   authPanel,
+  readOnly = false,
 }: McpServerCardProps) {
   const t = useT()
   const [expandedDescs, setExpandedDescs] = useState<Set<string>>(new Set())
@@ -48,6 +52,7 @@ export function McpServerCard({
         <div className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer" onClick={() => onToggleExpand(name)}>
           <span className={`text-sm ${statusColor}`}>{statusDot}</span>
           <span className="text-sm font-medium text-text-primary">{name}</span>
+          {server.source === 'apm' && <ApmBadge />}
           <span className="text-xs text-text-muted">{server.config.transport}</span>
           <span className="text-xs text-text-muted">
             {t({ en: '({{count}} tools)', fr: '({{count}} outils)' }, { count: tools.length })}
@@ -57,8 +62,8 @@ export function McpServerCard({
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <Toggle enabled={serverToggleEnabled} onClick={onServerToggle} label={server.name} />
-          {actions}
+          {!readOnly && <Toggle enabled={serverToggleEnabled} onClick={onServerToggle} label={server.name} />}
+          {!readOnly && actions}
           <span className="text-xs text-text-muted">{expanded ? '▲' : '▼'}</span>
         </div>
       </div>
@@ -71,7 +76,7 @@ export function McpServerCard({
             </div>
           )}
           {server.config.url && <div className="text-xs text-text-muted font-mono">{server.config.url}</div>}
-          {authPanel}
+          {!readOnly && authPanel}
           {tools.length === 0 ? (
             <div className="text-xs text-text-muted">
               {t({ en: 'No tools available', fr: 'Aucun outil disponible' })}
@@ -109,7 +114,9 @@ export function McpServerCard({
                     <span className="text-xs text-text-muted mr-2 flex-shrink-0">
                       {formatTokens(tool.estimatedTokens)}
                     </span>
-                    <Toggle enabled={tool.enabled} onClick={() => onToolToggle(tool.name)} label={tool.name} />
+                    {!readOnly && (
+                      <Toggle enabled={tool.enabled} onClick={() => onToolToggle(tool.name)} label={tool.name} />
+                    )}
                   </div>
                   {tool.description && tool.description.length > 80 && expandedDescs.has(tool.name) && (
                     <div className="text-xs text-text-muted mt-1 ml-1">{tool.description}</div>

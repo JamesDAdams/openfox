@@ -215,6 +215,7 @@ function createSessionManager(state: Record<string, any>) {
     dynamicContextChanged: false,
   }
   return {
+    getProject: vi.fn((_id: string): { autoSkills?: string[] } | undefined => undefined),
     requireSession: vi.fn(() => structuredClone(state['current'])),
     getCurrentWindowMessages: vi.fn(() => state['current'].messages ?? []),
     getContextState: vi.fn(() => ({ ...contextState })),
@@ -2022,5 +2023,188 @@ describe('runAgentTurn agent autoSkills', () => {
     expect(reminderEvent).toBeDefined()
     expect((reminderEvent![1].data as { content?: string }).content).toContain('PONYTAIL_BODY')
     vi.mocked(loadAllSkills).mockResolvedValue([])
+  })
+
+  it('emits one short skill indicator event per auto-loaded skill on the first turn', async () => {
+    const eventStore = createEventStore()
+    getEventStoreMock.mockReturnValue(eventStore)
+    getAllInstructionsMock.mockResolvedValue({ content: '', files: [] })
+    vi.mocked(loadAllSkills).mockResolvedValue([
+      {
+        metadata: { id: 'ponytail', name: 'Ponytail', description: 'Lazy', version: '1.0.0' },
+        prompt: 'PONYTAIL_BODY',
+      } as never,
+      {
+        metadata: { id: 'scripts', name: 'Scripts', description: 'Scripts', version: '1.0.0' },
+        prompt: 'SCRIPTS_BODY',
+      } as never,
+    ])
+    getToolRegistryForModeMock.mockReturnValue({ tools: [], definitions: [], execute: vi.fn() })
+    streamLLMPureMock.mockReturnValue({ kind: 'stream' })
+    consumeStreamGeneratorMock.mockResolvedValue({
+      content: 'done',
+      toolCalls: [],
+      segments: [{ type: 'text', content: 'done' }],
+      usage: { promptTokens: 5, completionTokens: 2 },
+      timing: { ttft: 1, completionTime: 1, tps: 2, prefillTps: 5 },
+      aborted: false,
+    })
+
+    const sessionManager = createSessionManager({
+      current: {
+        id: 'session-1',
+        projectId: 'project-1',
+        workdir: '/tmp/project',
+        mode: 'planner',
+        phase: 'plan',
+        isRunning: true,
+        criteria: [],
+        executionState: {},
+        messages: [],
+      },
+    })
+    sessionManager.getProject = vi.fn(() => ({ autoSkills: ['ponytail'] }))
+
+    await runAgentTurn(
+      {
+        sessionManager: sessionManager as never,
+        sessionId: 'session-1',
+        llmClient: { getModel: () => 'qwen3-32b' } as never,
+        onMessage: vi.fn(),
+      },
+      new TurnMetrics(),
+      'planner',
+      vi.fn(),
+    )
+
+    const skillEvents = eventStore.append.mock.calls.filter(([, event]) => {
+      if (event.type !== 'message.start') return false
+      const data = event.data as { messageKind?: string; metadata?: { type?: string } }
+      return data.messageKind === 'auto-prompt' && data.metadata?.type === 'skill'
+    })
+    expect(skillEvents).toHaveLength(1)
+    const data = skillEvents[0]![1].data as {
+      isSystemGenerated?: boolean
+      content: string
+      metadata: { type: string; skillId: string; skillPrompt: string }
+    }
+    expect(data.isSystemGenerated).toBe(true)
+    expect(data.metadata.skillId).toBe('ponytail')
+    expect(data.metadata.skillPrompt).toContain('PONYTAIL_BODY')
+    expect(data.content).not.toContain('PONYTAIL_BODY')
+    expect(data.content.length).toBeLessThan(100)
+    vi.mocked(loadAllSkills).mockResolvedValue([])
+  })
+
+  it('does not re-emit the skill indicator on the next turn in the same context window', async () => {
+    const eventStore = createEventStore()
+    getEventStoreMock.mockReturnValue(eventStore)
+    getAllInstructionsMock.mockResolvedValue({ content: '', files: [] })
+    vi.mocked(loadAllSkills).mockResolvedValue([
+      {
+        metadata: { id: 'ponytail', name: 'Ponytail', description: 'Lazy', version: '1.0.0' },
+        prompt: 'PONYTAIL_BODY',
+      } as never,
+    ])
+    getToolRegistryForModeMock.mockReturnValue({ tools: [], definitions: [], execute: vi.fn() })
+    streamLLMPureMock.mockReturnValue({ kind: 'stream' })
+    consumeStreamGeneratorMock.mockResolvedValue({
+      content: 'done',
+      toolCalls: [],
+      segments: [{ type: 'text', content: 'done' }],
+      usage: { promptTokens: 5, completionTokens: 2 },
+      timing: { ttft: 1, completionTime: 1, tps: 2, prefillTps: 5 },
+      aborted: false,
+    })
+
+    const sessionManager = createSessionManager({
+      current: {
+        id: 'session-1',
+        projectId: 'project-1',
+        workdir: '/tmp/project',
+        mode: 'planner',
+        phase: 'plan',
+        isRunning: true,
+        criteria: [],
+        executionState: {},
+        messages: [],
+      },
+    })
+    sessionManager.getProject = vi.fn(() => ({ autoSkills: ['ponytail'] }))
+
+    const runTurn = () =>
+      runAgentTurn(
+        {
+          sessionManager: sessionManager as never,
+          sessionId: 'session-1',
+          llmClient: { getModel: () => 'qwen3-32b' } as never,
+          onMessage: vi.fn(),
+        },
+        new TurnMetrics(),
+        'planner',
+        vi.fn(),
+      )
+
+    await runTurn()
+    await runTurn()
+
+    const skillEvents = eventStore.append.mock.calls.filter(([, event]) => {
+      if (event.type !== 'message.start') return false
+      const data = event.data as { messageKind?: string; metadata?: { type?: string } }
+      return data.messageKind === 'auto-prompt' && data.metadata?.type === 'skill'
+    })
+    expect(skillEvents).toHaveLength(1)
+    vi.mocked(loadAllSkills).mockResolvedValue([])
+  })
+
+  it('emits no skill indicator when autoSkills resolve to nothing', async () => {
+    const eventStore = createEventStore()
+    getEventStoreMock.mockReturnValue(eventStore)
+    getAllInstructionsMock.mockResolvedValue({ content: '', files: [] })
+    vi.mocked(loadAllSkills).mockResolvedValue([])
+    getToolRegistryForModeMock.mockReturnValue({ tools: [], definitions: [], execute: vi.fn() })
+    streamLLMPureMock.mockReturnValue({ kind: 'stream' })
+    consumeStreamGeneratorMock.mockResolvedValue({
+      content: 'done',
+      toolCalls: [],
+      segments: [{ type: 'text', content: 'done' }],
+      usage: { promptTokens: 5, completionTokens: 2 },
+      timing: { ttft: 1, completionTime: 1, tps: 2, prefillTps: 5 },
+      aborted: false,
+    })
+
+    const sessionManager = createSessionManager({
+      current: {
+        id: 'session-1',
+        projectId: 'project-1',
+        workdir: '/tmp/project',
+        mode: 'planner',
+        phase: 'plan',
+        isRunning: true,
+        criteria: [],
+        executionState: {},
+        messages: [],
+      },
+    })
+    sessionManager.getProject = vi.fn(() => ({ autoSkills: ['missing'] }))
+
+    await runAgentTurn(
+      {
+        sessionManager: sessionManager as never,
+        sessionId: 'session-1',
+        llmClient: { getModel: () => 'qwen3-32b' } as never,
+        onMessage: vi.fn(),
+      },
+      new TurnMetrics(),
+      'planner',
+      vi.fn(),
+    )
+
+    const skillEvents = eventStore.append.mock.calls.filter(([, event]) => {
+      if (event.type !== 'message.start') return false
+      const data = event.data as { messageKind?: string; metadata?: { type?: string } }
+      return data.messageKind === 'auto-prompt' && data.metadata?.type === 'skill'
+    })
+    expect(skillEvents).toHaveLength(0)
   })
 })

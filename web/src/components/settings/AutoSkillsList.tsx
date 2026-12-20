@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import { Toggle } from '../shared/Toggle'
 import { formatTokens } from '../../lib/mcp-utils'
 import { useT } from '../../hooks/useT'
 import { SkillFolder, useExpandedGroups } from './SkillFolder'
+import { ApmBadge } from './ApmBadge'
+import { SkillViewModal } from './SkillViewModal'
 import type { SkillInfo } from '../../lib/skills-actions'
 
 interface AutoSkillsListProps {
@@ -9,12 +12,14 @@ interface AutoSkillsListProps {
   selected: string[]
   onChange: (skillIds: string[]) => void
   disabled?: boolean
+  workdir?: string
 }
 
 /** Skill selection list grouped by skill folder, mirroring the Settings → Skills layout. */
-export function AutoSkillsList({ skills, selected, onChange, disabled = false }: AutoSkillsListProps) {
+export function AutoSkillsList({ skills, selected, onChange, disabled = false, workdir }: AutoSkillsListProps) {
   const t = useT()
   const { expandedGroups, toggleGroup } = useExpandedGroups()
+  const [viewing, setViewing] = useState<SkillInfo | null>(null)
 
   const toggleSkill = (skillId: string) => {
     if (disabled) return
@@ -30,6 +35,7 @@ export function AutoSkillsList({ skills, selected, onChange, disabled = false }:
         <div className="flex items-center gap-2">
           <span className="text-text-primary text-sm font-medium">{skill.name}</span>
           <span className="text-text-muted text-xs font-mono">{skill.id}</span>
+          {skill.apm && <ApmBadge />}
           {skill.estimatedTokens !== undefined && skill.estimatedTokens > 0 && (
             <span className="text-xs text-text-muted">
               {t({ en: '{{tokens}} tokens', fr: '{{tokens}} tokens' }, { tokens: formatTokens(skill.estimatedTokens) })}
@@ -38,7 +44,23 @@ export function AutoSkillsList({ skills, selected, onChange, disabled = false }:
         </div>
         {skill.description && <p className="text-text-muted text-xs truncate">{skill.description}</p>}
       </div>
-      <div className="flex-shrink-0">
+      <div className="flex items-center gap-1 flex-shrink-0">
+        <button
+          type="button"
+          onClick={() => setViewing(skill)}
+          aria-label={t({ en: 'View {{name}}', fr: 'Voir {{name}}' }, { name: skill.name })}
+          title={t({ en: 'View', fr: 'Voir' })}
+          className="p-1.5 rounded text-text-muted hover:text-text-primary hover:bg-bg-primary transition-colors"
+        >
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M15 12a3 3 0 11-6 0 3 3 0 016 0z M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
+            />
+          </svg>
+        </button>
         <Toggle
           enabled={selected.includes(skill.id)}
           onClick={() => toggleSkill(skill.id)}
@@ -75,6 +97,7 @@ export function AutoSkillsList({ skills, selected, onChange, disabled = false }:
         count={groupSkills.length}
         totalTokens={totalGroupTokens}
         allEnabled={allSelected}
+        apm={groupSkills.every((skill) => skill.apm === true)}
         onToggleAll={toggleGroupSelection}
         expanded={expandedGroups.has(group)}
         onToggleExpand={() => toggleGroup(group)}
@@ -114,6 +137,7 @@ export function AutoSkillsList({ skills, selected, onChange, disabled = false }:
 
   return (
     <div className="space-y-2">
+      <SkillViewModal skill={viewing} workdir={workdir} onClose={() => setViewing(null)} />
       {globalSkills.length > 0 && (
         <div className="space-y-2">
           {showHeadings && (

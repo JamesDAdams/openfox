@@ -388,7 +388,14 @@ export function emitUserMessage(
     attachments?: Attachment[] // Optional image attachments
     subAgentId?: string
     subAgentType?: string
-    metadata?: { type: string; name: string; color: string; kind?: 'definition' | 'reminder' }
+    metadata?: {
+      type: string
+      name: string
+      color: string
+      kind?: 'definition' | 'reminder'
+      skillId?: string
+      skillPrompt?: string
+    }
   },
 ): string {
   const eventStore = getEventStore()

@@ -1,12 +1,16 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { OverlayScrollbarsComponentRef } from 'overlayscrollbars-react'
 import type { DisplayItem } from './groupMessages.js'
 import { ChatMessage } from './ChatMessage'
 import { AssistantMessage } from './AssistantMessage'
+import { ActivityLine } from './ActivityLine'
+import { groupActivityTurns, type ActivityFeedItem } from './activity-turn'
 import { SubAgentContainer } from './SubAgentContainer'
 import { FeedDivider } from './FeedDivider'
 import { FEED_REVEAL_EVENT } from './feed-window'
 import { useDisplaySettings } from '../../hooks/useDisplaySettings'
+import { useSessionScope, useScopedPaneState } from '../../stores/session/session-scope'
+import type { PendingPathConfirmation } from '../../stores/session/types'
 import { useT } from '../../hooks/useT'
 
 const ITEM_CONTAINMENT_STYLE = { contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' } as const
@@ -55,11 +59,16 @@ interface ChatFeedItemsProps {
   virtualization?: boolean
 }
 
-function itemKey(item: DisplayItem): string {
+type FeedRenderItem = DisplayItem | ActivityFeedItem
+
+function itemKey(item: FeedRenderItem): string {
   if (item.type === 'context-divider') return `ctx-${item.windowSequence}`
   if (item.type === 'subagent') return item.messages[0]?.id ?? item.subAgentId
+  if (item.type === 'activity') return `activity-${item.id}`
   return item.message.id
 }
+
+const EMPTY_CONFIRMATIONS: PendingPathConfirmation[] = []
 
 export const ChatFeedItems = memo(function ChatFeedItems({
   displayItems,
@@ -75,15 +84,30 @@ export const ChatFeedItems = memo(function ChatFeedItems({
   virtualization,
 }: ChatFeedItemsProps) {
   const t = useT()
-  const totalItems = displayItems.length
-  const { feedVirtualization } = useDisplaySettings()
+  const { feedVirtualization, compactActivityLine } = useDisplaySettings()
+  const scopeId = useSessionScope()
+  const pendingConfirmations = useScopedPaneState(
+    scopeId,
+    (pane) => pane.pendingPathConfirmations,
+    (state) => state.pendingPathConfirmations,
+    EMPTY_CONFIRMATIONS,
+  )
+  const pendingIds = useMemo(
+    () => new Set((pendingConfirmations ?? []).map((c) => c.callId.replace(/-\d+$/, ''))),
+    [pendingConfirmations],
+  )
+  const items: FeedRenderItem[] = useMemo(
+    () => (compactActivityLine ? groupActivityTurns(displayItems, pendingIds) : displayItems),
+    [displayItems, compactActivityLine, pendingIds],
+  )
+  const totalItems = items.length
   const windowing = virtualization ?? feedVirtualization
   // Absolute index of the first mounted item. New items appended at the end
   // (streaming) keep the window stable — only the reveal moves it up.
   const [startIndex, setStartIndex] = useState(() => Math.max(0, totalItems - INITIAL_RENDER_COUNT))
   const [placeholderHeight, setPlaceholderHeight] = useState(DEFAULT_PLACEHOLDER_HEIGHT_PX)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
-  const prevItemCountRef = useRef(displayItems.length)
+  const prevItemCountRef = useRef(items.length)
   const userScrolledRef = useRef(false)
   const anchorRef = useRef<{ index: number; offsetTop: number } | null>(null)
   const displayStart = windowing ? startIndex : 0
@@ -149,7 +173,7 @@ export const ChatFeedItems = memo(function ChatFeedItems({
       anchorRef.current = null
       setPlaceholderHeight(DEFAULT_PLACEHOLDER_HEIGHT_PX)
     }
-    setStartIndex(Math.max(0, displayItems.length - INITIAL_RENDER_COUNT))
+    setStartIndex(Math.max(0, items.length - INITIAL_RENDER_COUNT))
     userScrolledRef.current = false
   }, [sessionId, windowing])
 
@@ -162,10 +186,10 @@ export const ChatFeedItems = memo(function ChatFeedItems({
   // scrolled into history would yank the viewport away.
   useEffect(() => {
     const prev = prevItemCountRef.current
-    prevItemCountRef.current = displayItems.length
+    prevItemCountRef.current = items.length
     if (!windowing) return
     if (!isAutoScrollActive) return
-    const length = displayItems.length
+    const length = items.length
     if (length <= prev) return
     const bulkAppend = length - prev >= BULK_APPEND_THRESHOLD
     setStartIndex((current) => {
@@ -173,16 +197,16 @@ export const ChatFeedItems = memo(function ChatFeedItems({
       if (!bulkAppend && !drifted) return current
       return Math.max(0, length - INITIAL_RENDER_COUNT)
     })
-  }, [displayItems.length, windowing, isAutoScrollActive])
+  }, [items.length, windowing, isAutoScrollActive])
 
   // Clamp when items are removed (truncation, session switch).
   useEffect(() => {
     if (!windowing) return
-    if (startIndex > 0 && startIndex >= displayItems.length) {
+    if (startIndex > 0 && startIndex >= items.length) {
       anchorRef.current = null
-      setStartIndex(Math.max(0, displayItems.length - INITIAL_RENDER_COUNT))
+      setStartIndex(Math.max(0, items.length - INITIAL_RENDER_COUNT))
     }
-  }, [displayItems.length, startIndex, windowing])
+  }, [items.length, startIndex, windowing])
 
   useLayoutEffect(() => {
     const anchor = anchorRef.current
@@ -299,7 +323,7 @@ export const ChatFeedItems = memo(function ChatFeedItems({
     return () => window.removeEventListener(FEED_REVEAL_EVENT, onRevealRequest)
   }, [windowing, captureAnchor])
 
-  const visibleItems = displayItems.slice(displayStart)
+  const visibleItems = items.slice(displayStart)
 
   return (
     <>
@@ -350,6 +374,26 @@ export const ChatFeedItems = memo(function ChatFeedItems({
                 subAgentType={item.subAgentType}
                 subAgentId={item.subAgentId}
                 isStreaming={groupIsStreaming}
+              />
+            </div>
+          )
+        }
+
+        if (item.type === 'activity') {
+          return (
+            <div
+              key={itemKey(item)}
+              data-item-index={displayIndex}
+              className="px-2 @md:px-4"
+              style={itemContainmentStyle}
+            >
+              <ActivityLine
+                turnId={item.id}
+                messages={item.messages}
+                showStats={showStats}
+                showThinking={showThinking}
+                showVerboseToolOutput={showVerboseToolOutput}
+                sessionId={sessionId ?? undefined}
               />
             </div>
           )

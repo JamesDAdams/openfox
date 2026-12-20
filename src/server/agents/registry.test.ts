@@ -372,3 +372,37 @@ describe('getDefaultAgentIds', () => {
     expect(ids).toContain('code-reviewer')
   })
 })
+
+describe('external APM-deployed agent discovery', () => {
+  it('loads claude/open-code/github agents with fallback id and maps tools', async () => {
+    const { writeFile: wf, mkdir: md } = await import('node:fs/promises')
+    await md(join(tempDir, '.claude', 'agents'), { recursive: true })
+    await md(join(tempDir, '.opencode', 'agents'), { recursive: true })
+    await md(join(tempDir, '.github', 'agents'), { recursive: true })
+    await wf(
+      join(tempDir, '.claude', 'agents', 'helper.md'),
+      '---\nname: helper\ndescription: Claude helper\ntools: Read, Grep\n---\nClaude prompt.\n',
+    )
+    await wf(
+      join(tempDir, '.opencode', 'agents', 'ops.md'),
+      '---\ndescription: OpenCode ops\nmode: subagent\ntools:\n  bash: true\n  read: true\n---\nOps prompt.\n',
+    )
+    await wf(
+      join(tempDir, '.github', 'agents', 'scout.agent.md'),
+      '---\nname: scout\ndescription: Copilot scout\ntools: [read_file, web_fetch]\n---\nScout prompt.\n',
+    )
+
+    const agents = await loadProjectAgents(tempDir)
+    const claude = agents.find((a) => a.metadata.id === 'helper')
+    const ops = agents.find((a) => a.metadata.id === 'ops')
+    const scout = agents.find((a) => a.metadata.id === 'scout')
+    expect(claude).toBeDefined()
+    expect(claude!.metadata.allowedTools).toEqual(['read_file'])
+    expect(claude!.metadata.subagent).toBe(false)
+    expect(ops).toBeDefined()
+    expect(ops!.metadata.subagent).toBe(true)
+    expect(ops!.metadata.allowedTools).toEqual(expect.arrayContaining(['run_command', 'read_file']))
+    expect(scout).toBeDefined()
+    expect(scout!.metadata.allowedTools).toEqual(['read_file', 'web_fetch'])
+  })
+})

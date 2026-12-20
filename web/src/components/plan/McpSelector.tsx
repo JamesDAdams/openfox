@@ -5,20 +5,22 @@ import { Toggle } from '../shared/Toggle'
 import { useT } from '../../hooks/useT'
 import { useSessionStore } from '../../stores/session'
 import { useResource } from '../../hooks/useResource'
-import { mcpServersResource } from '../../lib/resources'
+import { projectMcpServersResource } from '../../lib/resources'
 import { mcpStatusColor, mcpStatusDot, formatTokens } from '../../lib/mcp-utils'
 import { authFetch } from '../../lib/api'
 import { useClickOutside } from '../../hooks/useClickOutside'
 import { useIsTouchDevice } from '../../hooks/useIsTouchDevice'
 import { DropdownPanel } from '../shared/DropdownPanel'
+import { ApmBadge } from '../settings/ApmBadge'
 
 export function McpSelector() {
   const t = useT()
   const isTouch = useIsTouchDevice()
-  const { data: serversData, refresh: refreshServers } = useResource(mcpServersResource)
-  const servers = serversData ?? []
   const currentSession = useSessionStore((s) => s.currentSession)
   const sessionId = currentSession?.id
+  const workdir = currentSession?.workdir
+  const { data: serversData, refresh: refreshServers } = useResource(projectMcpServersResource, workdir ?? '')
+  const servers = serversData ?? []
   const [isOpen, setIsOpen] = useState(false)
   const [toggleError, setToggleError] = useState<string | null>(null)
   const [togglingServers, setTogglingServers] = useState<Set<string>>(new Set())
@@ -149,6 +151,7 @@ export function McpSelector() {
                             {mcpStatusDot(effectiveDisabled ? 'disabled' : server.status)}
                           </span>
                           <span className="text-sm font-medium text-text-primary truncate">{server.name}</span>
+                          {server.source === 'apm' && <ApmBadge />}
                         </div>
                         <div className="flex items-center gap-2 text-xs text-text-muted ml-3.5">
                           <span>

@@ -161,10 +161,13 @@ interface ServerEntry {
   client: Client | undefined
   transport: Transport | null
   state: McpServerState
+  projectWorkdir?: string | undefined
+  source?: 'config' | 'apm' | undefined
 }
 
 export class McpManager {
   private servers = new Map<string, ServerEntry>()
+  private projectServers = new Map<string, Map<string, ServerEntry>>()
   private onServersChanged: (() => void) | undefined
   private onToolsDiscovered: ((serverName: string, tools: CachedToolInfo[]) => void) | undefined
 
@@ -173,31 +176,75 @@ export class McpManager {
     this.onToolsDiscovered = options?.onToolsDiscovered
   }
 
-  async addServer(name: string, config: McpServerConfig): Promise<void> {
-    if (this.servers.has(name)) {
+  private getBucket(projectWorkdir?: string, create = false): Map<string, ServerEntry> | undefined {
+    if (!projectWorkdir) return this.servers
+    let bucket = this.projectServers.get(projectWorkdir)
+    if (!bucket && create) {
+      bucket = new Map<string, ServerEntry>()
+      this.projectServers.set(projectWorkdir, bucket)
+    }
+    return bucket
+  }
+
+  private makeState(
+    entry: Pick<ServerEntry, 'config' | 'projectWorkdir' | 'source'>,
+    name: string,
+    status: McpServerState['status'],
+    tools: McpToolInfo[],
+    estimatedTokens: number,
+    error?: string,
+  ): McpServerState {
+    return {
+      name,
+      config: entry.config,
+      status,
+      tools,
+      estimatedTokens,
+      ...(error !== undefined ? { error } : {}),
+      ...(entry.projectWorkdir !== undefined ? { projectWorkdir: entry.projectWorkdir } : {}),
+      ...(entry.source !== undefined ? { source: entry.source } : {}),
+    }
+  }
+
+  async addServer(
+    name: string,
+    config: McpServerConfig,
+    options?: { projectWorkdir?: string | undefined; source?: 'config' | 'apm' | undefined },
+  ): Promise<void> {
+    const bucket = this.getBucket(options?.projectWorkdir, true)!
+    if (bucket.has(name)) {
       throw new Error(`MCP server '${name}' already exists`)
     }
-    const state: McpServerState = { name, config, status: 'disconnected', tools: [], estimatedTokens: 0 }
-    this.servers.set(name, { config, client: undefined, transport: null, state })
-    await this.connectServer(name)
+    const base = {
+      config,
+      ...(options?.projectWorkdir !== undefined ? { projectWorkdir: options.projectWorkdir } : {}),
+      ...(options?.source !== undefined ? { source: options.source } : {}),
+    }
+    const state = this.makeState(base, name, 'disconnected', [], 0)
+    bucket.set(name, { ...base, client: undefined, transport: null, state })
+    await this.connectServer(name, options?.projectWorkdir)
   }
 
-  removeServer(name: string): void {
-    const entry = this.servers.get(name)
-    if (entry) {
-      this.disconnectServer(name)
-      this.servers.delete(name)
+  removeServer(name: string, projectWorkdir?: string): void {
+    const bucket = this.getBucket(projectWorkdir)
+    const entry = bucket?.get(name)
+    if (entry && bucket) {
+      void this.disconnectServer(name, projectWorkdir)
+      bucket.delete(name)
+      if (projectWorkdir && bucket.size === 0) {
+        this.projectServers.delete(projectWorkdir)
+      }
     }
   }
 
-  async connectServer(name: string): Promise<void> {
-    const entry = this.servers.get(name)
+  async connectServer(name: string, projectWorkdir?: string): Promise<void> {
+    const entry = this.getBucket(projectWorkdir)?.get(name)
     if (!entry) return
 
     let client: Client | undefined
     let transport: Transport | null = null
     try {
-      await this.disconnectServer(name)
+      await this.disconnectServer(name, projectWorkdir)
 
       client = new Client({ name: 'openfox-mcp', version: '2.0.0' })
 
@@ -286,7 +333,7 @@ export class McpManager {
 
       entry.client = client
       entry.transport = transport
-      entry.state = { name, config: entry.config, status: 'connected', tools, estimatedTokens: totalTokens }
+      entry.state = this.makeState(entry, name, 'connected', tools, totalTokens)
 
       // A server that dies after a successful handshake must not keep a dead client around:
       // clear it on close so tool calls fail immediately (`is not connected`) instead of
@@ -298,27 +345,29 @@ export class McpManager {
         entry.client = undefined
         entry.transport = null
         const previous = entry.state
-        entry.state = {
+        entry.state = this.makeState(
+          entry,
           name,
-          config: entry.config,
-          status: 'error',
-          tools: previous.tools,
-          estimatedTokens: previous.estimatedTokens,
-          error: 'Connection closed',
-        }
+          'error',
+          previous.tools,
+          previous.estimatedTokens,
+          'Connection closed',
+        )
         logger.warn('MCP server connection closed', { name })
         this.onServersChanged?.()
       }
 
-      // Update cache with raw tool definitions (without enabled state)
-      const cachedTools: CachedToolInfo[] = tools.map((t) => ({
-        name: t.name,
-        ...(t.description ? { description: t.description } : {}),
-        inputSchema: t.inputSchema,
-        estimatedTokens: t.estimatedTokens,
-      }))
-      entry.config.cachedTools = cachedTools
-      this.onToolsDiscovered?.(name, cachedTools)
+      // Update cache with raw tool definitions (without enabled state) for global config servers
+      if (!entry.projectWorkdir && entry.source !== 'apm') {
+        const cachedTools: CachedToolInfo[] = tools.map((t) => ({
+          name: t.name,
+          ...(t.description ? { description: t.description } : {}),
+          inputSchema: t.inputSchema,
+          estimatedTokens: t.estimatedTokens,
+        }))
+        entry.config.cachedTools = cachedTools
+        this.onToolsDiscovered?.(name, cachedTools)
+      }
 
       logger.info('Connected to MCP server', { name, toolCount: tools.length })
       this.onServersChanged?.()
@@ -341,16 +390,16 @@ export class McpManager {
           estimatedTokens: t.estimatedTokens,
         }))
         const totalTokens = tools.filter((t) => t.enabled).reduce((sum, t) => sum + t.estimatedTokens, 0)
-        entry.state = { name, config: entry.config, status: 'error', tools, estimatedTokens: totalTokens, error: msg }
+        entry.state = this.makeState(entry, name, 'error', tools, totalTokens, msg)
       } else {
-        entry.state = { name, config: entry.config, status: 'error', tools: [], estimatedTokens: 0, error: msg }
+        entry.state = this.makeState(entry, name, 'error', [], 0, msg)
       }
       this.onServersChanged?.()
     }
   }
 
-  async disconnectServer(name: string): Promise<void> {
-    const entry = this.servers.get(name)
+  async disconnectServer(name: string, projectWorkdir?: string): Promise<void> {
+    const entry = this.getBucket(projectWorkdir)?.get(name)
     if (!entry) return
     // Detach first so the client's onclose handler (which reports a dropped connection)
     // does not treat a deliberate disconnect as an unexpected error.
@@ -367,27 +416,58 @@ export class McpManager {
     } catch {
       /* ignore close errors */
     }
-    entry.state = { name, config: entry.config, status: 'disconnected', tools: [], estimatedTokens: 0 }
+    entry.state = this.makeState(entry, name, 'disconnected', [], 0)
   }
 
   async disconnectAll(): Promise<void> {
     for (const name of this.servers.keys()) {
       await this.disconnectServer(name)
     }
+    for (const [workdir, bucket] of this.projectServers.entries()) {
+      for (const name of bucket.keys()) {
+        await this.disconnectServer(name, workdir)
+      }
+    }
   }
 
-  async reconnectServer(name: string): Promise<void> {
-    await this.connectServer(name)
+  async reconnectServer(name: string, projectWorkdir?: string): Promise<void> {
+    await this.connectServer(name, projectWorkdir)
   }
 
-  getServer(name: string): McpServerState | undefined {
+  getServer(name: string, projectWorkdir?: string): McpServerState | undefined {
+    if (projectWorkdir) {
+      const scoped = this.projectServers.get(projectWorkdir)?.get(name)?.state
+      if (scoped) return scoped
+    }
     return this.servers.get(name)?.state
   }
 
-  getAllServers(): McpServerState[] {
-    return Array.from(this.servers.values())
-      .map((e) => e.state)
-      .sort((a, b) => a.name.localeCompare(b.name))
+  getAllServers(projectWorkdir?: string): McpServerState[] {
+    const merged = new Map<string, McpServerState>()
+    for (const [name, entry] of this.servers.entries()) {
+      merged.set(name, entry.state)
+    }
+    if (projectWorkdir) {
+      const bucket = this.projectServers.get(projectWorkdir)
+      if (bucket) {
+        for (const [name, entry] of bucket.entries()) {
+          merged.set(name, entry.state)
+        }
+      }
+    }
+    return Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  getAllProjectServers(): Array<{ projectWorkdir: string; state: McpServerState }> {
+    const list: Array<{ projectWorkdir: string; state: McpServerState }> = []
+    for (const [projectWorkdir, bucket] of this.projectServers.entries()) {
+      for (const entry of bucket.values()) {
+        list.push({ projectWorkdir, state: entry.state })
+      }
+    }
+    return list.sort(
+      (a, b) => a.projectWorkdir.localeCompare(b.projectWorkdir) || a.state.name.localeCompare(b.state.name),
+    )
   }
 
   private *iterEnabledServers(override?: { disabledServers?: string[] }): Generator<ServerEntry> {
@@ -424,8 +504,11 @@ export class McpManager {
     toolName: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
+    projectWorkdir?: string,
   ): Promise<{ success: boolean; output?: string; error?: string }> {
-    const entry = this.servers.get(serverName)
+    const entry =
+      (projectWorkdir ? this.projectServers.get(projectWorkdir)?.get(serverName) : undefined) ??
+      this.servers.get(serverName)
     if (!entry) return { success: false, error: `MCP server '${serverName}' not found` }
 
     if (!entry.client) return { success: false, error: `MCP server '${serverName}' is not connected` }
@@ -482,8 +565,10 @@ export class McpManager {
     }
   }
 
-  async setToolEnabled(serverName: string, toolName: string, enabled: boolean): Promise<void> {
-    const entry = this.servers.get(serverName)
+  async setToolEnabled(serverName: string, toolName: string, enabled: boolean, projectWorkdir?: string): Promise<void> {
+    const entry =
+      (projectWorkdir ? this.projectServers.get(projectWorkdir)?.get(serverName) : undefined) ??
+      this.servers.get(serverName)
     if (!entry) throw new Error(`MCP server '${serverName}' not found`)
     const tool = entry.state.tools.find((t) => t.name === toolName)
     if (!tool) throw new Error(`Tool '${toolName}' not found on server '${serverName}'`)

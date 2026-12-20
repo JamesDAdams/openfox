@@ -525,6 +525,8 @@ export interface Message {
     kind?: 'definition' | 'reminder'
     branchName?: string
     workspaceName?: string
+    skillId?: string
+    skillPrompt?: string
   } // For auto-prompt messages
 }
 

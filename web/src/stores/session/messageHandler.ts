@@ -40,8 +40,16 @@ import type { AgentType } from '../notifications'
 import type { SessionState, PendingQuestion, SessionPane } from './types'
 import { handleGlobalSoundEffects, resolveAgentType } from './sounds'
 import { getBuffer, scheduleStreamingFlush, cancelStreamingFlush } from './streamingBuffer'
-import { snapshot } from '../../lib/resourceCache'
-import { mcpServersResource, settingResource, SETTINGS_KEYS, type McpServerInfo } from '../../lib/resources'
+import { snapshot, refreshPrefix } from '../../lib/resourceCache'
+import {
+  apmStatusResource,
+  mcpServersResource,
+  refreshItemResources,
+  settingResource,
+  SETTINGS_KEYS,
+  type McpServerInfo,
+} from '../../lib/resources'
+import type { ApmChangedPayload } from '@shared/apm.js'
 import {
   emptyPane,
   paneFromFlat,
@@ -1208,7 +1216,17 @@ export function handleServerMessage(
         // converges without a refetch (and no refetch storm).
         mcpServersResource.write(sorted)
       }
+      refreshPrefix('mcp:servers:')
       window.dispatchEvent(new CustomEvent('mcp-servers-changed'))
+      break
+    }
+    case 'apm.changed': {
+      const payload = message.payload as ApmChangedPayload
+      if (payload?.status) {
+        apmStatusResource.write(payload.status, payload.scope, payload.workdir)
+      }
+      refreshItemResources(['skills', 'agents', 'mcpServers'])
+      refreshPrefix('mcp:servers:')
       break
     }
 

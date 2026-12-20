@@ -6,7 +6,7 @@ import { render, screen, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { McpSelector } from './McpSelector'
 import { clearCache } from '../../lib/resourceCache'
-import { mcpServersResource } from '../../lib/resources'
+import { projectMcpServersResource } from '../../lib/resources'
 
 // State shared between mock and tests
 let mockServers: Array<{
@@ -89,7 +89,7 @@ describe('McpSelector server toggle isolation', () => {
     ]
     sessionDisabledServers = []
     clearCache()
-    mcpServersResource.write(mockServers)
+    projectMcpServersResource.write(mockServers, '')
   })
   afterEach(() => {
     cleanup()

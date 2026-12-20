@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 const { mockStoreState, mockUpdateProject, mockWsSend, mockAuthFetch } = vi.hoisted(() => {
@@ -27,7 +27,8 @@ const { mockDefaultAgents, mockUserAgents, mockProjectAgents, mockRefreshAgents 
 }))
 
 vi.mock('../../hooks/useResource', async () => {
-  const { workspaceConfigResource, mcpServersResource, skillsResource } = await import('../../lib/resources')
+  const resources = await import('../../lib/resources')
+  const { workspaceConfigResource, mcpServersResource, skillsResource } = resources
   return {
     useResource: vi.fn((res: unknown) => {
       if (res === skillsResource) {
@@ -88,6 +89,24 @@ vi.mock('../../lib/api', () => ({
 
 vi.mock('../../lib/ws', () => ({
   wsClient: { send: mockWsSend },
+}))
+
+const mockPluginSettingsTabs = vi.hoisted(() => ({ tabs: [] as any[] }))
+
+vi.mock('../../hooks/usePlugins', () => ({
+  usePlugins: () => ({
+    contributions: { settingsTabs: mockPluginSettingsTabs.tabs, dangerLevels: [] },
+    plugins: [],
+    loading: false,
+    error: undefined,
+    refresh: vi.fn(),
+  }),
+}))
+
+vi.mock('./PluginSettingsTabContent', () => ({
+  PluginSettingsTabContent: ({ tab, project }: any) => (
+    <div data-testid="plugin-settings-tab-content" data-tab={tab.id} data-project={project?.id} />
+  ),
 }))
 
 vi.mock('../shared/SelfContainedModal', () => ({
@@ -157,12 +176,14 @@ afterEach(cleanup)
 describe('ProjectSettingsModal', () => {
   it('renders the workspace root directory field', () => {
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     expect(screen.getByText('Workspace Root Directory')).toBeTruthy()
   })
 
   it('renders a text input for the root directory path', () => {
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const input = screen.getByPlaceholderText('/absolute/or/relative/path')
     expect(input).toBeTruthy()
@@ -173,6 +194,7 @@ describe('ProjectSettingsModal', () => {
     mockStoreState.config = { rootDir: '/custom/workspaces', setup: [] }
 
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const input = screen.getByPlaceholderText('/absolute/or/relative/path') as HTMLInputElement
     expect(input.value).toBe('/custom/workspaces')
@@ -180,6 +202,7 @@ describe('ProjectSettingsModal', () => {
 
   it('clears rootDir field when config has no rootDir', () => {
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const input = screen.getByPlaceholderText('/absolute/or/relative/path') as HTMLInputElement
     expect(input.value).toBe('')
@@ -202,6 +225,7 @@ describe('ProjectSettingsModal', () => {
     const user = userEvent.setup()
 
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const input = screen.getByPlaceholderText('/absolute/or/relative/path')
     await user.type(input, '/my/custom/path')
@@ -216,6 +240,7 @@ describe('ProjectSettingsModal', () => {
     const user = userEvent.setup()
 
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const setupInput = screen.getByPlaceholderText('npm install --prefer-offline')
     await user.type(setupInput, 'npm install')
@@ -232,6 +257,7 @@ describe('ProjectSettingsModal', () => {
     const user = userEvent.setup()
 
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const setupInput = screen.getByPlaceholderText('npm install --prefer-offline')
     await user.clear(setupInput)
@@ -406,6 +432,7 @@ describe('ProjectSettingsModal — rootDir validation (Criterion 0 & 1)', () => 
     mockStoreState.config = { rootDir: '/old/path', setup: [] }
 
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const input = screen.getByPlaceholderText('/absolute/or/relative/path')
     await user.clear(input)
@@ -431,6 +458,7 @@ describe('ProjectSettingsModal — rootDir validation (Criterion 0 & 1)', () => 
     mockStoreState.config = { rootDir: '/old/path', setup: [] }
 
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const input = screen.getByPlaceholderText('/absolute/or/relative/path')
     await user.clear(input)
@@ -455,6 +483,7 @@ describe('ProjectSettingsModal — rootDir validation (Criterion 0 & 1)', () => 
     mockStoreState.config = { rootDir: '/old/path', setup: [] }
 
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const input = screen.getByPlaceholderText('/absolute/or/relative/path')
     await user.clear(input)
@@ -485,6 +514,7 @@ describe('ProjectSettingsModal — rootDir validation (Criterion 0 & 1)', () => 
     mockStoreState.config = { rootDir: '/old/path', setup: [] }
 
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const input = screen.getByPlaceholderText('/absolute/or/relative/path')
     await user.clear(input)
@@ -518,6 +548,7 @@ describe('ProjectSettingsModal — rootDir validation (Criterion 0 & 1)', () => 
     mockStoreState.config = { rootDir: '/old/path', setup: [] }
 
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const input = screen.getByPlaceholderText('/absolute/or/relative/path')
     await user.clear(input)
@@ -552,6 +583,7 @@ describe('ProjectSettingsModal — rootDir validation (Criterion 0 & 1)', () => 
     mockStoreState.config = { rootDir: '/old/path', setup: [] }
 
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const input = screen.getByPlaceholderText('/absolute/or/relative/path')
     await user.clear(input)
@@ -585,6 +617,7 @@ describe('ProjectSettingsModal — rootDir validation (Criterion 0 & 1)', () => 
     mockStoreState.config = { rootDir: '/old/path', setup: [] }
 
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const input = screen.getByPlaceholderText('/absolute/or/relative/path')
     await user.clear(input)
@@ -621,6 +654,7 @@ describe('ProjectSettingsModal — rootDir validation (Criterion 0 & 1)', () => 
     mockStoreState.config = { rootDir: '/old/path', setup: [] }
 
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const input = screen.getByPlaceholderText('/absolute/or/relative/path')
     await user.clear(input)
@@ -641,6 +675,7 @@ describe('ProjectSettingsModal — rootDir validation (Criterion 0 & 1)', () => 
     mockStoreState.config = { rootDir: '/old/path', setup: [] }
 
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }))
 
     const input = screen.getByPlaceholderText('/absolute/or/relative/path')
     await user.clear(input)
@@ -660,6 +695,7 @@ describe('ProjectSettingsModal — auto-loaded skills', () => {
   it('toggles a skill and saves autoSkills with the project', async () => {
     const user = userEvent.setup()
     render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Skills' }))
 
     expect(screen.getByText('Ponytail')).toBeTruthy()
     expect(screen.queryByText('Disabled')).toBeNull()
@@ -677,8 +713,59 @@ describe('ProjectSettingsModal — auto-loaded skills', () => {
     render(
       <ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={{ ...defaultProject, autoSkills: ['scripts'] }} />,
     )
+    fireEvent.click(screen.getByRole('tab', { name: 'Skills' }))
 
     expect(screen.getByRole('switch', { name: 'Auto-load Scripts' }).getAttribute('aria-checked')).toBe('true')
     expect(screen.getByRole('switch', { name: 'Auto-load Ponytail' }).getAttribute('aria-checked')).toBe('false')
+  })
+})
+
+describe('ProjectSettingsModal — plugin settings tabs', () => {
+  afterEach(() => {
+    mockPluginSettingsTabs.tabs = []
+  })
+
+  it('shows project-scoped plugin settings tabs and renders the active one', () => {
+    mockPluginSettingsTabs.tabs = [
+      {
+        id: 'multirepo-project',
+        pluginId: 'openfox-multirepo-plugin',
+        scope: 'project',
+        label: { en: 'Multi-Repo', fr: 'Multi-Dépôts' },
+        content: [],
+      },
+      { id: 'global-only', pluginId: 'other-plugin', label: { en: 'Global Only', fr: 'Global Only' }, content: [] },
+    ]
+
+    render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+
+    const tab = screen.getByRole('tab', { name: 'Multi-Repo' })
+    expect(tab).toBeTruthy()
+    expect(screen.queryByRole('tab', { name: 'Global Only' })).toBeNull()
+
+    fireEvent.click(tab)
+
+    const content = screen.getByTestId('plugin-settings-tab-content')
+    expect(content.getAttribute('data-tab')).toBe('multirepo-project')
+    expect(content.getAttribute('data-project')).toBe(defaultProject.id)
+  })
+
+  it('keeps the selected tab when the project prop is refreshed', () => {
+    mockPluginSettingsTabs.tabs = [
+      {
+        id: 'multirepo-project',
+        pluginId: 'openfox-multirepo-plugin',
+        scope: 'project',
+        label: { en: 'Multi-Repo', fr: 'Multi-Dépôts' },
+        content: [],
+      },
+    ]
+
+    const { rerender } = render(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={defaultProject} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Multi-Repo' }))
+    rerender(<ProjectSettingsModal isOpen={true} onClose={vi.fn()} project={{ ...defaultProject }} />)
+
+    expect(screen.getByRole('tab', { name: 'Multi-Repo' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByTestId('plugin-settings-tab-content')).toBeTruthy()
   })
 })

@@ -310,6 +310,8 @@ export interface PluginSettingsTab {
   label: LocalizedString
   icon?: string
   order?: number
+  /** Which settings modal shows the tab. Defaults to `'global'`. */
+  scope?: PluginSettingScope
   content: DeclarativeNode[]
 }
 

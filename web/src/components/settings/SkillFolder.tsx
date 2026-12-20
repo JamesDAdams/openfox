@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Toggle } from '../shared/Toggle'
 import { formatTokens } from '../../lib/mcp-utils'
 import { useT } from '../../hooks/useT'
+import { ApmBadge } from './ApmBadge'
 
 export function useExpandedGroups() {
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set())
@@ -21,6 +22,8 @@ interface SkillFolderProps {
   count: number
   totalTokens: number
   allEnabled: boolean
+  /** Every skill in the folder was deployed by APM. */
+  apm?: boolean
   onToggleAll: () => void
   onToggleExpand: () => void
   expanded: boolean
@@ -33,6 +36,7 @@ export function SkillFolder({
   count,
   totalTokens,
   allEnabled,
+  apm = false,
   onToggleAll,
   onToggleExpand,
   expanded,
@@ -47,6 +51,7 @@ export function SkillFolder({
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <span className="text-sm font-medium text-text-primary">{group}</span>
+          {apm && <ApmBadge />}
           <span className="text-xs text-text-muted">
             {t(
               {

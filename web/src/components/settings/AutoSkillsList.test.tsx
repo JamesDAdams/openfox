@@ -77,3 +77,21 @@ describe('AutoSkillsList — global vs project sections', () => {
     expect(screen.queryByText('Project')).toBeNull()
   })
 })
+
+describe('AutoSkillsList — skill viewer', () => {
+  it('opens a read-only view of the skill prompt from the eye button', async () => {
+    const user = userEvent.setup()
+    const { skillResource } = await import('../../lib/resources')
+    const spy = vi.spyOn(skillResource, 'refresh').mockResolvedValue({
+      metadata: { id: 'handoff', name: 'HANDOFF', description: 'handoff desc', version: '1.0.0' },
+      prompt: 'Handoff prompt body',
+    })
+    render(<AutoSkillsList skills={[skill('handoff')]} selected={[]} onChange={vi.fn()} workdir="/repo" />)
+
+    await user.click(screen.getByRole('button', { name: 'View HANDOFF' }))
+
+    await screen.findByDisplayValue('Handoff prompt body')
+    expect(spy).toHaveBeenCalledWith('handoff', '/repo')
+    spy.mockRestore()
+  })
+})

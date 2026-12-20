@@ -10,6 +10,7 @@ export interface AgentInfo {
   allowedTools: string[]
   color?: string
   results?: string[]
+  apm?: boolean
 }
 
 export interface AgentFull {

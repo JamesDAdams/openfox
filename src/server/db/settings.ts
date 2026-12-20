@@ -28,6 +28,7 @@ export const SETTINGS_KEYS = {
   DISPLAY_DEFER_CODE_HIGHLIGHT_WHILE_STREAMING: 'display.deferCodeHighlightWhileStreaming',
   DISPLAY_SHOW_TOOL_CALL_STREAMING: 'display.showToolCallStreaming',
   DISPLAY_FEED_VIRTUALIZATION: 'display.feedVirtualization',
+  DISPLAY_COMPACT_ACTIVITY_LINE: 'display.compactActivityLine',
   DISPLAY_MODEL_SELECTOR_HEIGHT: 'display.modelSelectorHeight',
   DISPLAY_COLLAPSE_PROVIDERS_BY_DEFAULT: 'display.collapseProvidersByDefault',
   DISPLAY_COLLAPSE_FAVORITES_BY_DEFAULT: 'display.collapseFavoritesByDefault',
@@ -66,6 +67,9 @@ export const SETTINGS_KEYS = {
   VSCODE_REMOTE_PREFIX: 'editor.vscodeRemotePrefix',
   UPDATE_CHANNEL: 'update.channel',
   UPDATE_CHECK_INTERVAL: 'update.checkInterval',
+  APM_GLOBAL_AUTO_UPDATE: 'apm.global.autoUpdate',
+  APM_GLOBAL_LAST_CHECK_AT: 'apm.global.lastCheckedAt',
+  APM_GLOBAL_LAST_UPDATE_AT: 'apm.global.lastUpdatedAt',
 } as const
 
 export const SETTINGS_DEFAULTS: Record<string, string> = {
@@ -91,6 +95,7 @@ export const SETTINGS_DEFAULTS: Record<string, string> = {
   [SETTINGS_KEYS.DISPLAY_DEFER_CODE_HIGHLIGHT_WHILE_STREAMING]: 'false',
   [SETTINGS_KEYS.DISPLAY_SHOW_TOOL_CALL_STREAMING]: 'false',
   [SETTINGS_KEYS.DISPLAY_FEED_VIRTUALIZATION]: 'true',
+  [SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE]: 'false',
   [SETTINGS_KEYS.DISPLAY_MODEL_SELECTOR_HEIGHT]: 'default',
   [SETTINGS_KEYS.DISPLAY_COLLAPSE_PROVIDERS_BY_DEFAULT]: 'false',
   [SETTINGS_KEYS.DISPLAY_COLLAPSE_FAVORITES_BY_DEFAULT]: 'false',
@@ -129,6 +134,9 @@ export const SETTINGS_DEFAULTS: Record<string, string> = {
   [SETTINGS_KEYS.VSCODE_REMOTE_PREFIX]: '',
   [SETTINGS_KEYS.UPDATE_CHANNEL]: 'stable',
   [SETTINGS_KEYS.UPDATE_CHECK_INTERVAL]: '1h',
+  [SETTINGS_KEYS.APM_GLOBAL_AUTO_UPDATE]: 'false',
+  [SETTINGS_KEYS.APM_GLOBAL_LAST_CHECK_AT]: '',
+  [SETTINGS_KEYS.APM_GLOBAL_LAST_UPDATE_AT]: '',
   [SETTINGS_KEYS.PROXY_AUTO_DETECT]: 'false',
 }
 

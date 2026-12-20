@@ -22,6 +22,7 @@ export interface SkillDefinition {
   entrypoint?: string
   directory?: string
   source?: SkillSource
+  apm?: boolean
   legacy?: boolean
   warnings?: string[]
 }
