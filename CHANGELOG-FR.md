@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## 3.10.1 - 2026-12-20
+
+### Fonctionnalités
+
+- **Serveurs MCP par projet dans `.openfox/mcp.json`** — les serveurs déclarés dans le `.openfox/mcp.json` d’un projet sont désormais chargés comme serveurs MCP propres au projet et apparaissent dans Paramètres du projet → Serveurs MCP.
+
+### Corrections de bugs
+
+- **Ajouter, modifier et supprimer des serveurs MCP de projet à la main** — Paramètres du projet → Serveurs MCP est toujours visible et gagne un bouton **Ajouter un serveur** ainsi que les actions Modifier et Supprimer, écrivant dans `.openfox/mcp.json`.
+
 ## 3.10.0 - 2026-12-20
 
 ### Fonctionnalités

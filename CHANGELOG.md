@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.10.1 - 2026-12-20
+
+### Features
+
+- **Project-level MCP servers in `.openfox/mcp.json`** — servers declared in a project's `.openfox/mcp.json` are now loaded as project-scoped MCP servers and appear in Project Settings → MCP Servers.
+
+### Bug Fixes
+
+- **Add, edit and remove project MCP servers by hand** — Project Settings → MCP Servers is always shown and gains an **Add Server** button plus Edit and Remove actions, writing to `.openfox/mcp.json`.
+
 ## 3.10.0 - 2026-12-20
 
 ### Features
