@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.11.4 - 2026-12-21
+
+### Corrections de bugs
+
+- **Suppression d’un paquet APM** — supprimer un paquet APM n’échoue plus avec « Ambiguous dependency » quand `apm.yml` contient deux déclarations du même paquet ; réinstaller un paquet avec une autre référence remplace l’ancienne déclaration au lieu d’en ajouter une seconde.
+
 ## 3.11.3 - 2026-12-21
 
 ### Corrections de bugs

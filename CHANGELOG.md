@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.11.4 - 2026-12-21
+
+### Bug Fixes
+
+- **APM package removal** — removing an APM package no longer fails with "Ambiguous dependency" when `apm.yml` holds two declarations of it; re-installing a package with another ref replaces the old declaration instead of adding a second one.
+
 ## 3.11.3 - 2026-12-21
 
 ### Bug Fixes
