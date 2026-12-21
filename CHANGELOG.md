@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.11.2 - 2026-12-21
+
+### Bug Fixes
+
+- **APM installs with an unknown git ref** — installing a self-hosted APM package whose `#ref` does not exist on the remote now falls back to the repository's default branch instead of failing.
+
 ## 3.11.1 - 2026-12-21
 
 ### Bug Fixes

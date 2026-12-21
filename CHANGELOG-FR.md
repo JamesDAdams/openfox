@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.11.2 - 2026-12-21
+
+### Corrections de bugs
+
+- **Installation APM avec une référence git inconnue** — installer un paquet APM auto-hébergé dont le `#ref` n’existe pas sur le dépôt distant retombe désormais sur la branche par défaut au lieu d’échouer.
+
 ## 3.11.1 - 2026-12-21
 
 ### Corrections de bugs
