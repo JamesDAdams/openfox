@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.11.0 - 2026-12-21
+
+### Features
+
+- **Install an APM package from a link** — opening OpenFox with `?apmInstall=<repoRef>[&apmName=<label>]` shows a modal to install the package into any OpenFox project or globally.
+
 ## 3.10.1 - 2026-12-20
 
 ### Features

@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.11.0 - 2026-12-21
+
+### Fonctionnalités
+
+- **Installer un paquet APM depuis un lien** — ouvrir OpenFox avec `?apmInstall=<repoRef>[&apmName=<label>]` affiche une modal permettant d’installer le paquet dans n’importe quel projet OpenFox ou globalement.
+
 ## 3.10.1 - 2026-12-20
 
 ### Fonctionnalités
