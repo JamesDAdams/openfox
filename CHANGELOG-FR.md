@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## 3.11.3 - 2026-12-21
+
+### Corrections de bugs
+
+- **Mode Partiel des outils MCP dans l’éditeur d’agent** — passer le sélecteur d’outils MCP sur Partiel ne fait plus planter l’interface web.
+- **Invite d’agent entièrement visible** — la zone de texte de l’invite de l’éditeur d’agent s’agrandit avec son contenu au lieu de défiler dans une boîte à hauteur fixe.
+
 ## 3.11.2 - 2026-12-21
 
 ### Corrections de bugs

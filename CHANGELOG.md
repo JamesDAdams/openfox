@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.11.3 - 2026-12-21
+
+### Bug Fixes
+
+- **MCP tools Partial mode in the agent editor** — switching the MCP tools selector to Partial no longer crashes the web UI.
+- **Agent prompt fully visible** — the agent editor prompt textarea grows with its content instead of scrolling inside a fixed-height box.
+
 ## 3.11.2 - 2026-12-21
 
 ### Bug Fixes
