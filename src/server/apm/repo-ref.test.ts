@@ -45,6 +45,7 @@ describe('resolveSelfHostedRepoRef', () => {
       const resolved = await resolveSelfHostedRepoRef(
         'https://git.example.com/gtec/gtec-mobile/mobile-ai/-/tree/main/common',
         async () => true,
+        async () => true,
       )
       expect(resolved).toMatchObject({
         git: 'ssh://git@git.example.com/gtec/gtec-mobile/mobile-ai.git',
@@ -70,11 +71,32 @@ describe('resolveSelfHostedRepoRef', () => {
       const resolved = await resolveSelfHostedRepoRef(
         'git.ra1.intra.groupama.fr/gtec/gtec-mobile/mobile-ai/common#common-v1.0.0',
         async (sshUrl) => sshUrl === 'ssh://git@git.ra1.intra.groupama.fr/gtec/gtec-mobile/mobile-ai.git',
+        async () => true,
       )
       expect(resolved).toEqual({
         git: 'ssh://git@git.ra1.intra.groupama.fr/gtec/gtec-mobile/mobile-ai.git',
         path: 'common',
         ref: 'common-v1.0.0',
+        host: 'git.ra1.intra.groupama.fr',
+      })
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  })
+
+  it('drops a missing ref so the install falls back to the default branch', async () => {
+    const realFetch = globalThis.fetch
+    globalThis.fetch = (async () =>
+      new Response('{}', { status: 401, headers: { 'x-gitlab-meta': '{"version":"1"}' } })) as typeof fetch
+    try {
+      const resolved = await resolveSelfHostedRepoRef(
+        'git.ra1.intra.groupama.fr/gtec/gtec-mobile/mobile-ai/common#missing-v9.9.9',
+        async (sshUrl) => sshUrl === 'ssh://git@git.ra1.intra.groupama.fr/gtec/gtec-mobile/mobile-ai.git',
+        async () => false,
+      )
+      expect(resolved).toEqual({
+        git: 'ssh://git@git.ra1.intra.groupama.fr/gtec/gtec-mobile/mobile-ai.git',
+        path: 'common',
         host: 'git.ra1.intra.groupama.fr',
       })
     } finally {

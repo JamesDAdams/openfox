@@ -50,6 +50,20 @@ async function remoteExists(sshUrl: string): Promise<boolean> {
   }
 }
 
+async function remoteHasRef(sshUrl: string, ref: string): Promise<boolean> {
+  // A sha or a rev expression cannot be checked with ls-remote — assume valid.
+  if (/^[0-9a-f]{7,40}$/i.test(ref) || /[~^]/.test(ref)) return true
+  try {
+    const { stdout } = await execFileP('git', ['ls-remote', sshUrl, `refs/tags/${ref}`, `refs/heads/${ref}`, ref], {
+      timeout: 8000,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    })
+    return stdout.trim().length > 0
+  } catch {
+    return false
+  }
+}
+
 async function splitRepoAndSubpath(
   host: string,
   segments: string[],
@@ -84,6 +98,7 @@ async function splitRepoAndSubpath(
 export async function resolveSelfHostedRepoRef(
   repoInput: string,
   probe: (sshUrl: string) => Promise<boolean> = remoteExists,
+  hasRef: (sshUrl: string, ref: string) => Promise<boolean> = remoteHasRef,
 ): Promise<ResolvedRepoRef | null> {
   const trimmed = repoInput.trim()
   if (!trimmed) return null
@@ -138,7 +153,8 @@ export async function resolveSelfHostedRepoRef(
   // branch and directory), so no probe is needed.
   if (web) {
     const git = `ssh://git@${host}/${segments.join('/')}.git`
-    const ref = hashRef ?? web.ref
+    const rawRef = hashRef ?? web.ref
+    const ref = rawRef && (await hasRef(git, rawRef)) ? rawRef : undefined
     return {
       git,
       ...(web.dir ? { path: web.dir } : {}),
@@ -148,10 +164,11 @@ export async function resolveSelfHostedRepoRef(
   }
 
   const parsed = await splitRepoAndSubpath(host, segments, probe)
+  const ref = hashRef && (await hasRef(parsed.git, hashRef)) ? hashRef : undefined
   return {
     git: parsed.git,
     ...(parsed.path ? { path: parsed.path } : {}),
-    ...(hashRef ? { ref: hashRef } : {}),
+    ...(ref ? { ref } : {}),
     host,
   }
 }
