@@ -49,6 +49,8 @@ import { UpdateBanner } from './components/UpdateBanner'
 import { PluginPanelHost } from './components/plugins/PluginPanelHost'
 import { NotificationToasts } from './components/notifications/NotificationToasts'
 import { ChangelogModal } from './components/ChangelogModal'
+import { InstallApmModal } from './components/InstallApmModal'
+import { clearApmInstallLink, parseApmInstallLink, type ApmInstallLink } from './lib/apm-install-link'
 import { getStoredLastVersion, getStoredPreviousVersion, isVersionNewerThan, trackVersion } from './lib/versionTracking'
 
 function LoadingSpinner() {
@@ -497,6 +499,13 @@ function App() {
 
   const [isReadonly] = useRoute('/p/:projectId/s/:sessionId/readonly')
 
+  const [apmInstallLink, setApmInstallLink] = useState<ApmInstallLink | null>(() =>
+    parseApmInstallLink(typeof window === 'undefined' ? '' : window.location.search),
+  )
+  useEffect(() => {
+    if (apmInstallLink) clearApmInstallLink()
+  }, [apmInstallLink])
+
   if (!isReadonly && connectionStatus !== 'connected' && !showPasswordModal && !hasToken) {
     return (
       <div className="h-screen flex items-center justify-center">
@@ -561,6 +570,9 @@ function App() {
       <UpdateBanner />
       <PluginPanelHost />
       <NotificationToasts />
+      {apmInstallLink && connectionStatus === 'connected' && !showPasswordModal ? (
+        <InstallApmModal link={apmInstallLink} onClose={() => setApmInstallLink(null)} />
+      ) : null}
       <ChangelogModal
         isOpen={showChangelog}
         onClose={() => setShowChangelog(false)}

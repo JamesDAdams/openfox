@@ -255,6 +255,7 @@ The `apm` CLI (https://github.com/microsoft/apm) is a first-class package source
 - **Hourly check**: `src/server/apm/update-checker.ts` — `ApmUpdateChecker` started on boot (tick 60s, interval `3_600_000` ms = 1h) over global and every project lockfile. When outdated: runs `apm update --yes` if auto-update is enabled for the scope, otherwise emits a deduplicated notification; broadcasts WS `apm.changed` + `mcp.servers.changed`.
 - **API**: `src/server/routes/apm.ts` mounted at `/api/apm` (`GET /status`, `POST /install`, `POST /uninstall`, `POST /check-updates`, `POST /update`, `PUT /auto-update`, `PUT /resolution`, `PUT /item-disabled`, `PUT /mcp-config`). Payloads are typed in `src/shared/apm.ts`.
 - **Web UI**: `web/src/components/settings/ApmSection.tsx` (repo input, installed skills/agents/MCP summary, _Check for updates_, _Update_ / _Update all_, _Remove_, auto-update toggle). Resources live in `web/src/lib/resources.ts` (`apmStatusResource`, `projectMcpServersResource`); WS `apm.changed` is written through in `web/src/stores/session/messageHandler.ts`.
+- **Deep link install**: external package sites can hand a package to OpenFox with `http://localhost:10369/?apmInstall=<encodeURIComponent(repoRef)>[&apmName=<label>]`. `web/src/lib/apm-install-link.ts` parses the params (URL cleaned via `history.replaceState`), `web/src/components/InstallApmModal.tsx` lists every OpenFox project plus _Global_ and calls `POST /api/apm/install` (`scope: 'project'` + `workdir`, or `scope: 'global'`) through `installApmRepo`.
 
 ## Built-in danger levels
 
