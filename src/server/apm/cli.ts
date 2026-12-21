@@ -630,7 +630,7 @@ interface SelfHostedDep {
 }
 
 /** Append an object-form dependency to apm.yml, creating the manifest if needed. */
-async function addDependencyToManifest(manifestPath: string, dep: SelfHostedDep): Promise<boolean> {
+export async function addDependencyToManifest(manifestPath: string, dep: SelfHostedDep): Promise<boolean> {
   const { mkdir, writeFile } = await import('node:fs/promises')
   const yaml = (
     matter as unknown as { engines: { yaml: { parse: (s: string) => unknown; stringify: (v: unknown) => string } } }
@@ -657,18 +657,92 @@ async function addDependencyToManifest(manifestPath: string, dep: SelfHostedDep)
       ? ({ ...(doc['dependencies'] as Record<string, unknown>) } as Record<string, unknown>)
       : {}
   const list = Array.isArray(deps['apm']) ? [...(deps['apm'] as unknown[])] : []
-  const already = list.some((entry) => {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
-    const obj = entry as { git?: unknown; path?: unknown; ref?: unknown }
-    return obj.git === dep.git && (obj.path ?? '') === (dep.path ?? '') && (obj.ref ?? '') === (dep.ref ?? '')
-  })
-  if (already) return false
+  // Same repository + subdirectory = same package: replace the declaration
+  // (and drop duplicates) so a reinstall with another ref never leaves two
+  // entries APM then refuses to uninstall as "ambiguous".
+  const isSamePackage = (entry: unknown): entry is { git?: unknown; path?: unknown; ref?: unknown } =>
+    Boolean(entry) &&
+    typeof entry === 'object' &&
+    !Array.isArray(entry) &&
+    (entry as { git?: unknown }).git === dep.git &&
+    ((entry as { path?: unknown }).path ?? '') === (dep.path ?? '')
+  const samePackage = list.filter(isSamePackage)
+  const exact = samePackage.some((entry) => (entry.ref ?? '') === (dep.ref ?? ''))
+  if (exact && samePackage.length === 1) return false
+  if (samePackage.length > 0) {
+    const kept = list.filter((entry) => !isSamePackage(entry))
+    kept.push({ ...dep })
+    deps['apm'] = kept
+    doc['dependencies'] = deps
+    await writeFile(manifestPath, yaml.stringify(doc), 'utf-8')
+    return true
+  }
   list.push({ ...dep })
   deps['apm'] = list
   doc['dependencies'] = deps
   await mkdir(join(manifestPath, '..'), { recursive: true })
   await writeFile(manifestPath, yaml.stringify(doc), 'utf-8')
   return true
+}
+
+/** Merge manifest entries that point at the same git repo + subdirectory. */
+async function collapseDuplicateDependencies(manifestPath: string): Promise<void> {
+  let raw: string
+  try {
+    raw = await readFile(manifestPath, 'utf-8')
+  } catch {
+    return
+  }
+  const yaml = (
+    matter as unknown as { engines: { yaml: { parse: (s: string) => unknown; stringify: (v: unknown) => string } } }
+  ).engines.yaml
+  let parsed: unknown
+  try {
+    parsed = yaml.parse(raw)
+  } catch {
+    return
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
+  const doc = parsed as Record<string, unknown>
+  const deps = doc['dependencies']
+  if (!deps || typeof deps !== 'object' || Array.isArray(deps)) return
+  const depsObj = deps as Record<string, unknown>
+  if (!Array.isArray(depsObj['apm'])) return
+  const list = depsObj['apm'] as unknown[]
+  const keyOf = (entry: unknown): string | null => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null
+    const obj = entry as { git?: unknown; path?: unknown }
+    if (typeof obj.git !== 'string') return null
+    return `${obj.git}\n${typeof obj.path === 'string' ? obj.path : ''}`
+  }
+  const seen = new Map<string, number>()
+  const kept: unknown[] = []
+  let changed = false
+  for (const entry of list) {
+    const key = keyOf(entry)
+    if (key === null) {
+      kept.push(entry)
+      continue
+    }
+    const existingIdx = seen.get(key)
+    if (existingIdx === undefined) {
+      seen.set(key, kept.length)
+      kept.push(entry)
+      continue
+    }
+    changed = true
+    const existing = kept[existingIdx] as { ref?: unknown }
+    const candidate = entry as { ref?: unknown }
+    // Prefer the declaration that carries a ref (pinned over unpinned).
+    if (!existing.ref && candidate.ref) {
+      kept[existingIdx] = entry
+    }
+  }
+  if (!changed) return
+  const { writeFile } = await import('node:fs/promises')
+  depsObj['apm'] = kept
+  doc['dependencies'] = depsObj
+  await writeFile(manifestPath, yaml.stringify(doc), 'utf-8')
 }
 
 export async function uninstallApmPackage(
@@ -687,6 +761,10 @@ export async function uninstallApmPackage(
   }
 
   const { execCwd, manifestPath } = getApmScopePaths(scope, workdir)
+  // Duplicate declarations of one package (same repository + subdir, e.g.
+  // added by re-installs with a different ref) make APM refuse the uninstall
+  // as ambiguous: collapse them to a single declaration first.
+  await collapseDuplicateDependencies(manifestPath)
   const manifest = await parseApmManifest(manifestPath)
   const normalizedTarget = normalizeApmRepoKey(pkgRef)
   const matched = manifest?.dependencies.find((d) => d.raw === pkgRef || d.repoKey === normalizedTarget)

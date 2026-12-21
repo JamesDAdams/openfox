@@ -3,6 +3,7 @@ import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
+  addDependencyToManifest,
   checkApmOutdated,
   classifyDeployedFiles,
   getApmScopePaths,
@@ -252,6 +253,50 @@ describe('CLI invocation', () => {
     expect(removed.ok).toBe(true)
     expect(calls.map((c) => c[0])).toEqual(['uninstall', 'install', 'uninstall'])
     expect(uninstallAttempts).toBe(2)
+  })
+
+  it('collapses duplicate declarations of the same package before uninstalling', async () => {
+    await writeFile(
+      join(tempDir, 'apm.yml'),
+      [
+        'name: proj',
+        'version: 1.0.0',
+        'dependencies:',
+        '  apm:',
+        '    - git: ssh://git@git.example.com/group/repo.git',
+        '      path: common',
+        '      ref: common-v1.0.0',
+        '    - git: ssh://git@git.example.com/group/repo.git',
+        '      path: common',
+      ].join('\n'),
+    )
+    const calls: string[][] = []
+    setApmRunnerForTests({
+      binary: { available: true, path: 'apm', version: '0.34.0' },
+      exec: async (_bin, args) => {
+        calls.push(args)
+        return { stdout: 'ok', stderr: '', exitCode: 0 }
+      },
+    })
+
+    const removed = await uninstallApmPackage('project', 'git.example.com/group/repo/common', tempDir)
+
+    expect(removed.ok).toBe(true)
+    const manifest = await parseApmManifest(join(tempDir, 'apm.yml'))
+    expect(manifest?.dependencies).toHaveLength(1)
+    expect(manifest?.dependencies[0]).toMatchObject({ ref: 'common-v1.0.0' })
+  })
+
+  it('replaces the declaration instead of duplicating when reinstalling with another ref', async () => {
+    const manifestPath = join(tempDir, 'apm.yml')
+    const dep = { git: 'ssh://git@git.example.com/group/repo.git', path: 'common' }
+    expect(await addDependencyToManifest(manifestPath, dep)).toBe(true)
+    expect(await addDependencyToManifest(manifestPath, dep)).toBe(false)
+    expect(await addDependencyToManifest(manifestPath, { ...dep, ref: 'common-v1.0.0' })).toBe(true)
+
+    const manifest = await parseApmManifest(manifestPath)
+    expect(manifest?.dependencies).toHaveLength(1)
+    expect(manifest?.dependencies[0]).toMatchObject({ ref: 'common-v1.0.0' })
   })
 
   it('does not retry uninstall for an unrelated failure', async () => {
