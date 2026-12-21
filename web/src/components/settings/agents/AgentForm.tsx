@@ -45,6 +45,106 @@ interface AgentFormProps {
   onTypeChange?: (type: string | undefined) => void
 }
 
+interface McpToolEntry {
+  name: string
+  actions: string[]
+  topLevelOnly?: boolean
+  isMcp?: boolean
+  mcpServer?: string
+}
+
+/** Searchable list of MCP tools shown when the MCP mode is "partial". */
+function McpPartialTools({
+  mcpTools,
+  granularTools,
+  isReadOnly,
+  onToggleTool,
+}: {
+  mcpTools: McpToolEntry[]
+  granularTools: Map<string, Set<string>>
+  isReadOnly: boolean
+  onToggleTool: (toolName: string) => void
+}) {
+  const t = useT()
+  const [search, setSearch] = useState('')
+  const [focusIdx, setFocusIdx] = useState(0)
+  const listRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const el = listRef.current?.querySelector(`[data-idx="${focusIdx}"]`)
+    el?.scrollIntoView({ block: 'nearest' })
+  }, [focusIdx])
+
+  const filtered = search ? mcpTools.filter((tool) => tool.name.toLowerCase().includes(search.toLowerCase())) : mcpTools
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setFocusIdx((i) => Math.min(i + 1, filtered.length - 1))
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setFocusIdx((i) => Math.max(i - 1, 0))
+    } else if (e.key === 'Enter' && filtered[focusIdx]) {
+      e.preventDefault()
+      onToggleTool(filtered[focusIdx].name)
+    }
+  }
+
+  return (
+    <div>
+      <div className="px-3 py-2 border-b border-border">
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value)
+            setFocusIdx(0)
+          }}
+          onKeyDown={handleKeyDown}
+          placeholder={t({ en: 'Search MCP tools...', fr: 'Rechercher des outils MCP...' })}
+          className="w-full px-2 py-1 text-xs bg-bg-primary border border-border rounded font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
+        />
+      </div>
+      <ScrollArea className="max-h-60">
+        <div ref={listRef}>
+          {filtered.map((tool, idx) => {
+            const isSelected = granularTools.has(tool.name)
+            const isFocused = idx === focusIdx
+            return (
+              <div
+                key={tool.name}
+                data-idx={idx}
+                className={`flex items-center justify-between px-3 py-1.5 transition-colors ${
+                  isFocused ? 'bg-bg-primary' : 'hover:bg-bg-primary/30'
+                }`}
+                onMouseEnter={() => setFocusIdx(idx)}
+              >
+                <span className={`text-xs font-mono ${isSelected ? 'text-text-primary' : 'text-text-muted'}`}>
+                  {tool.name}
+                </span>
+                <Toggle
+                  enabled={isSelected}
+                  disabled={isReadOnly}
+                  onClick={() => onToggleTool(tool.name)}
+                  label={tool.name}
+                />
+              </div>
+            )
+          })}
+          {filtered.length === 0 && (
+            <div className="px-3 py-2 text-xs text-text-muted">
+              {t({
+                en: 'No MCP tools match your search.',
+                fr: 'Aucun outil MCP ne correspond à votre recherche.',
+              })}
+            </div>
+          )}
+        </div>
+      </ScrollArea>
+    </div>
+  )
+}
+
 export function AgentForm({
   formName,
   formId,
@@ -78,6 +178,14 @@ export function AgentForm({
   const t = useT()
   const activeAgentType = (agentTypes ?? []).find((entry) => entry.id === formType)
   const engineOnly = activeAgentType?.hidesChatOptions === true
+  const promptRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    const el = promptRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [formPrompt, formSubagent, engineOnly])
   const configFields = activeAgentType?.configFields ?? []
   const restrictedProviders = activeAgentType
     ? providers.filter((p) => activeAgentType.providerId === '*' || p.id === activeAgentType.providerId)
@@ -413,92 +521,14 @@ export function AgentForm({
                       </label>
                     ))}
                   </div>
-                  {mcpMode === 'partial' &&
-                    (() => {
-                      const [search, setSearch] = useState('')
-                      const [focusIdx, setFocusIdx] = useState(0)
-                      const listRef = useRef<HTMLDivElement>(null)
-
-                      const scrollToFocus = (idx: number) => {
-                        const el = listRef.current?.querySelector(`[data-idx="${idx}"]`)
-                        el?.scrollIntoView({ block: 'nearest' })
-                      }
-
-                      useEffect(() => {
-                        scrollToFocus(focusIdx)
-                      }, [focusIdx])
-                      const filtered = search
-                        ? mcpTools.filter((t) => t.name.toLowerCase().includes(search.toLowerCase()))
-                        : mcpTools
-
-                      const handleKeyDown = (e: { key: string; preventDefault: () => void }) => {
-                        if (e.key === 'ArrowDown') {
-                          e.preventDefault()
-                          setFocusIdx((i) => Math.min(i + 1, filtered.length - 1))
-                        } else if (e.key === 'ArrowUp') {
-                          e.preventDefault()
-                          setFocusIdx((i) => Math.max(i - 1, 0))
-                        } else if (e.key === 'Enter' && filtered[focusIdx]) {
-                          e.preventDefault()
-                          toggleTool(filtered[focusIdx].name)
-                        }
-                      }
-
-                      return (
-                        <div>
-                          <div className="px-3 py-2 border-b border-border">
-                            <input
-                              type="text"
-                              value={search}
-                              onChange={(e) => {
-                                setSearch(e.target.value)
-                                setFocusIdx(0)
-                              }}
-                              onKeyDown={handleKeyDown}
-                              placeholder={t({ en: 'Search MCP tools...', fr: 'Rechercher des outils MCP...' })}
-                              className="w-full px-2 py-1 text-xs bg-bg-primary border border-border rounded font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
-                            />
-                          </div>
-                          <ScrollArea className="max-h-60">
-                            <div ref={listRef}>
-                              {filtered.map((tool, idx) => {
-                                const isSelected = granularTools.has(tool.name)
-                                const isFocused = idx === focusIdx
-                                return (
-                                  <div
-                                    key={tool.name}
-                                    data-idx={idx}
-                                    className={`flex items-center justify-between px-3 py-1.5 transition-colors ${
-                                      isFocused ? 'bg-bg-primary' : 'hover:bg-bg-primary/30'
-                                    }`}
-                                    onMouseEnter={() => setFocusIdx(idx)}
-                                  >
-                                    <span
-                                      className={`text-xs font-mono ${isSelected ? 'text-text-primary' : 'text-text-muted'}`}
-                                    >
-                                      {tool.name}
-                                    </span>
-                                    <Toggle
-                                      enabled={isSelected}
-                                      onClick={() => toggleTool(tool.name)}
-                                      label={tool.name}
-                                    />
-                                  </div>
-                                )
-                              })}
-                              {filtered.length === 0 && (
-                                <div className="px-3 py-2 text-xs text-text-muted">
-                                  {t({
-                                    en: 'No MCP tools match your search.',
-                                    fr: 'Aucun outil MCP ne correspond à votre recherche.',
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          </ScrollArea>
-                        </div>
-                      )
-                    })()}
+                  {mcpMode === 'partial' && (
+                    <McpPartialTools
+                      mcpTools={mcpTools}
+                      granularTools={granularTools}
+                      isReadOnly={isReadOnly}
+                      onToggleTool={toggleTool}
+                    />
+                  )}
                 </div>
               </div>
             )
@@ -520,14 +550,16 @@ export function AgentForm({
       )}
 
       {!engineOnly && (
-        <div className="flex-1 min-h-[150px] pt-3 flex flex-col">
+        <div className="pt-3 flex flex-col">
           <label className="block text-xs text-text-secondary mb-1">{t({ en: 'Prompt', fr: 'Invite' })}</label>
           <textarea
+            ref={promptRef}
             value={formPrompt}
             onChange={(e) => !isReadOnly && onPromptChange(e.target.value)}
             readOnly={isReadOnly}
+            rows={1}
             placeholder={t({ en: 'Instructions for this agent...', fr: 'Instructions pour cet agent...' })}
-            className={`h-80 w-full px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono resize-y focus:outline-none focus:ring-1 focus:ring-accent-primary ${isReadOnly ? 'opacity-60' : ''}`}
+            className={`min-h-80 w-full px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono resize-none overflow-hidden focus:outline-none focus:ring-1 focus:ring-accent-primary ${isReadOnly ? 'opacity-60' : ''}`}
           />
         </div>
       )}
