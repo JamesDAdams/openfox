@@ -112,6 +112,17 @@ export async function resolveSelfHostedRepoRef(
         .replace(/\.git$/, '')
         .split('/')
         .filter(Boolean)
+    } else {
+      // Dotted shorthand like `git.example.com/group/sub/repo` carries the host
+      // inline; treat it like a URL so self-hosted GitLab gets the ssh rewrite.
+      const shorthandMatch = body.match(/^([a-z0-9-]+(?:\.[a-z0-9-]+)+)\/(.+)$/i)
+      if (shorthandMatch?.[1] && shorthandMatch[2]) {
+        host = shorthandMatch[1].toLowerCase()
+        segments = shorthandMatch[2]
+          .replace(/\.git$/, '')
+          .split('/')
+          .filter(Boolean)
+      }
     }
   }
 

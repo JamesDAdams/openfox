@@ -61,4 +61,24 @@ describe('resolveSelfHostedRepoRef', () => {
     expect(await resolveSelfHostedRepoRef('https://github.com/owner/repo')).toBeNull()
     expect(await resolveSelfHostedRepoRef('https://gitlab.com/owner/repo')).toBeNull()
   })
+
+  it('rewrites a self-hosted GitLab dotted shorthand ref with subdir and ref', async () => {
+    const realFetch = globalThis.fetch
+    globalThis.fetch = (async () =>
+      new Response('{}', { status: 401, headers: { 'x-gitlab-meta': '{"version":"1"}' } })) as typeof fetch
+    try {
+      const resolved = await resolveSelfHostedRepoRef(
+        'git.ra1.intra.groupama.fr/gtec/gtec-mobile/mobile-ai/common#common-v1.0.0',
+        async (sshUrl) => sshUrl === 'ssh://git@git.ra1.intra.groupama.fr/gtec/gtec-mobile/mobile-ai.git',
+      )
+      expect(resolved).toEqual({
+        git: 'ssh://git@git.ra1.intra.groupama.fr/gtec/gtec-mobile/mobile-ai.git',
+        path: 'common',
+        ref: 'common-v1.0.0',
+        host: 'git.ra1.intra.groupama.fr',
+      })
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  })
 })
