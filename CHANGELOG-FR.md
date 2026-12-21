@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.11.1 - 2026-12-21
+
+### Corrections de bugs
+
+- **Références APM abrégées GitLab auto-hébergé** — les références du type `git.example.com/group/sub/repo/path#ref` passent désormais par SSH au lieu d’exiger un PAT GitLab.
+
 ## 3.11.0 - 2026-12-21
 
 ### Fonctionnalités

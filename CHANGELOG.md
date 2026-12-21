@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.11.1 - 2026-12-21
+
+### Bug Fixes
+
+- **Self-hosted GitLab shorthand APM refs** — refs like `git.example.com/group/sub/repo/path#ref` now resolve through SSH instead of requiring a GitLab PAT.
+
 ## 3.11.0 - 2026-12-21
 
 ### Features
