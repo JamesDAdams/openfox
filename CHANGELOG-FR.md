@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.12.4 - 2026-12-22
+
+### Corrections de bugs
+
+- **Partiel démarre décoché** — choisir Partiel dans l’onglet MCP d’un agent ne coche plus tous les outils MCP : aucun n’est sélectionné et le mode reste sur Partiel.
+
 ## 3.12.3 - 2026-12-22
 
 ### Corrections de bugs

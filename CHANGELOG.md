@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.12.4 - 2026-12-22
+
+### Bug Fixes
+
+- **Partial MCP starts unchecked** — choosing Partial in the agent MCP tab no longer checks every MCP tool; it starts with none selected and the mode stays on Partial.
+
 ## 3.12.3 - 2026-12-22
 
 ### Bug Fixes

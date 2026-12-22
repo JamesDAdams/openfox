@@ -286,7 +286,10 @@ export function AgentForm({
   const allMcpToolNames = new Set(mcpTools.map((t) => t.name))
   const hasMcpNone = granularTools.has('__mcp_none__')
   const hasMcpSpecific = [...granularTools.keys()].some((k) => allMcpToolNames.has(k))
-  const mcpMode: 'all' | 'none' | 'partial' = hasMcpNone ? 'none' : hasMcpSpecific ? 'partial' : 'all'
+  const derivedMcpMode: 'all' | 'none' | 'partial' = hasMcpNone ? 'none' : hasMcpSpecific ? 'partial' : 'all'
+  const [mcpModeOverride, setMcpModeOverride] = useState<'partial' | null>(null)
+  const mcpMode: 'all' | 'none' | 'partial' =
+    derivedMcpMode === 'all' && mcpModeOverride === 'partial' ? 'partial' : derivedMcpMode
 
   const setMcpMode = (mode: 'all' | 'none' | 'partial') => {
     const next = new Map(granularTools)
@@ -298,11 +301,7 @@ export function AgentForm({
     if (mode === 'none') {
       next.set('__mcp_none__', new Set())
     }
-    if (mode === 'partial') {
-      for (const name of allMcpToolNames) {
-        next.set(name, new Set())
-      }
-    }
+    setMcpModeOverride(mode === 'partial' ? 'partial' : null)
     onToolsChange(serializeTools(next))
   }
 

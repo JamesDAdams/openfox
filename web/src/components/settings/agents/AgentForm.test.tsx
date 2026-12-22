@@ -69,6 +69,17 @@ describe('AgentForm MCP tools', () => {
     expect(screen.getByText('mcp_figma_get')).toBeTruthy()
   })
 
+  it('starts Partial with every MCP tool unchecked', async () => {
+    const user = userEvent.setup()
+    const { onToolsChange } = renderForm()
+
+    await user.click(screen.getByRole('tab', { name: 'MCP' }))
+    await user.click(screen.getByRole('radio', { name: /Partiel|Partial/i }))
+
+    expect(onToolsChange).toHaveBeenLastCalledWith([])
+    expect((screen.getByRole('radio', { name: /Partiel|Partial/i }) as HTMLInputElement).checked).toBe(true)
+  })
+
   it('toggles back and forth between All and Partial mode', async () => {
     const user = userEvent.setup()
     renderForm()
