@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## 3.12.6 - 2026-12-22
+
+### Corrections de bugs
+
+- **Sous-agents du projet résolus** — `call_sub_agent` trouve les agents définis dans le projet de la session, pas seulement les globaux.
+- **Serveurs MCP du projet listés** — `mcp_config list` affiche les serveurs MCP activés pour le projet de la session, pas seulement les globaux.
+
 ## 3.12.5 - 2026-12-22
 
 ### Corrections de bugs

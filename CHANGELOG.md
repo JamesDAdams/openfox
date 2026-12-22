@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.12.6 - 2026-12-22
+
+### Bug Fixes
+
+- **Project sub-agents resolved** — `call_sub_agent` finds agents defined in the session project, not only global ones.
+- **Project MCP servers listed** — `mcp_config list` shows MCP servers enabled for the session project, not only global ones.
+
 ## 3.12.5 - 2026-12-22
 
 ### Bug Fixes
