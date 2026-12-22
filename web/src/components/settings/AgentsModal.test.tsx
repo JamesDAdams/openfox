@@ -141,6 +141,7 @@ describe('AgentsModal — auto-loaded skills', () => {
     await user.click(screen.getByRole('button', { name: /New/i }))
     await user.type(screen.getByPlaceholderText('My Agent'), 'Helper')
     await user.type(screen.getByPlaceholderText('Instructions for this agent...'), 'Helps.')
+    await user.click(screen.getByRole('tab', { name: 'Skills' }))
     await user.click(screen.getByRole('switch', { name: 'Auto-load Ponytail' }))
     await user.click(screen.getByRole('button', { name: /Save/i }))
 

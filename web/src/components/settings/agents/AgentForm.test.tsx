@@ -60,7 +60,10 @@ describe('AgentForm MCP tools', () => {
     const user = userEvent.setup()
     renderForm()
 
-    await user.click(screen.getByRole('radio', { name: /Partiel|Partial|Partiel/i }))
+    await user.click(screen.getByRole('tab', { name: 'MCP' }))
+    await user.click(screen.getByRole('radio', { name: /Partiel|Partial/i }))
+    await user.click(screen.getByText('jira'))
+    await user.click(screen.getByText('figma'))
 
     expect(screen.getByText('mcp_jira_search')).toBeTruthy()
     expect(screen.getByText('mcp_figma_get')).toBeTruthy()
@@ -70,9 +73,12 @@ describe('AgentForm MCP tools', () => {
     const user = userEvent.setup()
     renderForm()
 
+    await user.click(screen.getByRole('tab', { name: 'MCP' }))
     await user.click(screen.getByRole('radio', { name: /Partiel|Partial/i }))
+    await user.click(screen.getByText('jira'))
     await user.click(screen.getByRole('radio', { name: /Tous|All/i }))
     await user.click(screen.getByRole('radio', { name: /Partiel|Partial/i }))
+    await user.click(screen.getByText('jira'))
 
     expect(screen.getByText('mcp_jira_search')).toBeTruthy()
   })
@@ -81,6 +87,7 @@ describe('AgentForm MCP tools', () => {
     const user = userEvent.setup()
     renderForm()
 
+    await user.click(screen.getByRole('tab', { name: 'MCP' }))
     await user.click(screen.getByRole('radio', { name: /Partiel|Partial/i }))
     await user.type(screen.getByPlaceholderText(/Search MCP tools/), 'figma')
 

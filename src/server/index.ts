@@ -28,7 +28,6 @@ import { isReasoningEffortValidForModel, collapseModeFamilies } from '../shared/
 import {
   createToolRegistry,
   setMcpTools,
-  getBuiltInToolNames,
   toolAvailabilityContext,
   listPluginToolsWithAvailability,
 } from './tools/index.js'
@@ -502,7 +501,6 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
   // Available tools with action metadata for granular permissions
   app.get('/api/tools', (req, res) => {
-    const builtInNames = getBuiltInToolNames()
     const sessionId = typeof req.query['sessionId'] === 'string' ? req.query['sessionId'] : undefined
     const context = toolAvailabilityContext(sessionId)
     const listed = toolRegistry.tools.map((t) => ({
@@ -510,7 +508,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       actions: t.permittedActions || [],
       alwaysAllowed: ALWAYS_ALLOWED.has(t.name) || ALWAYS_ALLOWED_FOR_SUBAGENTS.has(t.name),
       topLevelOnly: TOP_LEVEL_ONLY_TOOLS.has(t.name),
-      isMcp: !builtInNames.has(t.name),
+      isMcp: Boolean(t.mcpServer),
       mcpServer: t.mcpServer,
     }))
     // Plugin tools hidden by a project-scoped gate are still listed, annotated,

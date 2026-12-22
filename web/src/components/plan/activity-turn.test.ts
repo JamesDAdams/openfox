@@ -67,6 +67,19 @@ describe('groupActivityTurns', () => {
     expect(result.map((r) => r.type)).toEqual(['activity', 'activity'])
   })
 
+  it('hides sub-agent runs inside the collapsed activity turn', () => {
+    const subAgentMsg = message('s1', 'assistant', { subAgentId: 'sa1', subAgentType: 'explorer', content: 'probe' })
+    const items: DisplayItem[] = [
+      assistantItem('a1', { thinkingContent: 'x' }, [toolCall('t1', 'call_sub_agent')]),
+      { type: 'subagent', subAgentId: 'sa1', subAgentType: 'explorer', messages: [subAgentMsg] },
+      assistantItem('a2', { content: 'Final answer' }),
+    ]
+    const result = groupActivityTurns(items, new Set())
+    expect(result.map((r) => r.type)).toEqual(['activity'])
+    const activity = result[0]!
+    expect(activity.type === 'activity' && activity.messages.map((m) => m.id)).toEqual(['a1', 'a2'])
+  })
+
   it('leaves text-only assistant messages untouched', () => {
     const items: DisplayItem[] = [assistantItem('a1', { content: 'just text' })]
     const result = groupActivityTurns(items, new Set())
