@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## 3.12.7 - 2026-12-22
+
+### Corrections de bugs
+
+- **Réglage vision honoré pour les images du contexte** — le réglage « Supports vision » de la session décide si les images des outils et pièces jointes sont envoyées au modèle.
+- **Images des résultats d'outils envoyées à Copilot** — les images renvoyées par `read_file` atteignent les modèles vision de GitHub Copilot au lieu d'être supprimées (plugin `openfox-github-copilot` 2.0.6).
+
 ## 3.12.6 - 2026-12-22
 
 ### Corrections de bugs

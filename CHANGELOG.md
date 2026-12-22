@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.12.7 - 2026-12-22
+
+### Bug Fixes
+
+- **Vision setting honored for context images** — the session "Supports vision" setting decides whether tool and attachment images are sent to the model.
+- **Tool result images sent to Copilot** — images returned by `read_file` reach GitHub Copilot vision models instead of being dropped (plugin `openfox-github-copilot` 2.0.6).
+
 ## 3.12.6 - 2026-12-22
 
 ### Bug Fixes
