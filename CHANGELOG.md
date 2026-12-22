@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.12.0 - 2026-12-22
+
+### Features
+
+- **Agent form tabs** — the agent editor is split into General, MCP and Skills tabs; the MCP tab only appears when MCP servers are connected.
+
+### Enhancements
+
+- **MCP tools per server** — the MCP tools of an agent are grouped by server, with a toggle per server and per tool, like the global Tools settings.
+
+### Bug Fixes
+
+- **Plugin tools listed as MCP** — tools from OpenFox plugins no longer appear in the MCP Tools section; only real MCP tools do.
+
 ## 3.11.4 - 2026-12-21
 
 ### Bug Fixes

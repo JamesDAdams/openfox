@@ -1,5 +1,19 @@
 # Journal des modifications
 
+## 3.12.0 - 2026-12-22
+
+### Fonctionnalités
+
+- **Onglets du formulaire d’agent** — l’éditeur d’agent est découpé en onglets Général, MCP et Compétences ; l’onglet MCP n’apparaît que si des serveurs MCP sont connectés.
+
+### Améliorations
+
+- **Outils MCP par serveur** — les outils MCP d’un agent sont regroupés par serveur, avec un interrupteur par serveur et par outil, comme dans les réglages globaux des outils.
+
+### Corrections de bugs
+
+- **Outils de plugin listés comme MCP** — les outils des plugins OpenFox n’apparaissent plus dans la section Outils MCP ; seuls les vrais outils MCP y figurent.
+
 ## 3.11.4 - 2026-12-21
 
 ### Corrections de bugs
