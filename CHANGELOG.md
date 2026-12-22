@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.12.1 - 2026-12-22
+
+### Bug Fixes
+
+- **MCP tab always visible** — the MCP tab of the agent form stays visible even when no MCP server is connected, showing an empty state instead of hiding.
+
 ## 3.12.0 - 2026-12-22
 
 ### Features

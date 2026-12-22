@@ -170,10 +170,11 @@ function McpPartialServers({
       ))}
       {visibleGroups.length === 0 && (
         <div className="px-1 py-2 text-xs text-text-muted">
-          {t({
-            en: 'No MCP tools match your search.',
-            fr: 'Aucun outil MCP ne correspond à votre recherche.',
-          })}
+          {t(
+            groups.length === 0
+              ? { en: 'No MCP servers connected.', fr: 'Aucun serveur MCP connecté.' }
+              : { en: 'No MCP tools match your search.', fr: 'Aucun outil MCP ne correspond à votre recherche.' },
+          )}
         </div>
       )}
     </div>
@@ -305,7 +306,7 @@ export function AgentForm({
     onToolsChange(serializeTools(next))
   }
 
-  const showMcpTab = !engineOnly && mcpGroups.size > 0
+  const showMcpTab = !engineOnly
   const tabs: SettingsTabItem<AgentFormTab>[] = [
     { id: 'general', label: t({ en: 'General', fr: 'Général' }) },
     ...(showMcpTab ? [{ id: 'mcp' as const, label: 'MCP' }] : []),

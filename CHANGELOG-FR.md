@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.12.1 - 2026-12-22
+
+### Corrections de bugs
+
+- **Onglet MCP toujours visible** — l’onglet MCP du formulaire d’agent reste visible même si aucun serveur MCP n’est connecté, avec un état vide au lieu d’être masqué.
+
 ## 3.12.0 - 2026-12-22
 
 ### Fonctionnalités
