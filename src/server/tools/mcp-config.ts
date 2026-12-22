@@ -172,7 +172,8 @@ export const mcpConfigTool: Tool = createTool<McpConfigArgs>(
     }
 
     if (args.action === 'list') {
-      const servers = mcpManagerForTools.getAllServers()
+      const projectWorkdir = context.sessionId ? context.sessionManager.getProjectWorkdir(context.sessionId) : undefined
+      const servers = mcpManagerForTools.getAllServers(projectWorkdir)
       if (servers.length === 0) {
         return helpers.success('No MCP servers configured.')
       }

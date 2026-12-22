@@ -75,7 +75,7 @@ vi.mock('../utils/logger.js', () => ({
 }))
 
 function mockSessionManager() {
-  return { setDynamicContextChanged: vi.fn() } as any
+  return { setDynamicContextChanged: vi.fn(), getProjectWorkdir: vi.fn().mockReturnValue('/tmp') } as any
 }
 
 describe('mcpConfigTool', () => {

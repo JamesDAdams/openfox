@@ -68,7 +68,11 @@ export const callSubAgentTool: Tool = {
     let subAgentId = (args['subAgentId'] as string | undefined)?.trim() || undefined
 
     // Resolve agent definition from the registry (built-in + user-defined)
-    const agents = await loadAllAgentsDefault()
+    const projectDir =
+      context.sessionManager && context.sessionId
+        ? context.sessionManager.getProjectWorkdir(context.sessionId)
+        : undefined
+    const agents = await loadAllAgentsDefault(projectDir)
     const agentDef = findAgentById(subAgentType, agents)
 
     if (!agentDef || !agentDef.metadata.subagent) {

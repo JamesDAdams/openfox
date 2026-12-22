@@ -34,7 +34,7 @@ describe('call_sub_agent tool', () => {
 
   it('should reject unknown sub-agent types', async () => {
     const context: ToolContext = {
-      sessionManager: {} as SessionManager,
+      sessionManager: { getProjectWorkdir: () => '/tmp/test' } as unknown as SessionManager,
       workdir: '/tmp/test',
       sessionId: 'test-session',
       signal: undefined,
@@ -51,7 +51,7 @@ describe('call_sub_agent tool', () => {
 
   it('should require both subAgentType and prompt parameters', async () => {
     const context: ToolContext = {
-      sessionManager: {} as SessionManager,
+      sessionManager: { getProjectWorkdir: () => '/tmp/test' } as unknown as SessionManager,
       workdir: '/tmp/test',
       sessionId: 'test-session',
       signal: undefined,
@@ -68,6 +68,7 @@ describe('call_sub_agent tool', () => {
 
   it('passes explicit subAgentId to executeSubAgent when resuming', async () => {
     const mockSessionManager = {
+      getProjectWorkdir: vi.fn().mockReturnValue('/tmp/test'),
       getLastInterruptedSubAgentForType: vi.fn(),
       clearInterruptedSubAgent: vi.fn(),
       recordInterruptedSubAgent: vi.fn(),
@@ -106,6 +107,7 @@ describe('call_sub_agent tool', () => {
 
   it('auto-resumes last interrupted sub-agent when prompt indicates continuation without subAgentId', async () => {
     const mockSessionManager = {
+      getProjectWorkdir: vi.fn().mockReturnValue('/tmp/test'),
       getLastInterruptedSubAgentForType: vi.fn().mockReturnValue({
         subAgentId: 'auto-resume-id-789',
         subAgentType: 'explorer',
@@ -156,6 +158,7 @@ describe('call_sub_agent tool', () => {
 
   it('records interrupted sub-agent and returns instructive message on abort', async () => {
     const mockSessionManager = {
+      getProjectWorkdir: vi.fn().mockReturnValue('/tmp/test'),
       getLastInterruptedSubAgentForType: vi.fn(),
       clearInterruptedSubAgent: vi.fn(),
       recordInterruptedSubAgent: vi.fn(),
