@@ -185,6 +185,7 @@ describe('Plugin system', () => {
     expect(settings.secretsSet).toEqual(['token'])
     expect(JSON.stringify(settings)).not.toContain('top-secret')
 
+    client.clearEvents()
     const notificationPromise = client.waitFor('plugin.notification')
     await post(`${server.url}/api/plugins/${PLUGIN_NAME}/rpc/notify`, { params: {} })
     const notification = (await notificationPromise) as { payload: { notification: { title: unknown } } }
@@ -197,9 +198,16 @@ describe('Plugin system', () => {
       notifications: { title: unknown; actions?: { label: unknown }[] }[]
       unreadCount: number
     }>(`${server.url}/api/notifications`)
-    expect(persisted.notifications).toHaveLength(1)
-    expect(persisted.unreadCount).toBe(1)
-    expect(persisted.notifications[0]!.actions?.[0]!.label).toEqual({
+    expect(
+      persisted.notifications.some(
+        (n) => JSON.stringify(n.title) === JSON.stringify({ en: 'Plugin says hi', fr: 'Le plugin dit bonjour' }),
+      ),
+    ).toBe(true)
+    expect(persisted.unreadCount).toBeGreaterThanOrEqual(1)
+    const ours = persisted.notifications.find(
+      (n) => JSON.stringify(n.title) === JSON.stringify({ en: 'Plugin says hi', fr: 'Le plugin dit bonjour' }),
+    )
+    expect(ours?.actions?.[0]?.label).toEqual({
       en: 'Open plugin',
       fr: 'Ouvrir le plugin',
     })

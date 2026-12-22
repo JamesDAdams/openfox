@@ -14,6 +14,12 @@ interface McpServerCardTool {
   enabled: boolean
 }
 
+/** Tool name without the `<server>_` prefix: the server is already shown on the card header. */
+function toolLabel(serverName: string, toolName: string): string {
+  const prefix = `${serverName}_`
+  return toolName.startsWith(prefix) ? toolName.slice(prefix.length) : toolName
+}
+
 interface McpServerCardProps {
   server: McpServerInfo
   expanded: boolean
@@ -97,7 +103,7 @@ export function McpServerCard({
                 <div key={tool.name} className="py-1">
                   <div className="flex items-center justify-between">
                     <div className="min-w-0 flex-1 mr-2">
-                      <span className="text-xs text-text-primary font-mono">{tool.name}</span>
+                      <span className="text-xs text-text-primary font-mono">{toolLabel(server.name, tool.name)}</span>
                       {tool.description && tool.description.length > 80 ? (
                         <button
                           onClick={() => {

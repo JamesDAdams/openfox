@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 3.12.5 - 2026-12-22
+
+### Corrections de bugs
+
+- **Serveurs MCP toujours listés dans un agent** — les serveurs sans outil (ex. figma) apparaissent désormais dans l’onglet MCP d’un agent, avec la même carte que les réglages globaux.
+- **Onglets de l’agent visibles dès l’ouverture** — les onglets Général / MCP / Compétences restent en haut de l’éditeur d’agent au lieu de disparaître au scroll.
+- **Noms d’outils MCP raccourcis** — les listes d’outils affichent le nom de l’outil sans le préfixe du serveur (ex. `index_repository` au lieu de `codebase-memory-mcp_index_repository`).
+
 ## 3.12.4 - 2026-12-22
 
 ### Corrections de bugs

@@ -16,6 +16,26 @@ const availableTools = [
   { name: 'mcp_figma_get', actions: [], isMcp: true, mcpServer: 'figma' },
 ]
 
+const mcpServers = [
+  {
+    name: 'jira',
+    status: 'connected',
+    tools: [
+      { name: 'search', enabled: true, estimatedTokens: 1 },
+      { name: 'create', enabled: true, estimatedTokens: 1 },
+    ],
+    estimatedTokens: 2,
+    config: { transport: 'stdio' },
+  },
+  {
+    name: 'figma',
+    status: 'connected',
+    tools: [],
+    estimatedTokens: 0,
+    config: { transport: 'http' },
+  },
+]
+
 function renderForm(overrides: Partial<React.ComponentProps<typeof AgentForm>> = {}) {
   const onToolsChange = vi.fn()
   function Wrapper() {
@@ -33,6 +53,7 @@ function renderForm(overrides: Partial<React.ComponentProps<typeof AgentForm>> =
         formError=""
         isReadOnly={false}
         availableTools={availableTools}
+        mcpServers={mcpServers}
         providers={[]}
         onNameChange={vi.fn()}
         onIdChange={vi.fn()}
@@ -65,8 +86,7 @@ describe('AgentForm MCP tools', () => {
     await user.click(screen.getByText('jira'))
     await user.click(screen.getByText('figma'))
 
-    expect(screen.getByText('mcp_jira_search')).toBeTruthy()
-    expect(screen.getByText('mcp_figma_get')).toBeTruthy()
+    expect(screen.getByText('search')).toBeTruthy()
   })
 
   it('starts Partial with every MCP tool unchecked', async () => {
@@ -91,10 +111,10 @@ describe('AgentForm MCP tools', () => {
     await user.click(screen.getByRole('radio', { name: /Partiel|Partial/i }))
     await user.click(screen.getByText('jira'))
 
-    expect(screen.getByText('mcp_jira_search')).toBeTruthy()
+    expect(screen.getByText('search')).toBeTruthy()
   })
 
-  it('filters MCP tools with the search input', async () => {
+  it('filters MCP servers with the search input and keeps servers without tools', async () => {
     const user = userEvent.setup()
     renderForm()
 
@@ -102,8 +122,8 @@ describe('AgentForm MCP tools', () => {
     await user.click(screen.getByRole('radio', { name: /Partiel|Partial/i }))
     await user.type(screen.getByPlaceholderText(/Search MCP tools/), 'figma')
 
-    expect(screen.getByText('mcp_figma_get')).toBeTruthy()
-    expect(screen.queryByText('mcp_jira_search')).toBeNull()
+    expect(screen.getByText('figma')).toBeTruthy()
+    expect(screen.queryByText('jira')).toBeNull()
   })
 })
 

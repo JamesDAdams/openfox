@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.12.5 - 2026-12-22
+
+### Bug Fixes
+
+- **Agent MCP servers always listed** — servers without any tool (e.g. figma) now appear in the agent MCP tab, rendered with the same card as the global settings.
+- **Agent tabs visible on open** — the General / MCP / Skills tabs stay at the top of the agent editor instead of being scrolled out of view.
+- **MCP tool names shortened** — tool lists show the tool name without the server prefix (e.g. `index_repository` instead of `codebase-memory-mcp_index_repository`).
+
 ## 3.12.4 - 2026-12-22
 
 ### Bug Fixes

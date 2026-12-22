@@ -9,6 +9,7 @@ import {
   agentResource,
   agentDefaultResource,
   skillsResource,
+  projectMcpServersResource,
   selectActiveSkills,
   readProviders,
 } from '../../lib/resources'
@@ -60,6 +61,7 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
   const t = useT()
   const { data, loading } = useResource(agentsResource, projectDir)
   const { data: skillsData } = useResource(skillsResource, projectDir)
+  const { data: mcpServersData } = useResource(projectMcpServersResource, projectDir ?? '')
   const availableSkills = selectActiveSkills(skillsData)
   const defaults = data?.defaults ?? []
   const userItems = data?.userItems ?? []
@@ -341,6 +343,7 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
                 : t({ en: 'New Agent', fr: 'Nouvel agent' })
           }
           size="xl"
+          scrollable={false}
           footer={
             isReadOnly ? (
               <div className="flex justify-end">
@@ -382,6 +385,7 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
             formError={formError}
             isReadOnly={isReadOnly}
             availableTools={availableTools}
+            mcpServers={mcpServersData ?? []}
             providers={readProviders()?.providers ?? []}
             agentTypes={agentTypes}
             formType={formType}
