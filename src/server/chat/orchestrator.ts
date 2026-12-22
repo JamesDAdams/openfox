@@ -128,32 +128,46 @@ function buildGetConversationMessages(
   sessionId: string,
   resolveLLMClient: () => LLMClientWithModel,
   append: (event: import('../events/types.js').TurnEvent) => void,
+  getSupportsVisionOverride: () => boolean | undefined,
 ): () => Promise<RequestContextMessage[]> {
   let cachedEvents: StoredEvent[] | null = null
   let cachedThroughSeq = -1
+  let cachedSupportsVision: boolean | undefined
 
   return async () => {
     const eventStore = getEventStore()
     const llmClient = resolveLLMClient()
+    const supportsVisionOverride = getSupportsVisionOverride()
 
     let processedEvents: StoredEvent[] | null = null
-    if (cachedEvents && cachedThroughSeq >= 0) {
+    if (cachedEvents && cachedThroughSeq >= 0 && cachedSupportsVision === supportsVisionOverride) {
       const tail = eventStore.getEvents(sessionId, cachedThroughSeq + 1)
       // A snapshot (or a tombstoned/rewritten event) means the cached prefix no
       // longer describes the log: rebuild from scratch instead of appending.
       const hasSnapshot = tail.some((event) => event.type === 'turn.snapshot')
       if (!hasSnapshot) {
-        const tailProcessed = await processEventsForConversationEvents(tail, llmClient, (event) => append(event))
+        const tailProcessed = await processEventsForConversationEvents(
+          tail,
+          llmClient,
+          (event) => append(event),
+          supportsVisionOverride,
+        )
         processedEvents = [...cachedEvents, ...tailProcessed]
       }
     }
 
     if (!processedEvents) {
-      processedEvents = await processEventsForConversation(sessionId, llmClient, (event) => append(event))
+      processedEvents = await processEventsForConversation(
+        sessionId,
+        llmClient,
+        (event) => append(event),
+        supportsVisionOverride,
+      )
     }
 
     cachedEvents = processedEvents
     cachedThroughSeq = processedEvents.reduce((max, event) => (event.seq > max ? event.seq : max), -1)
+    cachedSupportsVision = supportsVisionOverride
 
     return getConversationMessages({ type: 'toplevel', sessionId }, { events: processedEvents })
   }
@@ -599,7 +613,12 @@ export async function runAgentTurn(
         })
       },
       getToolRegistry: () => getToolRegistryForAgent(agentDef, options.sessionId),
-      getConversationMessages: buildGetConversationMessages(options.sessionId, resolveAgentClient, append),
+      getConversationMessages: buildGetConversationMessages(
+        options.sessionId,
+        resolveAgentClient,
+        append,
+        () => options.sessionManager.getCurrentModelSettings(options.sessionId, agentId)?.supportsVision,
+      ),
       injectAgentReminder: () =>
         injectAgentReminder(options.sessionId, agentDef, autoSkillsSection, autoSkillIndicators),
       rebuildCachedContext: async () => {

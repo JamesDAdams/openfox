@@ -361,8 +361,11 @@ export async function executeSubAgent(options: SubAgentExecutionOptions): Promis
           }),
         getToolRegistry: () => toolRegistry,
         getConversationMessages: async () => {
-          const processedEvents = await processEventsForConversation(sessionId, llmClient, (event) =>
-            eventStore.append(sessionId, event),
+          const processedEvents = await processEventsForConversation(
+            sessionId,
+            llmClient,
+            (event) => eventStore.append(sessionId, event),
+            sessionManager.getCurrentModelSettings(sessionId, subAgentType)?.supportsVision,
           )
           return getConversationMessages(subAgentScope, { events: processedEvents })
         },

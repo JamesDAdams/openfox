@@ -236,10 +236,11 @@ export async function processEventsForConversationEvents(
   events: StoredEvent[],
   llmClient: LLMClientWithModel,
   onEvent: (event: TurnEvent) => void,
+  supportsVisionOverride?: boolean,
 ): Promise<StoredEvent[]> {
   if (events.length === 0) return events
   const eventStore = getEventStore()
-  const modelVision = modelSupportsVision(llmClient.getModel())
+  const modelVision = supportsVisionOverride ?? modelSupportsVision(llmClient.getModel())
   const visionModel = await loadResolvedVisionModel()
   const { events: processedEvents } = await processContextImages(events, {
     modelSupportsVision: modelVision,
@@ -258,7 +259,8 @@ export async function processEventsForConversation(
   sessionId: string,
   llmClient: LLMClientWithModel,
   onEvent: (event: TurnEvent) => void,
+  supportsVisionOverride?: boolean,
 ): Promise<StoredEvent[]> {
   const eventStore = getEventStore()
-  return processEventsForConversationEvents(eventStore.getEvents(sessionId), llmClient, onEvent)
+  return processEventsForConversationEvents(eventStore.getEvents(sessionId), llmClient, onEvent, supportsVisionOverride)
 }
