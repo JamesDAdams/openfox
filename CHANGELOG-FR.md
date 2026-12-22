@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.12.2 - 2026-12-22
+
+### Corrections de bugs
+
+- **Outils MCP du projet dans le formulaire d’agent** — les outils MCP du projet courant apparaissent maintenant dans l’onglet MCP de l’éditeur d’agent, et plus seulement les serveurs globaux.
+
 ## 3.12.1 - 2026-12-22
 
 ### Corrections de bugs

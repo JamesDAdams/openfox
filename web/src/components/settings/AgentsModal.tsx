@@ -157,7 +157,7 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
   useEffect(() => {
     if (isOpen) {
       // Authorized transient read: tools list is a one-shot modal load.
-      authFetch('/api/tools')
+      authFetch(`/api/tools${projectDir ? `?workdir=${encodeURIComponent(projectDir)}` : ''}`)
         .then((r) => r.json())
         .then((d) => {
           const tools: { name: string; actions: string[]; alwaysAllowed?: boolean; topLevelOnly?: boolean }[] =

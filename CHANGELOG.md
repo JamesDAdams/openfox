@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.12.2 - 2026-12-22
+
+### Bug Fixes
+
+- **Project MCP tools in agent form** — the MCP tools of the current project now appear in the agent editor's MCP tab, not only the global servers.
+
 ## 3.12.1 - 2026-12-22
 
 ### Bug Fixes

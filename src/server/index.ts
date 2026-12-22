@@ -10,7 +10,7 @@ import type { Config, ModelConfig, ProviderBackend } from '../shared/types.js'
 import type { ServerHandle } from './context.js'
 import type { VisionBackend } from './llm/vision-fallback.js'
 import { initDatabase, getDatabase } from './db/index.js'
-import { getProject, deleteProject } from './db/projects.js'
+import { getProject, getProjectByWorkdir, deleteProject } from './db/projects.js'
 import { initEventStore, getEventStore, combineEventsWithSnapshot } from './events/index.js'
 import { buildMessagesFromStoredEvents } from './events/folding.js'
 import { provideAnswer, getPendingQuestionsForSession } from './tools/ask.js'
@@ -502,7 +502,13 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   // Available tools with action metadata for granular permissions
   app.get('/api/tools', (req, res) => {
     const sessionId = typeof req.query['sessionId'] === 'string' ? req.query['sessionId'] : undefined
-    const context = toolAvailabilityContext(sessionId)
+    const workdir = typeof req.query['workdir'] === 'string' ? req.query['workdir'] : undefined
+    const projectId = workdir ? getProjectByWorkdir(workdir)?.id : undefined
+    const context = {
+      ...toolAvailabilityContext(sessionId),
+      ...(workdir ? { workdir } : {}),
+      ...(projectId ? { projectId } : {}),
+    }
     const listed = toolRegistry.tools.map((t) => ({
       name: t.name,
       actions: t.permittedActions || [],
