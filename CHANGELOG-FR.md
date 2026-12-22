@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.12.3 - 2026-12-22
+
+### Corrections de bugs
+
+- **Outils MCP du projet listés** — l’éditeur d’agent affiche les outils MCP du projet courant, absents car la liste ignorait le contexte du projet.
+
 ## 3.12.2 - 2026-12-22
 
 ### Corrections de bugs

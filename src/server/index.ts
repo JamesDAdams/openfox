@@ -28,6 +28,7 @@ import { isReasoningEffortValidForModel, collapseModeFamilies } from '../shared/
 import {
   createToolRegistry,
   setMcpTools,
+  getAllToolsMap,
   toolAvailabilityContext,
   listPluginToolsWithAvailability,
 } from './tools/index.js'
@@ -509,7 +510,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       ...(workdir ? { workdir } : {}),
       ...(projectId ? { projectId } : {}),
     }
-    const listed = toolRegistry.tools.map((t) => ({
+    const listed = [...getAllToolsMap(context).values()].map((t) => ({
       name: t.name,
       actions: t.permittedActions || [],
       alwaysAllowed: ALWAYS_ALLOWED.has(t.name) || ALWAYS_ALLOWED_FOR_SUBAGENTS.has(t.name),

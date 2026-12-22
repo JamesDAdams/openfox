@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.12.3 - 2026-12-22
+
+### Bug Fixes
+
+- **Project MCP tools listed** — the agent editor lists the MCP tools of the current project, which were missing because the tool list ignored the project context.
+
 ## 3.12.2 - 2026-12-22
 
 ### Bug Fixes
