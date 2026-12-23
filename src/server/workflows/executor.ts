@@ -434,9 +434,12 @@ export async function executeWorkflow(
   // Resume support: if resuming from a user step, start from that step with accumulated output
   const resumeFromStep = options.resumeFromStep
   const isResume = !!resumeFromStep
-  // Tracks whether we've already done the "skip prompt/nudge because we're resuming"
-  // for this resume. After the first resumed runAgentTurn completes, this flips to
-  // true so subsequent iterations of the same step get the nudge.
+  // Tracks whether we've already done the one-shot "skip prompt/nudge because
+  // we're resuming" step. After the first resumed runAgentTurn completes, this
+  // flips true so subsequent iterations of the same step get the nudge. It also
+  // gates the one-shot user-step choice routing: once the resumed user step has
+  // consumed `options.userChoice`, a loop back to that same step pauses again
+  // instead of replaying the stale choice.
   let resumeConsumed = false
   let currentStepId = isResume
     ? resumeFromStep
@@ -941,8 +944,11 @@ export async function executeWorkflow(
       }
 
       case 'user': {
-        // On resume for THIS specific step, route by the user's choice
-        if (resumeFromStep === step.id) {
+        // On resume for THIS specific step, route by the user's choice once.
+        // Any later arrival (e.g. a choice looping back to this same step)
+        // pauses again instead of replaying the stale choice.
+        if (resumeFromStep === step.id && !resumeConsumed) {
+          resumeConsumed = true
           const choice = options.userChoice
           const result = choice === undefined || choice === CONTINUE_CHOICE_ID ? DEFAULT_USER_RESULT : choice
           stepOutcome = { result, output: lastStepOutput }

@@ -871,4 +871,57 @@ describe('executeWorkflow mode changes', () => {
       expect.anything(),
     )
   })
+
+  it('pauses again when a user choice loops back to the same user step (does not replay userChoice)', async () => {
+    const loopWorkflow: WorkflowDefinition = {
+      metadata: { id: 'test', name: 'Test', description: '', version: '1' },
+      entryStep: 'check',
+      settings: { maxIterations: 30 },
+      steps: [
+        {
+          id: 'check',
+          name: 'Check',
+          type: 'shell',
+          phase: 'verification',
+          command: 'echo ok',
+          transitions: [{ when: { type: 'always' }, goto: 'menu' }],
+        },
+        {
+          id: 'menu',
+          name: 'Menu',
+          type: 'user',
+          phase: 'verification',
+          transitions: [
+            { when: { type: 'step_result', result: 'recheck' }, goto: 'check' },
+            { when: { type: 'always' }, goto: '$done' },
+          ],
+        },
+      ],
+    }
+
+    mockSessionManager.getActiveWorkflowExecution.mockReturnValue({
+      id: 'exec-1',
+      sessionId: 'test-session',
+      workflowId: 'test',
+      workflowName: 'Test',
+      status: 'running',
+      currentStepId: 'menu',
+      currentStepName: 'Menu',
+      stepOutput: {},
+      params: {},
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    })
+
+    const result = await executeWorkflow(loopWorkflow, {
+      ...options,
+      resumeFromStep: 'menu',
+      userChoice: 'recheck',
+    })
+
+    expect(result.finalAction).toHaveProperty('type', 'WAITING')
+    expect(mockSessionManager.waitAtStep).toHaveBeenCalledTimes(1)
+    expect(mockSessionManager.waitAtStep.mock.calls[0][2]).toBe('menu')
+    expect(result.iterations).toBeLessThan(loopWorkflow.settings.maxIterations)
+  })
 })
