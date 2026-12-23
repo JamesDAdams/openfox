@@ -58,7 +58,12 @@ export function PluginSettingsTabContent({
           key={nodeDeclarativeKey(node, index)}
           node={node}
           values={values}
-          context={{ pluginId: tab.pluginId, tabId: tab.id }}
+          context={{
+            pluginId: tab.pluginId,
+            tabId: tab.id,
+            ...(projectId ? { projectId } : {}),
+            ...(projectWorkdir ? { workdir: projectWorkdir } : {}),
+          }}
         />
       ))}
     </div>
