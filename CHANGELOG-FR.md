@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.12.8 - 2026-12-23
+
+### Corrections de bugs
+
+- **Boucle sur étape utilisateur ne rejoue plus le choix** — un choix renvoyant vers la même étape utilisateur remet le workflow en pause au lieu de répéter automatiquement la sélection précédente.
+
 ## 3.12.7 - 2026-12-22
 
 ### Corrections de bugs

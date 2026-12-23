@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.12.8 - 2026-12-23
+
+### Bug Fixes
+
+- **User step loop no longer replays the choice** — a choice returning to the same user step pauses again instead of auto-repeating the previous selection.
+
 ## 3.12.7 - 2026-12-22
 
 ### Bug Fixes
