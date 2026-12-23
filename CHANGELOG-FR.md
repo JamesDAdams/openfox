@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.12.9 - 2026-12-23
+
+### Corrections de bugs
+
+- **Les actions de l’onglet de paramètres plugin utilisent le répertoire du projet** — les actions de détection automatique Multi-Repo (enregistrer dans la config, cocher/décocher, relancer le scan) ciblent désormais la configuration du projet au lieu d’un brouillon vide.
+
 ## 3.12.8 - 2026-12-23
 
 ### Corrections de bugs

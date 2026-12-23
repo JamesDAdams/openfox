@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.12.9 - 2026-12-23
+
+### Bug Fixes
+
+- **Plugin settings tab actions use the project workdir** — Multi-Repo auto-detect actions (save to config, checkbox toggle, rescan) now target the project's configuration instead of an empty draft.
+
 ## 3.12.8 - 2026-12-23
 
 ### Bug Fixes
