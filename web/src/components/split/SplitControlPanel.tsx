@@ -67,7 +67,10 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
     return [...sessions].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
   }, [sessions])
 
-  const activeSessions = useMemo(() => sortedSessions.filter((session) => session.isRunning), [sortedSessions])
+  const activeSessions = useMemo(
+    () => sortedSessions.filter((session) => session.isRunning && !openSessionIds.includes(session.id)),
+    [sortedSessions, openSessionIds],
+  )
   const otherSessions = useMemo(() => sortedSessions.filter((session) => !session.isRunning), [sortedSessions])
 
   const handleSessionClick = (session: SessionSummary) => {

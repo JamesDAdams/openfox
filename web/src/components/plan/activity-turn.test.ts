@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Message, ToolCall } from '@shared/types.js'
 import type { DisplayItem } from './groupMessages'
-import { groupActivityTurns, splitActivityParts, summarizeActivity } from './activity-turn'
+import { groupActivityTurns, splitActivityParts, splitActivitySegments, summarizeActivity } from './activity-turn'
 
 function message(id: string, role: 'user' | 'assistant', extras: Partial<Message> = {}): Message {
   return {
@@ -155,5 +155,32 @@ describe('groupActivityTurns', () => {
     expect(summary.kind).toBe('done')
     expect(summary.thinkingDuration).toBe(12)
     expect(summary.toolCallCount).toBe(2)
+  })
+
+  it('splits activity segments around assistant prose while keeping tool-only stats merged', () => {
+    const stats = {
+      providerId: 'p',
+      providerName: 'P',
+      backend: 'openai' as const,
+      model: 'm',
+      mode: 'builder',
+      totalTime: 1,
+      thinkingDuration: 1,
+      toolTime: 1,
+      prefillTokens: 1,
+      prefillSpeed: 1,
+      generationTokens: 1,
+      generationSpeed: 1,
+    }
+    const messages = [
+      message('a1', 'assistant', { toolCalls: [toolCall('t1')], stats }),
+      message('a2', 'assistant', { toolCalls: [toolCall('t2')], content: 'Checkpoint' }),
+      message('a3', 'assistant', { toolCalls: [toolCall('t3')] }),
+      message('a4', 'assistant', { content: 'Done!' }),
+    ]
+    const segments = splitActivitySegments(messages, true, new Set())
+    expect(segments.map((s) => s.kind)).toEqual(['process', 'outside', 'process', 'outside'])
+    expect(segments[0]!.kind === 'process' && segments[0]!.messages.map((m) => m.id)).toEqual(['a1'])
+    expect(segments[2]!.kind === 'process' && segments[2]!.messages.map((m) => m.id)).toEqual(['a2', 'a3'])
   })
 })

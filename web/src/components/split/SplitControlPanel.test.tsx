@@ -273,4 +273,19 @@ describe('SplitControlPanel', () => {
     expect(screen.getByText(/could not create/i)).toBeDefined()
     expect(screen.getByText('other-repo')).toBeDefined()
   })
+
+  it('excludes running sessions that are already open in OPEN PANES from ACTIVE', () => {
+    storeState.openSessionIds = ['s1']
+    storeState.focusedSessionId = 's1'
+    storeState.panes = { s1: pane('s1', 'Pinned running') }
+    storeState.sessions = [
+      { ...makeSummary('s1'), title: 'Pinned running', isRunning: true },
+      { ...makeSummary('s2'), title: 'Other running', isRunning: true },
+    ]
+
+    renderPanel()
+    const activeSection = screen.getByTestId('sessions-section-active')
+    expect(activeSection.textContent).not.toContain('Pinned running')
+    expect(activeSection.textContent).toContain('Other running')
+  })
 })

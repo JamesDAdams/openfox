@@ -166,6 +166,80 @@ export function groupActivityTurns(items: DisplayItem[], pendingConfirmationCall
   return result
 }
 
+export type ActivitySegment =
+  | {
+      kind: 'process'
+      id: string
+      messages: Message[]
+      entries: Array<{ message: Message; elements: DisplayElement[] }>
+    }
+  | {
+      kind: 'outside'
+      id: string
+      entries: Array<{ message: Message; elements: DisplayElement[] }>
+    }
+
+function isProcessElement(element: DisplayElement, pendingConfirmationCallIds: Set<string>): boolean {
+  if (element.type === 'thinking') return true
+  if (element.type === 'preparing_tool_call') return !isExemptPreparing(element.preparing)
+  if (element.type === 'tool_call') return !isExemptToolCall(element.toolCall, pendingConfirmationCallIds)
+  return false
+}
+
+/**
+ * Split assistant messages into alternating `process` (collapsed) and `outside`
+ * (always visible prose / interactive widgets) segments in exact chronological
+ * order, matching Antigravity-style interleaved activity lines.
+ */
+export function splitActivitySegments(
+  messages: Message[],
+  showStats: boolean,
+  pendingConfirmationCallIds: Set<string>,
+): ActivitySegment[] {
+  const segments: ActivitySegment[] = []
+
+  const pushEntry = (kind: 'process' | 'outside', message: Message, element: DisplayElement) => {
+    const last = segments[segments.length - 1]
+    if (last && last.kind === kind) {
+      const lastEntry = last.entries[last.entries.length - 1]
+      if (lastEntry && lastEntry.message.id === message.id) lastEntry.elements.push(element)
+      else last.entries.push({ message, elements: [element] })
+      if (last.kind === 'process' && !last.messages.some((m) => m.id === message.id)) {
+        last.messages.push(message)
+      }
+      return
+    }
+    const id = `${kind}-${message.id}-${segments.length}`
+    if (kind === 'process') {
+      segments.push({ kind: 'process', id, messages: [message], entries: [{ message, elements: [element] }] })
+    } else {
+      segments.push({ kind: 'outside', id, entries: [{ message, elements: [element] }] })
+    }
+  }
+
+  for (const message of messages) {
+    const raw = messageToElements(message, showStats)
+    const grouped = groupConsecutiveCriteria(raw)
+    const hasVisibleOutside = grouped.some(
+      (element) => element.type !== 'stats' && !isProcessElement(element, pendingConfirmationCallIds),
+    )
+
+    for (const element of grouped) {
+      if (element.type === 'stats') {
+        const last = segments[segments.length - 1]
+        // Keep stats with consecutive process steps when a message has no prose,
+        // so tool-only messages do not split over a stats bar.
+        const targetKind: 'process' | 'outside' = !hasVisibleOutside && last?.kind === 'process' ? 'process' : 'outside'
+        pushEntry(targetKind, message, element)
+        continue
+      }
+      pushEntry(isProcessElement(element, pendingConfirmationCallIds) ? 'process' : 'outside', message, element)
+    }
+  }
+
+  return segments
+}
+
 export interface ActivitySummary {
   kind: 'thinking' | 'running_tool' | 'done'
   tool?: { name: string; args: Record<string, unknown> }
@@ -175,20 +249,22 @@ export interface ActivitySummary {
   isStreaming: boolean
 }
 
-/** Derive what the single-line summary should show from a turn's messages. */
-export function summarizeActivity(messages: Message[], pendingConfirmationCallIds: Set<string>): ActivitySummary {
+/** Derive the compact summary for a single process segment's entries. */
+export function summarizeActivityEntries(
+  entries: Array<{ message: Message; elements: DisplayElement[] }>,
+  pendingConfirmationCallIds: Set<string>,
+): ActivitySummary {
   let toolCallCount = 0
   let kind: ActivitySummary['kind'] = 'done'
   let tool: ActivitySummary['tool']
   let preparedTool: ActivitySummary['preparedTool']
   let thinkingDuration: number | undefined
-  const isStreaming = messages.some((m) => m.isStreaming)
+  const isStreaming = entries.some((entry) => entry.message.isStreaming)
 
-  for (const message of messages) {
-    const raw = messageToElements(message, false)
+  for (const { message, elements } of entries) {
     if (message.stats?.thinkingDuration !== undefined) thinkingDuration = message.stats.thinkingDuration
 
-    for (const element of raw) {
+    for (const element of elements) {
       if (element.type === 'tool_call') {
         if (!isExemptToolCall(element.toolCall, pendingConfirmationCallIds)) toolCallCount++
         if (deriveToolCallStatus(element.toolCall.result) === 'pending') {
@@ -214,4 +290,12 @@ export function summarizeActivity(messages: Message[], pendingConfirmationCallId
   }
 
   return { kind, tool, preparedTool, thinkingDuration, toolCallCount, isStreaming }
+}
+
+/** Derive what the single-line summary should show from a turn's messages. */
+export function summarizeActivity(messages: Message[], pendingConfirmationCallIds: Set<string>): ActivitySummary {
+  return summarizeActivityEntries(
+    messages.map((message) => ({ message, elements: messageToElements(message, false) })),
+    pendingConfirmationCallIds,
+  )
 }

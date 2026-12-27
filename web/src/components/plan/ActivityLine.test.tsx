@@ -118,13 +118,22 @@ describe('ActivityLine', () => {
     expect(html.indexOf('I will explore first.')).toBeGreaterThan(-1)
   })
 
-  it('renders text emitted before the last tool call above the line', () => {
+  it('renders separate activity lines interleaved between assistant prose messages', () => {
     const messages = [
       makeMessage('a1', { content: 'Preamble before tools.', thinkingContent: 'x', isStreaming: true }),
       makeMessage('a2', { toolCalls: [makeTool('t1')] }),
+      makeMessage('a3', { content: 'Middle update.', toolCalls: [makeTool('t2', 'edit_file')] }),
+      makeMessage('a4', { content: 'Final answer.' }),
     ]
-    const { container } = render(<ActivityLine turnId="turn-above" messages={messages} />)
+    const { container } = render(<ActivityLine turnId="turn-interleaved" messages={messages} />)
+    const lines = container.querySelectorAll('[aria-expanded="false"]')
+    expect(lines.length).toBe(3)
     const html = container.innerHTML
-    expect(html.indexOf('Preamble before tools.')).toBeLessThan(html.indexOf('aria-expanded="false"'))
+    expect(html.indexOf('Preamble before tools.')).toBeLessThan(html.indexOf('Middle update.'))
+    expect(html.indexOf('Middle update.')).toBeLessThan(html.indexOf('Final answer.'))
+    // Expanding the first line keeps the other two collapsed
+    fireEvent.click(lines[0]!)
+    expect(container.querySelectorAll('[aria-expanded="true"]')).toHaveLength(1)
+    expect(container.querySelectorAll('[aria-expanded="false"]')).toHaveLength(2)
   })
 })
