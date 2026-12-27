@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.13.6 - 2026-12-27
+
+### Features
+
+- **VS Code-style Customizations button** — the composer trigger is now an icon-only button (the VS Code extensions glyph) that opens the Customizations modal on click.
+- **Hover panel with section counts** — hovering the button lists Plugins, MCP Servers, Skills, Instructions and Hooks with their counts, a "Needs attention" block for legacy skills needing migration, and a "Browse Additional" link; each row opens that page.
+- **Split-view Sessions in two sections** — active sessions sit in an expanded section and the remaining sessions are grouped in a collapsed "Others" section, expandable with one click.
+
 ## 3.13.5 - 2026-12-27
 
 ### Bug Fixes

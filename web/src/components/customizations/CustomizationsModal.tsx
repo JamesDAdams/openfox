@@ -1,22 +1,12 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../../hooks/useT'
-import { useResource } from '../../hooks/useResource'
-import { usePlugins } from '../../hooks/usePlugins'
 import { ScrollArea } from '../shared/ScrollArea'
 import { CloseButton } from '../shared/IconButton'
-import {
-  projectMcpServersResource,
-  skillsResource,
-  instructionsResource,
-  agentsResource,
-  agentToolsResource,
-  pluginRegistryResource,
-} from '../../lib/resources'
 import { CustomizationsPageContent } from './CustomizationsPages'
+import { useCustomizationsCounts, type CustomizationsPage } from './useCustomizationsCounts'
 
-export type CustomizationsPage =
-  'browse' | 'plugins' | 'canvases' | 'mcp' | 'skills' | 'instructions' | 'agents' | 'hooks' | 'tools'
+export type { CustomizationsPage }
 
 interface CustomizationsModalProps {
   isOpen: boolean
@@ -40,13 +30,7 @@ const PAGE_ORDER: CustomizationsPage[] = [
 export function CustomizationsModal({ isOpen, onClose, initialPage = 'plugins', workdir }: CustomizationsModalProps) {
   const t = useT()
   const [page, setPage] = useState<CustomizationsPage>(initialPage)
-  const { plugins } = usePlugins()
-  const { data: mcpServers } = useResource(projectMcpServersResource, workdir ?? '')
-  const { data: skillsData } = useResource(skillsResource, workdir)
-  const { data: instructions } = useResource(instructionsResource, workdir)
-  const { data: agentsData } = useResource(agentsResource, workdir)
-  const { data: toolsData } = useResource(agentToolsResource, workdir)
-  const { data: registry } = useResource(pluginRegistryResource)
+  const counts = useCustomizationsCounts(workdir, isOpen)
 
   useEffect(() => {
     if (isOpen) setPage(initialPage)
@@ -65,26 +49,6 @@ export function CustomizationsModal({ isOpen, onClose, initialPage = 'plugins', 
   }, [isOpen, onClose])
 
   if (!isOpen || typeof document === 'undefined') return null
-
-  const skillCount =
-    (skillsData?.projectItems.length ?? 0) + (skillsData?.userItems.length ?? 0) + (skillsData?.defaults.length ?? 0)
-  const agentCount =
-    (agentsData?.projectItems.length ?? 0) + (agentsData?.userItems.length ?? 0) + (agentsData?.defaults.length ?? 0)
-  const instructionsCount = instructions?.length ?? 0
-  const toolsCount = toolsData?.length ?? 0
-  const registryCount = registry?.plugins?.length ?? 0
-
-  const counts: Record<CustomizationsPage, number | undefined> = {
-    browse: registryCount,
-    plugins: plugins.length,
-    canvases: undefined,
-    mcp: (mcpServers ?? []).length,
-    skills: skillCount,
-    instructions: instructionsCount,
-    agents: agentCount,
-    hooks: undefined,
-    tools: toolsCount,
-  }
 
   const labels: Record<CustomizationsPage, string> = {
     browse: t({ en: 'Browse', fr: 'Parcourir' }),

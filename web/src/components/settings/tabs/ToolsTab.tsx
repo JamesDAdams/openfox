@@ -1003,8 +1003,8 @@ export function ToolsTab() {
           <div className="flex-1">
             <span className="text-sm text-text-primary">
               {t({
-                en: 'Show per-conversation MCP toggle in chat bar',
-                fr: 'Afficher l’interrupteur MCP par conversation dans la barre de chat',
+                en: 'Show customizations button in chat bar',
+                fr: 'Afficher le bouton de personnalisations dans la barre de chat',
               })}
             </span>
           </div>

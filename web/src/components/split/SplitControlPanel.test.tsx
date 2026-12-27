@@ -141,7 +141,7 @@ describe('SplitControlPanel', () => {
     expect(closePaneMock).toHaveBeenCalledWith('s1')
   })
 
-  it('orders sessions running-first then by recency', () => {
+  it('splits sessions into an active section and a collapsed-by-default others section', () => {
     storeState.openSessionIds = []
     storeState.panes = {}
     storeState.sessions = [
@@ -151,10 +151,21 @@ describe('SplitControlPanel', () => {
     ]
     renderPanel()
 
-    const items = [...document.querySelectorAll('[data-session-item]')].map((el) =>
+    const active = screen.getByTestId('sessions-section-active')
+    const other = screen.getByTestId('sessions-section-other')
+    expect(active.querySelectorAll('[data-session-item]').length).toBe(1)
+    expect(active.querySelector('[data-session-item]')?.getAttribute('data-session-item')).toBe('new-running')
+
+    // Others collapsed by default → idle sessions hidden
+    expect(other.getAttribute('data-collapsed')).toBe('true')
+    expect(other.querySelectorAll('[data-session-item]').length).toBe(0)
+
+    fireEvent.click(screen.getByLabelText('Toggle other sessions'))
+    expect(other.getAttribute('data-collapsed')).toBe('false')
+    const otherItems = [...other.querySelectorAll('[data-session-item]')].map((el) =>
       el.getAttribute('data-session-item'),
     )
-    expect(items).toEqual(['new-running', 'new-idle', 'old-idle'])
+    expect(otherItems).toEqual(['new-idle', 'old-idle'])
   })
 
   it('opens a closed session as a pane and focuses an open one', () => {
@@ -166,6 +177,7 @@ describe('SplitControlPanel', () => {
 
     renderPanel()
 
+    fireEvent.click(screen.getByLabelText('Toggle other sessions'))
     const items = document.querySelectorAll('[data-session-item]')
     // s2 is closed → openPane
     fireEvent.click(items[1] as HTMLElement)

@@ -26,6 +26,7 @@ interface SplitControlPanelProps {
 export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }: SplitControlPanelProps) {
   const t = useT()
   const [newSessionOpen, setNewSessionOpen] = useState(false)
+  const [otherCollapsed, setOtherCollapsed] = useState(true)
   const openSessionIds = useSessionStore((state) => state.openSessionIds)
   const focusedSessionId = useSessionStore((state) => state.focusedSessionId ?? state.currentSession?.id)
   const panes = useSessionStore((state) => state.panes)
@@ -39,11 +40,11 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects])
 
   const sortedSessions = useMemo(() => {
-    return [...sessions].sort((a, b) => {
-      if (a.isRunning !== b.isRunning) return a.isRunning ? -1 : 1
-      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-    })
+    return [...sessions].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
   }, [sessions])
+
+  const activeSessions = useMemo(() => sortedSessions.filter((session) => session.isRunning), [sortedSessions])
+  const otherSessions = useMemo(() => sortedSessions.filter((session) => !session.isRunning), [sortedSessions])
 
   const handleSessionClick = (session: SessionSummary) => {
     if (isPaneOpen(session.id)) {
@@ -51,6 +52,35 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
     } else {
       void openPane(session.id, { focus: true })
     }
+  }
+
+  const renderSession = (session: SessionSummary) => {
+    const open = isPaneOpen(session.id)
+    return (
+      <li
+        key={session.id}
+        className="flex items-center gap-1.5 rounded px-1.5 py-1 cursor-pointer hover:bg-bg-tertiary/50"
+        onClick={() => handleSessionClick(session)}
+        data-session-item={session.id}
+        title={
+          open
+            ? t({ en: 'Focus pane', fr: 'Se concentrer sur le panneau' })
+            : t({ en: 'Open in split view', fr: 'Ouvrir en vue divisée' })
+        }
+      >
+        <span
+          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+            session.isRunning ? 'bg-emerald-400 animate-pulse' : 'bg-text-muted/40'
+          }`}
+        />
+        <span className="text-xs text-text-primary truncate flex-1 min-w-0">
+          {sessionLabel(session.id, session.title)}
+        </span>
+        <span className="text-[9px] text-accent-primary truncate max-w-[60px] shrink-0">
+          {projectById.get(session.projectId)?.name ?? session.projectId.slice(0, 8)}
+        </span>
+      </li>
+    )
   }
 
   return (
@@ -219,36 +249,48 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
               {t({ en: 'No sessions yet.', fr: 'Aucune session pour l’instant.' })}
             </p>
           ) : (
-            <ul className="space-y-0.5">
-              {sortedSessions.map((session) => {
-                const open = isPaneOpen(session.id)
-                return (
-                  <li
-                    key={session.id}
-                    className="flex items-center gap-1.5 rounded px-1.5 py-1 cursor-pointer hover:bg-bg-tertiary/50"
-                    onClick={() => handleSessionClick(session)}
-                    data-session-item={session.id}
-                    title={
-                      open
-                        ? t({ en: 'Focus pane', fr: 'Se concentrer sur le panneau' })
-                        : t({ en: 'Open in split view', fr: 'Ouvrir en vue divisée' })
-                    }
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        session.isRunning ? 'bg-emerald-400 animate-pulse' : 'bg-text-muted/40'
-                      }`}
-                    />
-                    <span className="text-xs text-text-primary truncate flex-1 min-w-0">
-                      {sessionLabel(session.id, session.title)}
-                    </span>
-                    <span className="text-[9px] text-accent-primary truncate max-w-[60px] shrink-0">
-                      {projectById.get(session.projectId)?.name ?? session.projectId.slice(0, 8)}
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
+            <div className="space-y-2">
+              <section data-testid="sessions-section-active">
+                <div className="flex items-center gap-1.5 mb-0.5">
+                  <h3 className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+                    {t({ en: 'Active', fr: 'Actives' })}
+                  </h3>
+                  <span className="text-[10px] text-text-muted">{activeSessions.length}</span>
+                </div>
+                {activeSessions.length === 0 ? (
+                  <p className="text-xs text-text-muted">
+                    {t({ en: 'No active sessions.', fr: 'Aucune session active.' })}
+                  </p>
+                ) : (
+                  <ul className="space-y-0.5">{activeSessions.map(renderSession)}</ul>
+                )}
+              </section>
+              <section data-testid="sessions-section-other" data-collapsed={otherCollapsed ? 'true' : 'false'}>
+                <button
+                  type="button"
+                  onClick={() => setOtherCollapsed(!otherCollapsed)}
+                  aria-expanded={!otherCollapsed}
+                  aria-label={t({ en: 'Toggle other sessions', fr: 'Afficher ou masquer les autres sessions' })}
+                  className="flex items-center gap-1.5 mb-0.5 w-full text-left"
+                >
+                  <ChevronDownIcon
+                    className="w-3 h-3 text-text-muted transition-transform"
+                    rotate={otherCollapsed ? -90 : 0}
+                  />
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+                    {t({ en: 'Others', fr: 'Autres' })}
+                  </span>
+                  <span className="text-[10px] text-text-muted">{otherSessions.length}</span>
+                </button>
+                {otherCollapsed ? null : otherSessions.length === 0 ? (
+                  <p className="text-xs text-text-muted">
+                    {t({ en: 'No other sessions.', fr: 'Aucune autre session.' })}
+                  </p>
+                ) : (
+                  <ul className="space-y-0.5">{otherSessions.map(renderSession)}</ul>
+                )}
+              </section>
+            </div>
           )}
         </div>
       </div>

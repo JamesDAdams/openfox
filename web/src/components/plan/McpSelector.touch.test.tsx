@@ -44,15 +44,15 @@ describe('McpSelector modal', () => {
 
   it('opens the customizations modal on touch', () => {
     render(<McpSelector />)
-    fireEvent.click(screen.getByRole('button'))
+    fireEvent.click(screen.getByTestId('customizations-trigger'))
     expect(screen.getByTestId('customizations-modal')).toBeTruthy()
   })
 
-  it('shows the overlay anchored to the trigger, not a centered dropdown', () => {
+  it('shows the hover panel anchored to the trigger, not a centered dropdown', () => {
     isTouch = false
     render(<McpSelector />)
-    fireEvent.mouseEnter(screen.getByRole('button').parentElement!)
-    expect(screen.getByText('1 server(s) configured')).toBeTruthy()
+    fireEvent.mouseEnter(screen.getByTestId('customizations-trigger'))
+    expect(screen.getByTestId('customizations-hover')).toBeTruthy()
     expect(screen.queryByTestId('mcp-dropdown')).toBeNull()
   })
 })

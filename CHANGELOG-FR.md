@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 3.13.6 - 2026-12-27
+
+### Nouveautés
+
+- **Bouton Personnalisations à la VS Code** — le bouton du compositeur est désormais une icône seule (le glyphe extensions de VS Code) qui ouvre la fenêtre de personnalisations au clic.
+- **Panneau au survol avec les compteurs** — survoler le bouton liste Plugins, Serveurs MCP, Compétences, Instructions et Hooks avec leur nombre, un bloc « Attention requise » pour les compétences héritées à migrer, et un lien « Parcourir davantage » ; chaque ligne ouvre sa page.
+- **Sessions de la vue divisée en deux sections** — les sessions actives sont dans une section dépliée et les autres dans une section « Autres » repliée, dépliable en un clic.
+
 ## 3.13.5 - 2026-12-27
 
 ### Corrections de bugs

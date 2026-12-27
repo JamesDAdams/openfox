@@ -57,6 +57,7 @@ export { HeartFilledIcon } from './HeartFilledIcon'
 export { BellIcon } from './BellIcon'
 export { PuzzleIcon } from './PuzzleIcon'
 export { MoonIcon } from './MoonIcon'
+export { ExtensionsIcon, PlugIcon, ServerIcon, LightbulbIcon, BookIcon, ZapIcon } from './CodiconIcons'
 
 export { VsCodeIcon } from './VsCodeIcon'
 export { XcodeIcon } from './XcodeIcon'
