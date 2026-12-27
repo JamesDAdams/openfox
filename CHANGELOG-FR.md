@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.13.9 - 2026-12-27
+
+### Nouveautés
+
+- **Les panneaux de la vue divisée ont l’en-tête de session complet** — chaque panneau affiche désormais le bouton des tâches du projet avec le badge des tâches en cours, le basculement du terminal, un rafraîchissement de la session propre au panneau, les boutons d’en-tête des plugins (zone `header.actions`) et le menu Plugins, tous portés sur le projet et la session de ce panneau.
+
 ## 3.13.8 - 2026-12-27
 
 ### Nouveautés

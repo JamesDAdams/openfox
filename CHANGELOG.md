@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.13.9 - 2026-12-27
+
+### Features
+
+- **Split-view panes get the full session header** — each pane now shows the project tasks button with its running-task badge, the terminal toggle, a per-pane session refresh, the plugin header buttons (`header.actions` zone) and the Plugins menu, all scoped to that pane's own project and session.
+
 ## 3.13.8 - 2026-12-27
 
 ### Features
