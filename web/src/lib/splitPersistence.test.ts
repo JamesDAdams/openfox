@@ -7,6 +7,7 @@ import {
   readSplitLayoutMode,
   writeSplitLayoutMode,
   SPLIT_ROUTE,
+  HOME_ROUTE,
 } from './splitPersistence'
 
 const KEY = 'openfox:split'
@@ -42,7 +43,10 @@ describe('splitPersistence', () => {
   it('detects the split-view route by pathname', () => {
     history.replaceState(null, '', SPLIT_ROUTE)
     expect(isSplitRoute()).toBe(true)
+    // The root URL is the split view for everyone who opens OpenFox.
     history.replaceState(null, '', '/')
+    expect(isSplitRoute()).toBe(true)
+    history.replaceState(null, '', HOME_ROUTE)
     expect(isSplitRoute()).toBe(false)
     history.replaceState(null, '', `/p/p1/s/s1?split=1`)
     expect(isSplitRoute()).toBe(false)

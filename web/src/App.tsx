@@ -561,9 +561,11 @@ function App() {
                 onSidebarToggle={handleLeftToggle}
               />
             </Route>
-            <Route path="/">
+            <Route path="/home">
               <HomePage />
             </Route>
+            {/* The root URL is the split view: it is OpenFox's default page. */}
+            <Route path="/">{splitReady ? <SplitView controlOpen={splitControlOpen} /> : <LoadingSpinner />}</Route>
           </Switch>
         </div>
       </div>

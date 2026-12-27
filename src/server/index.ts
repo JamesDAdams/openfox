@@ -514,6 +514,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     }
     const listed = [...getAllToolsMap(context).values()].map((t) => ({
       name: t.name,
+      description: t.definition.function.description ?? '',
       actions: t.permittedActions || [],
       alwaysAllowed: ALWAYS_ALLOWED.has(t.name) || ALWAYS_ALLOWED_FOR_SUBAGENTS.has(t.name),
       topLevelOnly: TOP_LEVEL_ONLY_TOOLS.has(t.name),
@@ -527,6 +528,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       if (listedNames.has(tool.name)) continue
       listed.push({
         name: tool.name,
+        description: tool.definition.function.description ?? '',
         actions: tool.permittedActions || [],
         alwaysAllowed: false,
         topLevelOnly: false,

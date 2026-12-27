@@ -19,6 +19,7 @@ import { useWorkdir } from '../../hooks/useWorkdir.js'
 import { pathBasename } from '../../lib/path'
 import { sortProjectsStarredFirst } from '../../lib/projects'
 import { shouldAutofocus } from '../../lib/device'
+import { HOME_ROUTE } from '../../lib/splitPersistence'
 
 interface ProjectDropdownProps {
   projects: Array<{ id: string; name: string; workdir: string; isStarred?: boolean }>
@@ -127,7 +128,7 @@ export function ProjectDropdown({ projects, currentProject }: ProjectDropdownPro
           <span>{t({ en: 'Home', fr: 'Accueil' })}</span>
         </div>
       ),
-      href: '/',
+      href: HOME_ROUTE,
     },
     {
       label: (

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect } from 'vitest'
-import { render } from '@testing-library/react'
+import { render, fireEvent } from '@testing-library/react'
 import { PluginLogo, findPluginLogoForProvider } from './PluginLogo'
 import type { PluginInfo } from '@shared/plugin.js'
 
@@ -73,5 +73,13 @@ describe('PluginLogo component', () => {
     const { container } = render(<PluginLogo icon="sparkles" />)
     const svg = container.querySelector('svg')
     expect(svg).not.toBeNull()
+  })
+
+  it('falls back to a generic icon when the remote image fails to load', () => {
+    const { container } = render(<PluginLogo icon="https://example.com/missing.png" className="w-6 h-6" />)
+    const img = container.querySelector('img')!
+    fireEvent.error(img)
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('svg')).not.toBeNull()
   })
 })

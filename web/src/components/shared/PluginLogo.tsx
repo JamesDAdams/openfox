@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { pluginIcon } from '../plugins/plugin-ui-utils'
 import { appUrl } from '../../lib/basePath'
+import { PuzzleIcon } from './icons'
 import type { PluginInfo } from '@shared/plugin.js'
 
 const BUILTIN_PROVIDER_LOGOS: Record<string, string> = {
@@ -120,6 +122,7 @@ export function PluginLogo({
   className?: string
   imgClassName?: string
 }) {
+  const [broken, setBroken] = useState(false)
   const iconValue = icon || logo
   if (!iconValue) return null
 
@@ -141,12 +144,14 @@ export function PluginLogo({
     trimmed.startsWith('./') ||
     trimmed.startsWith('/')
   ) {
+    if (broken) return <PuzzleIcon className={className} />
     const src = trimmed.startsWith('/') ? appUrl(trimmed) : trimmed
     return (
       <img
         src={src}
         alt={''}
         aria-hidden="true"
+        onError={() => setBroken(true)}
         className={`object-contain shrink-0 rounded-sm ${className} ${imgClassName ?? ''}`}
       />
     )
