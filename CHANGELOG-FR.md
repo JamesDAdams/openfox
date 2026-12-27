@@ -1,5 +1,41 @@
 # Journal des modifications
 
+## 3.14.0 - 2026-12-27
+
+### Nouveautés
+
+- **Panneaux latéraux de plugins** — un plugin peut ancrer un panneau redimensionnable à côté de la conversation (`placement: 'side'`, `openPanel`/`closePanel`), avec bascule plein écran, rechargement et lien « Ouvrir dans le navigateur ».
+- **Les plugins pilotent la conversation** — un plugin peut ouvrir ou fermer un panneau et déposer un message dans la session (`interactions.queueMessage`), pour qu'un éditeur externe réveille la conversation à laquelle il appartient.
+- **Iframes directs en boucle locale** — un panneau iframe pointant sur un serveur localhost le charge directement quand le navigateur est local, et ne passe par le proxy OpenFox qu'en accès distant.
+- **Sélecteur de paramètres de commande** — taper `/commande ` propose désormais les options déclarées du paramètre, avec libellés et descriptions, et les filtre à la saisie.
+- **Boutons d'action dans les métadonnées de plugin** — les cartes de métadonnées d'un plugin affichent des boutons d'action qui déclenchent une activation (ouvrir à côté du chat, ouvrir dans le navigateur).
+- **Open Artifacts dans le registre des plugins** — le nouveau plugin Open Artifacts s'installe depuis Paramètres → Plugins.
+- **Barre latérale droite ancrée dans la vue divisée** — critères, git et serveur de dev rejoignent la colonne gauche redimensionnable de la vue divisée (nouveau réglage d'affichage, actif par défaut).
+- **Aperçu au bord de la vue divisée** — survoler le bord de l'écran révèle la colonne de contrôle repliée, avec sa propre largeur réglable.
+
+### Améliorations
+
+- **Onglet Outils dans l'éditeur d'agent** — liste d'outils filtrable avec description, estimation de tokens et interrupteur.
+- **Les compétences de plugins sont listées** — les compétences fournies par un plugin apparaissent en lecture seule dans un groupe Plugins, dans Paramètres et Personnalisations.
+- **Estimations de tokens dans les éditeurs** — agents, compétences et outils affichent leur coût estimé dans les listes.
+- **Outils par défaut des plugins** — un outil de plugin peut déclarer `defaultAgents` pour que les agents choisis le reçoivent sans éditer leur liste d'outils.
+- **Nouvelle session par panneau** — les panneaux de la vue divisée gagnent un bouton `+` qui crée une session dans le projet du panneau.
+- **Compteur de contexte dans l'en-tête de panneau** — l'en-tête de panneau intègre le résumé espace de travail/contexte, avec sa propre zone de plugins.
+- **Compétences de plugins et APM en lecture seule** — les compétences fournies par un plugin ou installées par APM sont verrouillées et marquées APM.
+- **Le terminal s'ouvre dans le projet du panneau** — le bouton terminal de l'en-tête ancre le terminal dans le dossier du projet de ce panneau.
+- **Éditeur de compétence enrichi** — modifier une compétence dans Personnalisations permet aussi de changer nom, description et version.
+- **Ligne d'activité compacte par défaut** — replier les tours de réflexion et d'outils en une seule ligne devient le réglage d'affichage par défaut.
+- **Finitions petit écran** — le pied du composeur se regroupe en deux lignes et les descriptions passent à la ligne au lieu d'être tronquées.
+
+### Corrections
+
+- **Rétention des sauvegardes respectée en CLI** — le réglage « ne garder que les N dernières sauvegardes » est lu directement dans la base, donc `openfox backup` et `openfox update` élague correctement.
+- **Liste des sauvegardes élague à la lecture** — ouvrir la liste des sauvegardes supprime aussitôt celles au-delà de la limite, sans attendre la sauvegarde suivante.
+- **Désactiver toutes les compétences auto-chargées** — couper la dernière compétence auto-chargée d'un agent la retire vraiment au lieu d'être ignoré.
+- **Arguments de commande en plusieurs mots** — les mots supplémentaires tapés après une commande arrivent tous dans le dernier paramètre au lieu d'être perdus.
+- **Panneaux de plugin en double** — un panneau de plugin ne s'affiche plus deux fois quand le même panneau est porté par plusieurs sessions.
+- **Interrupteurs éteints visibles** — un interrupteur désactivé affiche désormais une bordure pour rester lisible.
+
 ## 3.13.9 - 2026-12-27
 
 ### Nouveautés

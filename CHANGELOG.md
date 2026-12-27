@@ -1,5 +1,41 @@
 # Changelog
 
+## 3.14.0 - 2026-12-27
+
+### Features
+
+- **Plugin side panels** — plugins can dock a resizable panel beside the session chat (`placement: 'side'`, `openPanel`/`closePanel`), with a fullscreen toggle, reload and an "Open in browser" link.
+- **Plugins drive the chat** — a plugin can open or close a panel and queue a message into the session (`interactions.queueMessage`), so an external editor can wake the conversation it belongs to.
+- **Direct loopback iframes** — an iframe panel pointing at a localhost server loads it directly when the browser is local, and only proxies through OpenFox when accessed remotely.
+- **Slash command parameter picker** — typing `/command ` now suggests the command's declared parameter options with labels and descriptions, and filters them as you type.
+- **Plugin metadata action buttons** — plugin metadata cards render action buttons that trigger a plugin activation (open beside chat, open in browser).
+- **Open Artifacts in the plugin registry** — the new Open Artifacts plugin is installable from Settings → Plugins.
+- **Right sidebar docked in the split view** — criteria, git and dev server move into the resizable left column of the split view (new display setting, on by default).
+- **Split-view edge peek** — hovering the screen edge reveals the collapsed control column, with its own width setting.
+
+### Enhancements
+
+- **Agent editors get a Tools tab** — a searchable tool list with each tool's description, token estimate and an on/off toggle.
+- **Plugin skills are listed** — skills contributed by plugins appear read-only under a Plugins group in Settings and Customizations.
+- **Token estimates in the editors** — agents, skills and tools show estimated token counts in the Customizations and agent lists.
+- **Plugin tool agent defaults** — a plugin tool can declare `defaultAgents` so the chosen agents pick it up without editing their tool lists.
+- **New session per pane** — split-view panes get a `+` button that creates a session in that pane's project.
+- **Pane header context meter** — the split-view pane header embeds the workspace/context summary, with its own plugin zone.
+- **Read-only plugin and APM skills** — plugin-provided and APM-installed skills are locked against edit and delete, with an APM badge.
+- **Terminal opens in the pane's project** — the pane header terminal button roots the terminal at that pane's project workdir.
+- **Richer skill editor** — editing a skill in Customizations now lets you change name, description and version, not just the prompt.
+- **Compact activity line by default** — collapsing thinking and tool turns into one live line is now the default display setting.
+- **Narrow-screen polish** — the composer footer regroups into two rows and descriptions wrap instead of truncating.
+
+### Bug Fixes
+
+- **Backup retention honored from the CLI** — the "keep only the last N backups" setting is read straight from the database, so `openfox backup` and `openfox update` prune correctly.
+- **Backup list prunes on read** — opening the backup list immediately trims backups past the retention limit instead of waiting for the next backup.
+- **Clearing auto-loaded skills** — turning off every auto-loaded skill on an agent now clears them instead of being ignored.
+- **Multi-word command arguments** — extra words typed after a slash command all land in the final parameter instead of being dropped.
+- **Duplicate plugin panels fixed** — a plugin panel no longer renders twice when the same panel is scoped to different sessions.
+- **Off-state toggles are visible** — a switched-off toggle now shows a border so it reads as a control.
+
 ## 3.13.9 - 2026-12-27
 
 ### Features
