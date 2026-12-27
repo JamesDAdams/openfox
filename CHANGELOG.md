@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.13.0 - 2026-12-27
+
+### Features
+
+- **Supervisor plugin in the registry** — the Plugins tab now lists `openfox-supervisor`: a cross-project board of every session and sub-agent, contradiction/blocker/file-conflict detection, an escalation queue for user questions and confirmations, draft-only dispatch to agents and a supervisor chat.
+
 ## 3.12.9 - 2026-12-23
 
 ### Bug Fixes

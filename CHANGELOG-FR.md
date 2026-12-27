@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.13.0 - 2026-12-27
+
+### Nouveautés
+
+- **Plugin Supervisor dans le registre** — l’onglet Plugins liste désormais `openfox-supervisor` : un tableau multi-projets de toutes les sessions et sous-agents, la détection des contradictions, blocages et conflits de fichiers, une file d’escalade pour les questions et confirmations utilisateur, l’envoi de messages aux agents en brouillon uniquement et une discussion dédiée avec le superviseur.
+
 ## 3.12.9 - 2026-12-23
 
 ### Corrections de bugs
