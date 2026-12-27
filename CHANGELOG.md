@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.14.1 - 2026-12-27
+
+### Enhancements
+
+- **Interleaved activity in the feed** — one turn can now show several activity lines, each collapsed over its own thinking and tool steps, with the prose in between always visible, instead of a single line for the whole turn.
+- **Expanded activity shows the process in order** — "show all activity" now lists the thinking and tool steps in chronological order as they ran, in the same look as the chat elements.
+- **Running sessions leave the split-view list once open** — the running-sessions section of the control column only offers sessions that are not already displayed in a pane.
+
 ## 3.14.0 - 2026-12-27
 
 ### Features

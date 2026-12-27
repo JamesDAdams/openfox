@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 3.14.1 - 2026-12-27
+
+### Améliorations
+
+- **Activité entrelacée dans le fil** — un tour peut désormais afficher plusieurs lignes d’activité, chacune repliée sur ses propres étapes de réflexion et d’outils, avec la prose intermédiaire toujours visible, au lieu d’une seule ligne pour tout le tour.
+- **L’activité dépliée montre le déroulé dans l’ordre** — « tout afficher » liste les étapes de réflexion et d’outils dans l’ordre chronologique, dans le même rendu que les éléments du chat.
+- **Les sessions en cours quittent la liste de la vue divisée une fois ouvertes** — la section des sessions actives de la colonne de contrôle ne propose plus que les sessions qui ne sont pas déjà affichées dans un panneau.
+
 ## 3.14.0 - 2026-12-27
 
 ### Nouveautés
