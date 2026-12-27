@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.13.3 - 2026-12-27
+
+### Features
+
+- **MCP button opens a Customizations modal** — hovering the composer MCP button shows a server-count overlay, clicking it opens a VS Code-style modal with Browse, Plugins, Canvases, MCP Servers, Skills, Instructions, Agents, Hooks and Tools pages, each fed by real OpenFox data with search, grouped sections and counts.
+- **Single-pane split default** — split view now opens on one focused pane and the layout switch gained a Single option.
+- **Refresh session view** — a refresh button in the session header reloads the active session snapshot, and focusing an already-loaded pane re-points the live event stream and pulls what was missed while it was in the background.
+
+### Enhancements
+
+- **Instructions listing endpoint** — new `GET /api/instructions` lists global, project and `AGENTS.md` instruction files so the Customizations Instructions page shows what is actually injected.
+
 ## 3.13.2 - 2026-12-27
 
 ### Bug Fixes

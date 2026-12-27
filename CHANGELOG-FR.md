@@ -1,5 +1,17 @@
 # Journal des modifications
 
+## 3.13.3 - 2026-12-27
+
+### Nouveautés
+
+- **Le bouton MCP ouvre une modale de personnalisation** — le survol du bouton MCP du compositeur affiche une pastille avec le nombre de serveurs, un clic ouvre une modale façon VS Code avec les pages Parcourir, Plugins, Canevas, Serveurs MCP, Compétences, Instructions, Agents, Hooks et Outils, chacune alimentée par les vraies données OpenFox avec recherche, sections groupées et compteurs.
+- **Vue partagée à un seul panneau par défaut** — la vue partagée s’ouvre désormais sur un panneau focalisé et le sélecteur de disposition gagne une option « Seul ».
+- **Rafraîchir la vue de session** — un bouton d’actualisation dans l’en-tête de session recharge l’instantané de la session active, et focaliser un panneau déjà chargé réachemine le flux d’événements en direct et récupère ce qui a été manqué pendant qu’il était en arrière-plan.
+
+### Améliorations
+
+- **Endpoint de liste des instructions** — un nouveau `GET /api/instructions` liste les fichiers d’instructions globaux, du projet et `AGENTS.md`, pour que la page Instructions des personnalisations montre ce qui est réellement injecté.
+
 ## 3.13.2 - 2026-12-27
 
 ### Corrections de bugs
