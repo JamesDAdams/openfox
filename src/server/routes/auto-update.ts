@@ -18,7 +18,10 @@ import {
 
 export type UpdateChannel = 'stable' | 'pre-release' | 'dev'
 
-export type AutoUpdateRoutesOptions = DatabaseRouteOptions
+export interface AutoUpdateRoutesOptions extends DatabaseRouteOptions {
+  /** How long the POST waits for the updater before answering "still running" (tests shorten it). */
+  updateTimeoutMs?: number | undefined
+}
 
 let updateInProgress = false
 
@@ -285,6 +288,11 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
     }
 
     updateInProgress = true
+    // Cleared when the updater actually exits, not when this HTTP request
+    // answers: a background install that outlives the request must keep the
+    // lock, otherwise a second click starts a concurrent `npm install -g` and
+    // wrecks the global package.
+    let releaseLock = true
 
     try {
       const channel = getEffectiveChannel(typeof req.body?.channel === 'string' ? req.body.channel : undefined)
@@ -309,18 +317,35 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
         stderr += data.toString()
       })
 
-      const timeout = setTimeout(() => {
-        child.kill()
-      }, UPDATE_TIMEOUT)
-
-      const exitCode = await new Promise<number>((resolve) => {
-        child.on('close', resolve)
-        child.on('error', () => resolve(1))
+      // Never kill the updater: `npm install -g` swaps the global package in
+      // place, and a SIGTERM mid-swap leaves it half-written (missing dist/,
+      // dangling bin symlink) so `openfox` no longer starts. A timeout instead
+      // stops waiting for the CLI and answers "still running", while the child
+      // finishes on its own and restarts the server when it exits.
+      const exitCode = await new Promise<number | null>((resolve) => {
+        const timer = setTimeout(() => resolve(null), options.updateTimeoutMs ?? UPDATE_TIMEOUT)
+        child.on('close', (code) => {
+          clearTimeout(timer)
+          resolve(code ?? 1)
+        })
+        child.on('error', () => {
+          clearTimeout(timer)
+          resolve(1)
+        })
       })
 
-      clearTimeout(timeout)
-
-      if (exitCode === 0) {
+      if (exitCode === null) {
+        // The update keeps running in the background; restart when it is done.
+        releaseLock = false
+        child.on('close', (code) => {
+          updateInProgress = false
+          if (code === 0) setTimeout(triggerRestart, 300)
+        })
+        child.on('error', () => {
+          updateInProgress = false
+        })
+        res.json({ success: true, running: true, version: VERSION, isService, channel })
+      } else if (exitCode === 0) {
         const versionMatch = stdout.match(/(?:Updated|Mis à jour) ?: ([\d.]+)/)
         const version = versionMatch?.[1] ?? VERSION
         // The new build only loads on restart; the server restarts itself once
@@ -329,10 +354,7 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
         res.once('finish', () => setTimeout(triggerRestart, 300))
         res.json({ success: true, version, isService, channel })
       } else {
-        const error =
-          exitCode === null
-            ? serverT({ en: 'Update timed out', fr: 'Mise à jour expirée' })
-            : stderr || stdout || serverT({ en: 'Update failed', fr: 'Échec de la mise à jour' })
+        const error = stderr || stdout || serverT({ en: 'Update failed', fr: 'Échec de la mise à jour' })
         res.json({ success: false, error, isService, channel })
       }
     } catch (err) {
@@ -343,7 +365,7 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
             : serverT({ en: 'Update failed to start', fr: 'Échec du démarrage de la mise à jour' }),
       })
     } finally {
-      updateInProgress = false
+      if (releaseLock) updateInProgress = false
     }
   })
 

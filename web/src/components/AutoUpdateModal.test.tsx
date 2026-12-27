@@ -168,6 +168,55 @@ describe('AutoUpdateModal — update restarts the server by itself', () => {
     vi.useRealTimers()
   })
 
+  it('background update (still running): polls past 30s and reloads when the version changes', async () => {
+    vi.useFakeTimers()
+    mockAuthFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ success: true, running: true, version: '2.0.110' }),
+    })
+    // Keep answering the running version for the whole background install:
+    // nothing may be reported as failed after the 30s foreground timeout.
+    let installed = false
+    mockFetch.mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            current: installed ? '2.0.111' : '2.0.110',
+            latest: '2.0.111',
+            isUpdateAvailable: !installed,
+          }),
+      }),
+    )
+
+    const reloadMock = (window.location as unknown as { reload: () => void }).reload
+    const { container } = await renderModal()
+
+    clickButton(container, 'Update OpenFox')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(bodyText()).toContain('Restarting')
+    expect(reloadMock).not.toHaveBeenCalled()
+
+    for (let i = 0; i < 40; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000)
+      })
+    }
+    expect(reloadMock).not.toHaveBeenCalled()
+    expect(bodyText()).not.toContain('could not be reached')
+
+    installed = true
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000)
+    })
+    expect(reloadMock).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem('openfox_updated_to')).toBe('2.0.111')
+    vi.useRealTimers()
+  })
+
   it('keeps polling through the down window and reloads once the new version is live', async () => {
     vi.useFakeTimers()
     mockUpdateSuccess()

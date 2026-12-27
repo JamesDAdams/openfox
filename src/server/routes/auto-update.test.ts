@@ -273,6 +273,67 @@ describe('Auto Update Routes', () => {
       expect(body.version).toBe('1.2.3')
     })
 
+    it('never kills a slow updater and reports it as still running', async () => {
+      const slowApp = express()
+      slowApp.use(express.json())
+      slowApp.use('/api/auto-update', createAutoUpdateRoutes({ updateTimeoutMs: 20 }))
+      const slowServer = await new Promise<ReturnType<typeof slowApp.listen>>((resolve) => {
+        const s = slowApp.listen(0, () => resolve(s))
+      })
+      const slowUrl = `http://localhost:${(slowServer.address() as { port: number }).port}`
+      const child = new EventEmitter() as any
+      child.stdout = new EventEmitter()
+      child.stderr = new EventEmitter()
+      child.kill = vi.fn()
+      child.unref = vi.fn()
+      mockSpawn.mockImplementation(() => child)
+
+      try {
+        const res = await fetch(`${slowUrl}/api/auto-update`, { method: 'POST' })
+        const body = (await res.json()) as { success: boolean; running?: boolean }
+        expect(body.success).toBe(true)
+        expect(body.running).toBe(true)
+        // Killing openfox update mid `npm install -g` leaves the global package
+        // half-written and openfox unlaunchable.
+        expect(child.kill).not.toHaveBeenCalled()
+      } finally {
+        slowServer.close()
+      }
+    })
+
+    it('keeps the update lock held after a background timeout until the child exits', async () => {
+      const slowApp = express()
+      slowApp.use(express.json())
+      slowApp.use('/api/auto-update', createAutoUpdateRoutes({ updateTimeoutMs: 20 }))
+      const slowServer = await new Promise<ReturnType<typeof slowApp.listen>>((resolve) => {
+        const s = slowApp.listen(0, () => resolve(s))
+      })
+      const slowUrl = `http://localhost:${(slowServer.address() as { port: number }).port}`
+      const child = new EventEmitter() as any
+      child.stdout = new EventEmitter()
+      child.stderr = new EventEmitter()
+      child.kill = vi.fn()
+      child.unref = vi.fn()
+      mockSpawn.mockImplementation(() => child)
+
+      try {
+        const first = await fetch(`${slowUrl}/api/auto-update`, { method: 'POST' })
+        expect(((await first.json()) as { running?: boolean }).running).toBe(true)
+
+        // A second click while the background install runs must not spawn a
+        // concurrent `npm install -g` on the same global package.
+        const second = await fetch(`${slowUrl}/api/auto-update`, { method: 'POST' })
+        expect(second.status).toBe(409)
+        expect(mockSpawn).toHaveBeenCalledTimes(1)
+
+        child.emit('close', 0)
+        await new Promise((r) => setTimeout(r, 0))
+        resetUpdateInProgress()
+      } finally {
+        slowServer.close()
+      }
+    })
+
     it('parses the version from French CLI output', async () => {
       mockSpawn.mockImplementation((cmd: unknown, args: unknown) => {
         if (cmd === 'npm view openfox version' || (cmd === 'npm' && Array.isArray(args) && args[0] === 'view')) {

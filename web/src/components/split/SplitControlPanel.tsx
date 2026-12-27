@@ -61,20 +61,22 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
       }`}
       aria-hidden={collapsed}
     >
-      <div className="flex items-center gap-1 px-2 h-9 border-b border-border shrink-0">
-        <span className="text-xs font-semibold uppercase tracking-wide text-text-muted whitespace-nowrap">
-          {t({ en: 'Split view', fr: 'Vue divisée' })}
-        </span>
-        <span className="text-xs text-text-muted ml-auto">{openSessionIds.length}</span>
+      <div className="flex flex-col gap-1 px-2 py-1.5 border-b border-border shrink-0">
+        <div className="flex items-center gap-1">
+          <span className="text-xs font-semibold uppercase tracking-wide text-text-muted whitespace-nowrap">
+            {t({ en: 'Split view', fr: 'Vue divisée' })}
+          </span>
+          <span className="text-xs text-text-muted ml-auto">{openSessionIds.length}</span>
+        </div>
         <div
-          className="flex items-center rounded bg-bg-tertiary p-0.5 ml-1"
+          className="flex items-center rounded bg-bg-tertiary p-0.5 w-full"
           role="group"
           aria-label={t({ en: 'Pane layout', fr: 'Disposition des panneaux' })}
         >
           <button
             type="button"
             onClick={() => onLayoutChange('single')}
-            className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors ${
+            className={`flex-1 px-1 py-0.5 rounded text-[10px] font-medium transition-colors ${
               layout === 'single' ? 'bg-accent-primary/25 text-text-primary' : 'text-text-muted hover:text-text-primary'
             }`}
             title={t({ en: 'Show one pane at a time', fr: 'Afficher un panneau à la fois' })}
@@ -86,7 +88,7 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
           <button
             type="button"
             onClick={() => onLayoutChange('columns')}
-            className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors ${
+            className={`flex-1 px-1 py-0.5 rounded text-[10px] font-medium transition-colors ${
               layout === 'columns'
                 ? 'bg-accent-primary/25 text-text-primary'
                 : 'text-text-muted hover:text-text-primary'
@@ -100,7 +102,7 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
           <button
             type="button"
             onClick={() => onLayoutChange('grid')}
-            className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors ${
+            className={`flex-1 px-1 py-0.5 rounded text-[10px] font-medium transition-colors ${
               layout === 'grid' ? 'bg-accent-primary/25 text-text-primary' : 'text-text-muted hover:text-text-primary'
             }`}
             title={t({ en: 'Arrange panes in a grid', fr: 'Disposer les panneaux en grille' })}

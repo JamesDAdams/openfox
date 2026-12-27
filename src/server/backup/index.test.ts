@@ -4,7 +4,14 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import Database from 'better-sqlite3'
-import { createBackup, listBackups, restoreBackup, deleteBackup, retentionLimit } from './index.js'
+import {
+  createBackup,
+  listBackups,
+  restoreBackup,
+  deleteBackup,
+  retentionLimit,
+  pruneBackupsToRetention,
+} from './index.js'
 import { SETTINGS_KEYS, setSetting } from '../db/settings.js'
 import { closeDatabase, initDatabase } from '../db/index.js'
 import { loadConfig } from '../config.js'
@@ -84,6 +91,33 @@ describe('backup system', () => {
     const list = await listBackups({ backupsDir })
     expect(list).toHaveLength(3)
     expect(list[0]?.reason).toBe('keep3-4')
+    closeDatabase()
+  })
+
+  it('prunes immediately when the keep-last-three setting is turned on', async () => {
+    for (let i = 0; i < 5; i++) {
+      await createBackup({
+        backupsDir,
+        configPath,
+        databasePath: dbPath,
+        reason: `manual-${i}`,
+        maxBackups: 10,
+      })
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    expect(await listBackups({ backupsDir })).toHaveLength(5)
+
+    closeDatabase()
+    const cfg = loadConfig()
+    cfg.database.path = ':memory:'
+    initDatabase(cfg)
+    setSetting(SETTINGS_KEYS.BACKUPS_KEEP_LAST_THREE, 'true')
+
+    // Turning the toggle on must prune right away, not at the next backup.
+    await pruneBackupsToRetention({ backupsDir })
+    const list = await listBackups({ backupsDir })
+    expect(list).toHaveLength(3)
+    expect(list[0]?.reason).toBe('manual-4')
     closeDatabase()
   })
 

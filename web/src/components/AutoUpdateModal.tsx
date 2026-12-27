@@ -16,6 +16,8 @@ interface AutoUpdateModalProps {
 
 const POLL_INTERVAL_MS = 1_000
 const POLL_TIMEOUT_MS = 30_000
+/** Background install (npm -g, several minutes): poll far longer before giving up. */
+const BACKGROUND_UPDATE_POLL_TIMEOUT_MS = 10 * 60_000
 
 function FallbackPanel({
   message,
@@ -56,6 +58,8 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propCha
   // identity change would be wasted /check traffic).
   const versionInfoRef = useRef(versionInfo)
   versionInfoRef.current = versionInfo
+  const modalVersionInfoRef = useRef(modalVersionInfo)
+  modalVersionInfoRef.current = modalVersionInfo
 
   // Fetch /check on every open with force=true: the real current/latest
   // versions. A parent-provided versionInfo can be stale (store checked before
@@ -122,11 +126,16 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propCha
   // The server restarts itself once `openfox update` succeeds, so the modal
   // only waits for the new version to answer before reloading the page.
   const waitForRestart = useCallback(
-    async (installedVersion: string) => {
+    // installedVersion null: the update is still running in the background, so
+    // the target version is not known yet — wait for `current` to move off the
+    // version running when the modal opened.
+    async (installedVersion: string | null) => {
       setState('restarting')
       setErrorMessage(null)
       clearPoll()
 
+      const startVersion = installedVersion ?? modalVersionInfoRef.current?.current ?? null
+      const pollTimeout = installedVersion === null ? BACKGROUND_UPDATE_POLL_TIMEOUT_MS : POLL_TIMEOUT_MS
       pollStartedAtRef.current = Date.now()
 
       const tick = async (): Promise<void> => {
@@ -136,7 +145,7 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propCha
         }
 
         const startedAt = pollStartedAtRef.current
-        if (startedAt !== null && Date.now() - startedAt >= POLL_TIMEOUT_MS) {
+        if (startedAt !== null && Date.now() - startedAt >= pollTimeout) {
           clearPoll()
           enterRestartFailed(
             t({
@@ -155,9 +164,10 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propCha
           const res = await fetch(appUrl('/api/auto-update/check?force=true'))
           if (!res.ok) throw new Error(`HTTP ${res.status}`)
           const data = (await res.json()) as { current: string; latest: string }
-          if (data.current === installedVersion) {
+          const arrived = installedVersion !== null ? data.current === installedVersion : data.current !== startVersion
+          if (arrived) {
             clearPoll()
-            markUpdateApplied(installedVersion)
+            markUpdateApplied(data.current)
             window.location.reload()
             return
           }
@@ -193,10 +203,16 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propCha
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(channelToSend ? { channel: channelToSend } : {}),
       })
-      const data = (await res.json()) as { success: boolean; version?: string; error?: string }
+      const data = (await res.json()) as {
+        success: boolean
+        version?: string
+        running?: boolean
+        error?: string
+      }
 
       if (data.success) {
-        void waitForRestart(data.version ?? 'unknown')
+        // running: the updater outlived the request and finishes on its own.
+        void waitForRestart(data.running ? null : (data.version ?? 'unknown'))
       } else {
         setErrorMessage(data.error ?? t({ en: 'Update failed', fr: 'Échec de la mise à jour' }))
         setState('failed')

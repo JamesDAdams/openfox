@@ -2094,6 +2094,13 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       return res.status(400).json({ error: 'value is required' })
     }
     setSetting(key, value)
+    // Turning "keep only the last 3 backups" on must take effect immediately:
+    // waiting for the next backup would leave the list unchanged (and keep
+    // 2.5 GB files around) until the user happens to create one.
+    if (key === 'backups.keepLastThree' && value === 'true') {
+      const { pruneBackupsToRetention, getBackupsDir } = await import('./backup/index.js')
+      await pruneBackupsToRetention({ backupsDir: getBackupsDir(config.mode) })
+    }
     res.json({ key, value })
   })
 

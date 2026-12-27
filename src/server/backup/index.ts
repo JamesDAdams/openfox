@@ -129,6 +129,11 @@ export function retentionLimit(): number {
     : DEFAULT_BACKUP_RETENTION
 }
 
+/** Delete the oldest backups beyond the current retention limit, right now. */
+export async function pruneBackupsToRetention(options: { backupsDir?: string | undefined } = {}): Promise<void> {
+  await pruneBackups(options.backupsDir ?? getBackupsDir('production'), retentionLimit())
+}
+
 async function pruneBackups(backupsDir: string, maxBackups: number): Promise<void> {
   try {
     const all = await listBackups({ backupsDir })

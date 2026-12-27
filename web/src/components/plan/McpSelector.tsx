@@ -4,7 +4,6 @@ import { useT } from '../../hooks/useT'
 import { useSessionStore } from '../../stores/session'
 import { useResource } from '../../hooks/useResource'
 import { projectMcpServersResource } from '../../lib/resources'
-import { formatTokens } from '../../lib/mcp-utils'
 import { authFetch } from '../../lib/api'
 import { useClickOutside } from '../../hooks/useClickOutside'
 import { CustomizationsModal, type CustomizationsPage } from '../customizations/CustomizationsModal'
@@ -60,9 +59,7 @@ export function McpSelector({ initialPage = 'mcp' }: { initialPage?: Customizati
 
   const isServerEffectiveDisabled = (server: { name: string }) => sessionDisabledServers.has(server.name)
 
-  const connected = servers.filter((s) => s.status === 'connected' && !isServerEffectiveDisabled(s))
-  const connectedCount = connected.length
-  const totalTokens = connected.reduce((sum, s) => sum + s.estimatedTokens, 0)
+  const connectedCount = servers.filter((s) => s.status === 'connected' && !isServerEffectiveDisabled(s)).length
 
   const overlay = (
     <div className="absolute bottom-full mb-1 right-0 min-w-64 max-w-[90vw] rounded-lg border border-border bg-bg-secondary shadow-lg z-50 overflow-hidden">
@@ -111,9 +108,7 @@ export function McpSelector({ initialPage = 'mcp' }: { initialPage?: Customizati
               : t({ en: 'No MCP server active', fr: 'Aucun serveur MCP actif' })
           }
         >
-          <span className="text-sm text-accent-primary whitespace-nowrap">
-            {connectedCount > 0 ? `● ${connectedCount} MCP (${formatTokens(totalTokens)})` : 'MCP'}
-          </span>
+          <span className="text-sm text-accent-primary whitespace-nowrap">{t({ en: 'MCP', fr: 'MCP' })}</span>
           <ChevronDownIcon className="w-3 h-3 text-text-muted transition-transform" rotate={isOpen ? 180 : 0} />
         </button>
       </div>

@@ -16,7 +16,7 @@ interface BackupsSectionProps {
 
 export function BackupsSection({ channel }: BackupsSectionProps) {
   const t = useT()
-  const { backups, loading } = useBackups()
+  const { backups, loading, refresh: refreshBackups } = useBackups()
   const keepLastThree = useSetting(SETTINGS_KEYS.BACKUPS_KEEP_LAST_THREE).value === 'true'
 
   const [status, setStatus] = useState<string | null>(null)
@@ -117,14 +117,20 @@ export function BackupsSection({ channel }: BackupsSectionProps) {
           </div>
           <div className="text-[11px] text-text-muted">
             {t({
-              en: 'When creating a new backup, the oldest ones beyond three are deleted automatically.',
-              fr: 'Lors de la création d’une nouvelle sauvegarde, les plus anciennes au-delà de trois sont supprimées automatiquement.',
+              en: 'Enabling this deletes the oldest backups beyond three right away, and every new backup keeps the list at three.',
+              fr: 'Activer cette option supprime immédiatement les plus anciennes sauvegardes au-delà de trois, et chaque nouvelle sauvegarde maintient la liste à trois.',
             })}
           </div>
         </div>
         <Toggle
           enabled={keepLastThree}
-          onClick={() => void setSetting(SETTINGS_KEYS.BACKUPS_KEEP_LAST_THREE, keepLastThree ? 'false' : 'true')}
+          onClick={() =>
+            void setSetting(SETTINGS_KEYS.BACKUPS_KEEP_LAST_THREE, keepLastThree ? 'false' : 'true').then(() => {
+              // Enabling prunes the extra backups server-side: refetch so the
+              // list shows what is actually left.
+              if (!keepLastThree) void refreshBackups()
+            })
+          }
         />
       </div>
 
