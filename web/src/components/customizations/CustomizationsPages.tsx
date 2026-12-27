@@ -6,25 +6,28 @@ import { usePlugins } from '../../hooks/usePlugins'
 import { Button } from '../shared/Button'
 import { Input } from '../shared/Input'
 import { Toggle } from '../shared/Toggle'
-import { ChevronDownIcon, PlusIcon, ReloadIcon } from '../shared/icons'
+import { ChevronDownIcon, EyeIcon, PencilIcon, PlusIcon, ReloadIcon } from '../shared/icons'
 import {
   projectMcpServersResource,
   skillsResource,
+  skillResource,
   instructionsResource,
-  agentsResource,
+  saveInstruction,
   agentToolsResource,
   pluginRegistryResource,
   type McpServerInfo,
+  type InstructionFileEntry,
 } from '../../lib/resources'
-import { toggleSkill, type SkillInfo } from '../../lib/skills-actions'
+import { toggleSkill, updateSkill, type SkillFull, type SkillInfo } from '../../lib/skills-actions'
 import { setPluginEnabled, installPlugin } from '../../lib/plugin-actions'
-import type { AgentInfo } from '../../lib/agents-actions'
 import { openSettings, type Tab as SettingsTab } from '../settings/GlobalSettingsModal'
 import { AgentsModal } from '../settings/AgentsModal'
+import { SkillViewModal } from '../settings/SkillViewModal'
 import { McpOAuthPanel } from '../settings/tabs/ToolsTab'
 import { McpServerIcon } from '../shared/McpServerIcon'
 import { ApmBadge } from '../settings/ApmBadge'
 import { PluginLogo } from '../shared/PluginLogo'
+import { TextDocModal } from '../shared/TextDocModal'
 import { mcpStatusColor, mcpStatusDot } from '../../lib/mcp-utils'
 
 const DOCS_URL = 'https://github.com/JamesDAdams/openfox#readme'
@@ -233,6 +236,20 @@ function AddButton({ onClick, label }: { onClick: () => void; label: string }) {
       className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-tertiary transition-colors"
     >
       <PlusIcon className="w-3.5 h-3.5" />
+    </button>
+  )
+}
+
+function IconAction({ onClick, label, icon }: { onClick: () => void; label: string; icon: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className="p-1.5 rounded text-text-muted hover:text-text-primary hover:bg-bg-tertiary transition-colors"
+    >
+      {icon}
     </button>
   )
 }
@@ -557,27 +574,62 @@ export function McpServersPage({ workdir, onClose }: PageProps) {
 
 export function SkillsPage({ workdir, onClose }: PageProps) {
   const t = useT()
-  const { data } = useResource(skillsResource, workdir)
+  const { data, refresh } = useResource(skillsResource, workdir)
   const [query, setQuery] = useState('')
+  const [viewing, setViewing] = useState<SkillInfo | null>(null)
+  const [editing, setEditing] = useState<{ skill: SkillFull; path: string } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const workspace = findMatches(data?.projectItems ?? [], query, (skill) => skill.name)
   const user = findMatches(data?.userItems ?? [], query, (skill) => skill.name)
   const builtIn = findMatches(data?.defaults ?? [], query, (skill) => skill.name)
 
-  const renderSkill = (skill: SkillInfo, readOnly: boolean) => (
+  const openEdit = async (skill: SkillInfo) => {
+    setError(null)
+    const full = await skillResource.refresh(skill.id, workdir)
+    if (!full) {
+      setError(t({ en: 'Could not load this skill.', fr: 'Impossible de charger cette compétence.' }))
+      return
+    }
+    setEditing({ skill: full, path: skill.path ?? skill.id })
+  }
+
+  const saveEdit = async (prompt: string) => {
+    if (!editing) return
+    setSaving(true)
+    setError(null)
+    const result = await updateSkill(editing.skill.metadata.id, { ...editing.skill, prompt }, workdir)
+    setSaving(false)
+    if (!result.success) {
+      setError(result.error ?? t({ en: 'Failed to save skill.', fr: 'Échec de l’enregistrement de la compétence.' }))
+      return
+    }
+    await refresh()
+    setEditing(null)
+  }
+
+  const renderSkill = (skill: SkillInfo, editable: boolean) => (
     <Row
       key={skill.id}
       name={skill.name}
       badge={skill.apm ? <ApmBadge /> : undefined}
       subtitle={skill.path ?? skill.description}
       right={
-        <Toggle
-          enabled={skill.enabled}
-          onClick={() => {
-            if (readOnly) return
-            void toggleSkill(skill.id, workdir)
-          }}
-          label={skill.name}
-        />
+        <>
+          {editable ? (
+            <IconAction
+              onClick={() => void openEdit(skill)}
+              label={t({ en: 'Edit {{name}}', fr: 'Modifier {{name}}' }, { name: skill.name })}
+              icon={<PencilIcon className="w-3.5 h-3.5" />}
+            />
+          ) : null}
+          <IconAction
+            onClick={() => setViewing(skill)}
+            label={t({ en: 'View {{name}}', fr: 'Voir {{name}}' }, { name: skill.name })}
+            icon={<EyeIcon className="w-3.5 h-3.5" />}
+          />
+          <Toggle enabled={skill.enabled} onClick={() => void toggleSkill(skill.id, workdir)} label={skill.name} />
+        </>
       }
     />
   )
@@ -596,11 +648,25 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
         settingsTab="skills"
         onClose={onClose}
       />
+      <SkillViewModal skill={viewing} workdir={workdir} onClose={() => setViewing(null)} />
+      {editing ? (
+        <TextDocModal
+          title={t({ en: 'Edit Skill', fr: 'Modifier la compétence' })}
+          subtitle={editing.path}
+          value={editing.skill.prompt}
+          editable
+          saving={saving}
+          error={error ?? undefined}
+          onSave={(prompt) => void saveEdit(prompt)}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
       <SearchInput
         value={query}
         onChange={setQuery}
         placeholder={t({ en: 'Search skills...', fr: 'Rechercher des compétences...' })}
       />
+      {error && !editing ? <p className="text-xs text-accent-error mb-2">{error}</p> : null}
       <Group
         title={t({ en: 'Workspace', fr: 'Espace de travail' })}
         count={workspace.length}
@@ -611,7 +677,7 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
           />
         }
       >
-        {workspace.map((skill) => renderSkill(skill, false))}
+        {workspace.map((skill) => renderSkill(skill, !skill.readOnly))}
       </Group>
       <Group
         title={t({ en: 'User', fr: 'Utilisateur' })}
@@ -623,7 +689,7 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
           />
         }
       >
-        {user.map((skill) => renderSkill(skill, false))}
+        {user.map((skill) => renderSkill(skill, !skill.readOnly))}
       </Group>
       <Group title={t({ en: 'Built-in', fr: 'Intégrées' })} count={builtIn.length}>
         {builtIn.map((skill) => renderSkill(skill, false))}
@@ -636,13 +702,45 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
 
 export function InstructionsPage({ workdir, onClose }: PageProps) {
   const t = useT()
-  const { data: files } = useResource(instructionsResource, workdir)
+  const { data: files, refresh } = useResource(instructionsResource, workdir)
   const [query, setQuery] = useState('')
+  const [editing, setEditing] = useState<{ file: InstructionFileEntry; mode: 'view' | 'edit' } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const all = findMatches(files ?? [], query, (file) => `${file.path} ${file.source}`)
   const workspace = all.filter((file) => file.source !== 'global')
   const user = all.filter((file) => file.source === 'global')
 
   const fileName = (path: string) => path.split('/').pop() || path
+
+  const saveEdit = async (content: string) => {
+    if (!editing) return
+    setSaving(true)
+    setError(null)
+    const result = await saveInstruction(editing.file.path, editing.file.source, content, workdir)
+    setSaving(false)
+    if (!result.success) {
+      setError(result.error ?? t({ en: 'Failed to save instructions.', fr: 'Échec de l’enregistrement.' }))
+      return
+    }
+    await refresh()
+    setEditing(null)
+  }
+
+  const rowActions = (file: InstructionFileEntry) => (
+    <>
+      <IconAction
+        onClick={() => setEditing({ file, mode: 'edit' })}
+        label={t({ en: 'Edit {{name}}', fr: 'Modifier {{name}}' }, { name: fileName(file.path) })}
+        icon={<PencilIcon className="w-3.5 h-3.5" />}
+      />
+      <IconAction
+        onClick={() => setEditing({ file, mode: 'view' })}
+        label={t({ en: 'View {{name}}', fr: 'Voir {{name}}' }, { name: fileName(file.path) })}
+        icon={<EyeIcon className="w-3.5 h-3.5" />}
+      />
+    </>
+  )
 
   return (
     <div>
@@ -661,6 +759,18 @@ export function InstructionsPage({ workdir, onClose }: PageProps) {
         settingsTab="instructions"
         onClose={onClose}
       />
+      {editing ? (
+        <TextDocModal
+          title={t({ en: 'Instructions', fr: 'Instructions' })}
+          subtitle={editing.file.path}
+          value={editing.file.content}
+          editable={editing.mode === 'edit'}
+          saving={saving}
+          error={error ?? undefined}
+          onSave={(content) => void saveEdit(content)}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
       <SearchInput
         value={query}
         onChange={setQuery}
@@ -679,7 +789,9 @@ export function InstructionsPage({ workdir, onClose }: PageProps) {
         {workspace.length === 0 ? (
           <EmptyState message={t({ en: 'No instruction files found.', fr: 'Aucun fichier d’instructions trouvé.' })} />
         ) : (
-          workspace.map((file) => <Row key={file.path} name={fileName(file.path)} subtitle={file.path} />)
+          workspace.map((file) => (
+            <Row key={file.path} name={fileName(file.path)} subtitle={file.path} right={rowActions(file)} />
+          ))
         )}
       </Group>
       <Group
@@ -697,6 +809,7 @@ export function InstructionsPage({ workdir, onClose }: PageProps) {
             key={file.path}
             name={file.path}
             subtitle={t({ en: 'Global instructions', fr: 'Instructions globales' })}
+            right={rowActions(file)}
           />
         ))}
       </Group>
@@ -708,31 +821,6 @@ export function InstructionsPage({ workdir, onClose }: PageProps) {
 
 export function AgentsPage({ workdir, onClose }: PageProps) {
   const t = useT()
-  const { data } = useResource(agentsResource, workdir)
-  const [query, setQuery] = useState('')
-  const [agentModalOpen, setAgentModalOpen] = useState(false)
-  const [agentEditId, setAgentEditId] = useState<string | null>(null)
-  const workspace = findMatches(data?.projectItems ?? [], query, (agent) => agent.name)
-  const user = findMatches(data?.userItems ?? [], query, (agent) => agent.name)
-  const builtIn = findMatches(data?.defaults ?? [], query, (agent) => agent.name)
-
-  const openAgent = (agentId: string | null) => {
-    setAgentEditId(agentId)
-    setAgentModalOpen(true)
-  }
-
-  const renderAgent = (agent: AgentInfo) => (
-    <Row
-      key={agent.id}
-      name={agent.name}
-      subtitle={agent.description || agent.id}
-      right={
-        <Button variant="secondary" size="sm" onClick={() => openAgent(agent.id)}>
-          {t({ en: 'Edit', fr: 'Modifier' })}
-        </Button>
-      }
-    />
-  )
 
   return (
     <div>
@@ -748,34 +836,7 @@ export function AgentsPage({ workdir, onClose }: PageProps) {
         settingsTab="instructions"
         onClose={onClose}
       />
-      <SearchInput
-        value={query}
-        onChange={setQuery}
-        placeholder={t({ en: 'Search agents...', fr: 'Rechercher des agents...' })}
-      />
-      <Group
-        title={t({ en: 'Workspace', fr: 'Espace de travail' })}
-        count={workspace.length}
-        action={<AddButton onClick={() => openAgent(null)} label={t({ en: 'Add agent', fr: 'Ajouter un agent' })} />}
-      >
-        {workspace.map(renderAgent)}
-      </Group>
-      <Group
-        title={t({ en: 'User', fr: 'Utilisateur' })}
-        count={user.length}
-        action={<AddButton onClick={() => openAgent(null)} label={t({ en: 'Add agent', fr: 'Ajouter un agent' })} />}
-      >
-        {user.map(renderAgent)}
-      </Group>
-      <Group title={t({ en: 'Built-in', fr: 'Intégrés' })} count={builtIn.length}>
-        {builtIn.map(renderAgent)}
-      </Group>
-      <AgentsModal
-        isOpen={agentModalOpen}
-        onClose={() => setAgentModalOpen(false)}
-        initialEditId={agentEditId}
-        projectDir={workdir}
-      />
+      <AgentsModal isOpen onClose={onClose} projectDir={workdir} embedded />
     </div>
   )
 }
@@ -842,7 +903,9 @@ export function ToolsPage({ workdir, onClose }: PageProps) {
             <Row
               key={tool.name}
               name={tool.name.slice(serverName.length + 1)}
-              subtitle={t({ en: 'MCP server {{name}}', fr: 'Serveur MCP {{name}}' }, { name: serverName })}
+              subtitle={
+                tool.description || t({ en: 'MCP server {{name}}', fr: 'Serveur MCP {{name}}' }, { name: serverName })
+              }
             />
           ))}
         </Group>
@@ -866,7 +929,11 @@ export function ToolsPage({ workdir, onClose }: PageProps) {
           <EmptyState message={t({ en: 'No tools found.', fr: 'Aucun outil trouvé.' })} />
         ) : (
           builtIn.map((tool) => (
-            <Row key={tool.name} name={tool.name} subtitle={tool.actions.join(' · ') || undefined} />
+            <Row
+              key={tool.name}
+              name={tool.name}
+              subtitle={tool.description || tool.actions.join(' · ') || undefined}
+            />
           ))
         )}
       </Group>

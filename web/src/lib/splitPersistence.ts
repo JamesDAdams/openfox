@@ -6,6 +6,8 @@ export interface SplitLayout {
 }
 
 export const SPLIT_ROUTE = '/split-view'
+/** The homepage, kept out of `/` because the split view is the default landing. */
+export const HOME_ROUTE = '/home'
 
 const SPLIT_KEY = 'openfox:split'
 // Versioned key: the pre-3.13.3 key holds 'columns' for anyone who opened the
@@ -14,16 +16,21 @@ const LAYOUT_KEY = 'openfox:split:layout:v2'
 
 export type SplitLayoutMode = 'single' | 'columns' | 'grid'
 
+/** The root URL renders the split view too, so it counts as split. */
+function isSplitLocation(location: string | undefined): boolean {
+  return location === SPLIT_ROUTE || location === '/'
+}
+
 /** True when the current URL is the split-view route. */
 export function isSplitRoute(): boolean {
   if (typeof window === 'undefined') return false
-  return window.location.pathname === SPLIT_ROUTE
+  return isSplitLocation(window.location.pathname)
 }
 
 /** Reactive split-route flag: subscribes to wouter's location. */
 export function useIsSplit(): boolean {
   const [location] = useLocation()
-  return location === SPLIT_ROUTE
+  return isSplitLocation(location)
 }
 
 /** Pane arrangement preference — single pane by default, columns or a 2-up grid. */

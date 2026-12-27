@@ -168,6 +168,19 @@ describe('SplitControlPanel', () => {
     expect(otherItems).toEqual(['new-idle', 'old-idle'])
   })
 
+  it('stacks the project name under the session title', () => {
+    storeState.sessions = [makeSummary('s1', { title: 'Fix the build' })]
+    renderPanel()
+    fireEvent.click(screen.getByLabelText('Toggle other sessions'))
+
+    const item = document.querySelector('[data-session-item="s1"]') as HTMLElement
+    const title = item.querySelector('.truncate') as HTMLElement
+    const stack = title.parentElement as HTMLElement
+    expect(stack.className).toContain('flex-col')
+    expect(stack.textContent).toContain('Fix the build')
+    expect(stack.textContent).toContain('acme-app')
+  })
+
   it('opens a closed session as a pane and focuses an open one', () => {
     storeState.openSessionIds = ['s1']
     storeState.focusedSessionId = 's1'

@@ -28,6 +28,8 @@ interface AgentsModalProps {
   initialEditId?: string | null
   /** Project root workdir this modal was opened from — scopes project agents shown and saved. */
   projectDir?: string
+  /** Render the agent list inline instead of inside a modal (Customizations page). */
+  embedded?: boolean
 }
 
 /**
@@ -57,7 +59,7 @@ function toSlug(name: string): string {
   return slug ? `custom-${slug}` : ''
 }
 
-export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: AgentsModalProps) {
+export function AgentsModal({ isOpen, onClose, initialEditId, projectDir, embedded = false }: AgentsModalProps) {
   const t = useT()
   const { data, loading } = useResource(agentsResource, projectDir)
   const { data: skillsData } = useResource(skillsResource, projectDir)
@@ -428,88 +430,100 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
     )
   }
 
+  const listBody = (
+    <PluginZone id="agents.modal" context={{ projectDir }}>
+      <CRUDListHeader
+        description={
+          embedded
+            ? ''
+            : t({
+                en: 'Agents define behavior, tools, and prompts for top-level modes and sub-agents.',
+                fr: 'Les agents définissent le comportement, les outils et les invites des modes principaux et des sous-agents.',
+              })
+        }
+        onNew={handleNew}
+        loading={loading}
+        hasItems={defaults.length > 0 || userItems.length > 0 || projectItems.length > 0}
+      >
+        <div className="space-y-4">
+          {defaults.length > 0 && (
+            <AgentGroup
+              title={t({ en: 'Built-in', fr: 'Intégrés' })}
+              agents={defaultTopLevelAgents}
+              subagents={defaultSubAgents}
+              isBuiltIn={true}
+              alwaysAllowedNames={alwaysAllowedNames}
+              modelOverrides={modelOverrides}
+              onView={handleView}
+              onEdit={handleEditBuiltInModel}
+              onDuplicate={handleDuplicate}
+            />
+          )}
+
+          {(userTopLevelAgents.length > 0 ||
+            userSubAgents.length > 0 ||
+            projectTopLevelAgents.length > 0 ||
+            projectSubAgents.length > 0) && (
+            <div>
+              <h3 className="text-xs font-medium text-text-secondary mb-2 uppercase tracking-wide">
+                {t({ en: 'Custom', fr: 'Personnalisés' })}
+              </h3>
+              <div className="ml-3 space-y-3">
+                {[
+                  {
+                    title: t({ en: 'Global', fr: 'Global' }),
+                    agents: userTopLevelAgents,
+                    subagents: userSubAgents,
+                  },
+                  {
+                    title: t({ en: 'Project', fr: 'Projet' }),
+                    agents: projectTopLevelAgents,
+                    subagents: projectSubAgents,
+                  },
+                ].map(
+                  (section) =>
+                    (section.agents.length > 0 || section.subagents.length > 0) && (
+                      <AgentGroup
+                        key={section.title}
+                        title={section.title}
+                        agents={section.agents}
+                        subagents={section.subagents}
+                        isBuiltIn={false}
+                        alwaysAllowedNames={alwaysAllowedNames}
+                        modelOverrides={modelOverrides}
+                        isConfirmingDelete={(id) => isConfirming(id, 'delete')}
+                        onView={handleView}
+                        onDuplicate={handleDuplicate}
+                        onEdit={handleEdit}
+                        onDelete={(id) => {
+                          if (isConfirming(id, 'delete')) {
+                            handleDelete(id)
+                            clearConfirm()
+                          } else {
+                            requestDelete(id)
+                          }
+                        }}
+                        onCancelDelete={clearConfirm}
+                      />
+                    ),
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </CRUDListHeader>
+    </PluginZone>
+  )
+
   return (
     <>
-      <Modal isOpen={isOpen} onClose={onClose} title={t({ en: 'Agents', fr: 'Agents' })} size="lg">
-        <PluginZone id="agents.modal" context={{ projectDir }}>
-          <CRUDListHeader
-            description={t({
-              en: 'Agents define behavior, tools, and prompts for top-level modes and sub-agents.',
-              fr: 'Les agents définissent le comportement, les outils et les invites des modes principaux et des sous-agents.',
-            })}
-            onNew={handleNew}
-            loading={loading}
-            hasItems={defaults.length > 0 || userItems.length > 0 || projectItems.length > 0}
-          >
-            <div className="space-y-4">
-              {defaults.length > 0 && (
-                <AgentGroup
-                  title={t({ en: 'Built-in', fr: 'Intégrés' })}
-                  agents={defaultTopLevelAgents}
-                  subagents={defaultSubAgents}
-                  isBuiltIn={true}
-                  alwaysAllowedNames={alwaysAllowedNames}
-                  modelOverrides={modelOverrides}
-                  onView={handleView}
-                  onEdit={handleEditBuiltInModel}
-                  onDuplicate={handleDuplicate}
-                />
-              )}
-
-              {(userTopLevelAgents.length > 0 ||
-                userSubAgents.length > 0 ||
-                projectTopLevelAgents.length > 0 ||
-                projectSubAgents.length > 0) && (
-                <div>
-                  <h3 className="text-xs font-medium text-text-secondary mb-2 uppercase tracking-wide">
-                    {t({ en: 'Custom', fr: 'Personnalisés' })}
-                  </h3>
-                  <div className="ml-3 space-y-3">
-                    {[
-                      {
-                        title: t({ en: 'Global', fr: 'Global' }),
-                        agents: userTopLevelAgents,
-                        subagents: userSubAgents,
-                      },
-                      {
-                        title: t({ en: 'Project', fr: 'Projet' }),
-                        agents: projectTopLevelAgents,
-                        subagents: projectSubAgents,
-                      },
-                    ].map(
-                      (section) =>
-                        (section.agents.length > 0 || section.subagents.length > 0) && (
-                          <AgentGroup
-                            key={section.title}
-                            title={section.title}
-                            agents={section.agents}
-                            subagents={section.subagents}
-                            isBuiltIn={false}
-                            alwaysAllowedNames={alwaysAllowedNames}
-                            modelOverrides={modelOverrides}
-                            isConfirmingDelete={(id) => isConfirming(id, 'delete')}
-                            onView={handleView}
-                            onDuplicate={handleDuplicate}
-                            onEdit={handleEdit}
-                            onDelete={(id) => {
-                              if (isConfirming(id, 'delete')) {
-                                handleDelete(id)
-                                clearConfirm()
-                              } else {
-                                requestDelete(id)
-                              }
-                            }}
-                            onCancelDelete={clearConfirm}
-                          />
-                        ),
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          </CRUDListHeader>
-        </PluginZone>
-      </Modal>
+      {embedded ? (
+        listBody
+      ) : (
+        <Modal isOpen={isOpen} onClose={onClose} title={t({ en: 'Agents', fr: 'Agents' })} size="lg">
+          {listBody}
+        </Modal>
+      )}
       <BuiltInModelModal
         agentId={modelModalAgentId}
         onClose={() => setModelModalAgentId(null)}

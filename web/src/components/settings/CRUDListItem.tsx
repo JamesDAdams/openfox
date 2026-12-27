@@ -33,18 +33,18 @@ export function CRUDListItem({
       <div className="min-w-0 flex-1 mr-3">{children}</div>
 
       <div className="flex items-center gap-1.5 flex-shrink-0">
-        {isBuiltIn && onEdit && <EditButton onClick={onEdit} />}
-        {isBuiltIn && !onEdit && onView && (
+        {onView && (
           <button
             onClick={onView}
+            aria-label={t({ en: 'View', fr: 'Voir' })}
             className="p-1.5 rounded text-text-muted hover:text-text-primary hover:bg-bg-primary transition-colors"
             title={t({ en: 'View', fr: 'Voir' })}
           >
             <EyeIcon />
           </button>
         )}
+        {onEdit && <EditButton onClick={onEdit} />}
         <DuplicateIcon onClick={onDuplicate} />
-        {!isBuiltIn && onEdit && <EditButton onClick={onEdit} />}
         {!isBuiltIn &&
           onDelete &&
           (isConfirmingDelete ? (

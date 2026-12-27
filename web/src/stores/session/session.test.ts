@@ -3241,7 +3241,12 @@ describe('connect session-list refresh', () => {
     }
   }
 
+  function setPath(path: string): void {
+    history.replaceState(null, '', path)
+  }
+
   it('does not fire the heavyweight global list when no session is open (homepage)', async () => {
+    setPath('/home')
     const useSessionStore = await loadSessionStore()
     await useSessionStore.getState().connect()
 
@@ -3255,6 +3260,7 @@ describe('connect session-list refresh', () => {
   })
 
   it('refreshes only the active project list on connect when a session is open', async () => {
+    setPath('/p/p1/s/s1')
     const useSessionStore = await loadSessionStore()
     await useSessionStore.getState().connect()
     useSessionStore.setState({ currentSession: { id: 's1', projectId: 'p1' } as never })

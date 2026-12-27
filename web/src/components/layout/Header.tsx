@@ -36,7 +36,7 @@ import { PluginZone } from '../plugins/PluginZone'
 import { PluginMenu, usePluginMenuItems } from '../plugins/PluginMenu'
 import { NotificationBell } from '../notifications/NotificationBell'
 import { useNotificationMenuItems } from '../notifications/NotificationCenter'
-import { useIsSplit } from '../../lib/splitPersistence'
+import { useIsSplit, HOME_ROUTE } from '../../lib/splitPersistence'
 import { DropdownMenu, type DropdownMenuItem } from '../shared/DropdownMenu'
 import { ProjectOpenMenu } from './ProjectOpenMenu'
 
@@ -303,7 +303,7 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
                 <button
                   onClick={() => {
                     useSessionStore.getState().exitSplitView()
-                    setLocation('/')
+                    setLocation(HOME_ROUTE)
                   }}
                   className="p-2.5 rounded hover:bg-bg-tertiary transition-colors text-text-muted hover:text-text-primary"
                   title={t({ en: 'Exit split view', fr: 'Quitter la vue divisée' })}

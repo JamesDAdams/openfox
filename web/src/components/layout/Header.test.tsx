@@ -419,12 +419,12 @@ describe('Header', () => {
     expect(menu).toBeTruthy()
     const homeLink = Array.from(menu!.querySelectorAll('a')).find((a) => a.textContent?.includes('Home'))
     expect(homeLink).toBeTruthy()
-    expect(homeLink!.getAttribute('href')).toBe('/')
+    expect(homeLink!.getAttribute('href')).toBe('/home')
 
     act(() => {
       homeLink!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     })
-    expect(setLocation).toHaveBeenCalledWith('/')
+    expect(setLocation).toHaveBeenCalledWith('/home')
   })
 
   it('shows terminal toggle on project page', async () => {
@@ -573,7 +573,7 @@ describe('Header', () => {
     act(() => {
       exitBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
-    expect(setLocation).toHaveBeenCalledWith('/')
+    expect(setLocation).toHaveBeenCalledWith('/home')
     const { exitSplitView } = useSessionStore.getState()
     expect(exitSplitView).toHaveBeenCalledTimes(1)
   })

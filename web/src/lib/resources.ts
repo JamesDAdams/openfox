@@ -823,6 +823,7 @@ export async function setApmConflictResolution(
 export interface InstructionFileEntry {
   path: string
   source: 'agents-md' | 'global' | 'project'
+  content: string
 }
 
 export async function fetchInstructions(workdir?: string): Promise<InstructionFileEntry[]> {
@@ -830,6 +831,25 @@ export async function fetchInstructions(workdir?: string): Promise<InstructionFi
   if (!res.ok) throw new Error(`Failed to load instructions (${res.status})`)
   const data = (await res.json()) as { files?: InstructionFileEntry[] }
   return data.files ?? []
+}
+
+export async function saveInstruction(
+  path: string,
+  source: InstructionFileEntry['source'],
+  content: string,
+  workdir?: string,
+): Promise<{ success: boolean; error?: string }> {
+  const res = await authFetch('/api/instructions', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, source, content, ...(workdir ? { workdir } : {}) }),
+  })
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string }
+    return { success: false, error: data.error ?? `Save failed (${res.status})` }
+  }
+  await instructionsResource.refresh(workdir)
+  return { success: true }
 }
 
 /** Instruction files injected into prompts (global, project, AGENTS.md / CLAUDE.md). */
@@ -841,6 +861,7 @@ export const instructionsResource = resource<InstructionFileEntry[], [string?]>(
 
 export interface AgentToolInfo {
   name: string
+  description: string
   actions: string[]
   alwaysAllowed: boolean
   topLevelOnly: boolean

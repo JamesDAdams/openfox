@@ -5,7 +5,7 @@
     "description": "Authenticate with a ChatGPT Plus or Pro account via browser-based OAuth.",
     "githubUrl": "https://github.com/arthurlacoste/openfox-chatgpt",
     "author": "arthurlacoste",
-    "icon": "https://chatgpt.com/favicon.ico"
+    "icon": "https://cdn.oaistatic.com/assets/favicon-eex17e9e.ico"
   },
   {
     "name": "openfox-github-copilot",
@@ -45,7 +45,7 @@
     "description": "OpenCode provider filtered to free models only (-free suffix), with automatic hourly model updates (1x/hour) and API key auth.",
     "githubUrl": "https://github.com/JamesDAdams/openfox-opencode-free",
     "author": "James Adams",
-    "icon": "https://opencode.ai/_build/assets/preview-opencode-logo-dark-ZBwNGoYp.png"
+    "icon": "https://opencode.ai/favicon.ico"
   },
   {
     "name": "openfox-opencode-go",
@@ -53,7 +53,7 @@
     "description": "Access curated open coding models with generous limits via your OpenCode Go subscription ($10/month).",
     "githubUrl": "https://github.com/JamesDAdams/openfox-opencode-go",
     "author": "James Adams",
-    "icon": "https://opencode.ai/_build/assets/preview-opencode-logo-dark-ZBwNGoYp.png"
+    "icon": "https://opencode.ai/favicon.ico"
   },
   {
     "name": "openfox-cheaperinference",

@@ -73,11 +73,11 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
             session.isRunning ? 'bg-emerald-400 animate-pulse' : 'bg-text-muted/40'
           }`}
         />
-        <span className="text-xs text-text-primary truncate flex-1 min-w-0">
-          {sessionLabel(session.id, session.title)}
-        </span>
-        <span className="text-[9px] text-accent-primary truncate max-w-[60px] shrink-0">
-          {projectById.get(session.projectId)?.name ?? session.projectId.slice(0, 8)}
+        <span className="flex flex-col min-w-0 flex-1">
+          <span className="text-sm text-text-primary truncate">{sessionLabel(session.id, session.title)}</span>
+          <span className="text-[10px] text-accent-primary truncate">
+            {projectById.get(session.projectId)?.name ?? session.projectId.slice(0, 8)}
+          </span>
         </span>
       </li>
     )
@@ -164,8 +164,8 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
                 return (
                   <li
                     key={sessionId}
-                    className={`group flex items-center gap-1 rounded px-1.5 py-1 cursor-pointer ${
-                      focused ? 'bg-bg-tertiary' : 'hover:bg-bg-tertiary/50'
+                    className={`group relative flex items-center gap-1.5 rounded pl-1.5 pr-1 py-1 cursor-pointer ${
+                      focused ? 'bg-bg-tertiary' : 'hover:bg-bg-tertiary'
                     }`}
                     onClick={() => focusPane(sessionId)}
                     data-open-pane={sessionId}
@@ -175,10 +175,10 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
                         focused ? 'bg-accent-primary' : 'bg-text-muted/40'
                       }`}
                     />
-                    <span className="text-xs text-text-primary truncate flex-1 min-w-0" title={title}>
+                    <span className="text-sm text-text-primary truncate flex-1 min-w-0" title={title}>
                       {title}
                     </span>
-                    <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 rounded bg-bg-tertiary opacity-0 group-hover:opacity-100 transition-opacity">
                       <button
                         type="button"
                         onClick={(e) => {
