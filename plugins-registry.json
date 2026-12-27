@@ -150,5 +150,13 @@
     "githubUrl": "https://github.com/JamesDAdams/openfox-telegram",
     "author": "James Adams",
     "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#229ED9\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m22 2-7 20-4-9-9-4Z\"/><path d=\"M22 2 11 13\"/></svg>"
+  },
+  {
+    "name": "openfox-supervisor",
+    "displayName": "Supervisor",
+    "description": "Multi-project supervisor: board of every session and sub-agent, contradiction/blocker/file-conflict detection, escalation queue, draft-only agent dispatch and a supervisor chat.",
+    "githubUrl": "https://github.com/JamesDAdams/openfox-supervisor",
+    "author": "James Adams",
+    "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-4Z\"/><path d=\"m9 12 2 2 4-4\"/></svg>"
   }
 ]
