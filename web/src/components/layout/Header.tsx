@@ -10,6 +10,7 @@ import {
   ColumnsIcon,
   XCloseIcon,
   ChevronDownIcon,
+  ReloadIcon,
 } from '../shared/icons'
 import { Link, useLocation } from 'wouter'
 import { useSessionStore } from '../../stores/session'
@@ -81,6 +82,7 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
   const terminalIsOpen = useTerminalStore((state) => state.isOpen)
   const updateAvailable = useUpdateStore((state) => state.status === 'available')
   const checkForUpdate = useUpdateStore((state) => state.check)
+  const [refreshingSession, setRefreshingSession] = useState(false)
 
   useEffect(() => {
     if (useUpdateStore.getState().status === 'idle') {
@@ -337,6 +339,24 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
                 title={t({ en: 'Toggle terminal (double Ctrl)', fr: 'Basculer le terminal (Ctrl double)' })}
               >
                 <TerminalIcon />
+              </button>
+            )}
+
+            {isSessionPage && session?.id && (
+              <button
+                onClick={() => {
+                  setRefreshingSession(true)
+                  void Promise.resolve(useSessionStore.getState().loadSession(session.id, true)).finally(() =>
+                    setRefreshingSession(false),
+                  )
+                }}
+                disabled={refreshingSession}
+                className="p-2.5 rounded hover:bg-bg-tertiary transition-colors text-text-muted hover:text-text-primary disabled:opacity-60"
+                title={t({ en: 'Refresh session view', fr: 'Rafraîchir la vue de la session' })}
+                aria-label={t({ en: 'Refresh session view', fr: 'Rafraîchir la vue de la session' })}
+                data-testid="session-refresh"
+              >
+                <ReloadIcon className={`w-4 h-4 ${refreshingSession ? 'animate-spin' : ''}`} />
               </button>
             )}
 

@@ -180,10 +180,24 @@ describe('SplitControlPanel', () => {
     storeState.openSessionIds = ['s1']
     storeState.panes = { s1: pane('s1', 'One') }
     renderPanel()
+    fireEvent.click(screen.getByLabelText('Single layout'))
+    expect(onLayoutChangeMock).toHaveBeenCalledWith('single')
     fireEvent.click(screen.getByLabelText('Grid layout'))
     expect(onLayoutChangeMock).toHaveBeenCalledWith('grid')
     fireEvent.click(screen.getByLabelText('Columns layout'))
     expect(onLayoutChangeMock).toHaveBeenCalledWith('columns')
+  })
+
+  it('marks the active layout button as pressed', () => {
+    storeState.openSessionIds = ['s1']
+    storeState.panes = { s1: pane('s1', 'One') }
+    const { rerender } = render(<SplitControlPanel layout="single" onLayoutChange={onLayoutChangeMock} />)
+    expect(screen.getByLabelText('Single layout').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByLabelText('Columns layout').getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByLabelText('Grid layout').getAttribute('aria-pressed')).toBe('false')
+    rerender(<SplitControlPanel layout="grid" onLayoutChange={onLayoutChangeMock} />)
+    expect(screen.getByLabelText('Grid layout').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByLabelText('Single layout').getAttribute('aria-pressed')).toBe('false')
   })
 
   it('collapses to zero width when hidden', () => {

@@ -297,6 +297,44 @@ describe('Header', () => {
     expect(label!.textContent).toContain('A very long session title')
   })
 
+  it('renders a session refresh button on a session page and reloads the session on click', async () => {
+    projectState.currentProject = { id: 'p1', name: 'P', workdir: '/tmp' }
+    projectState.projects = [{ id: 'p1', name: 'P', workdir: '/tmp' }]
+
+    const { useSessionStore } = await import('../../stores/session')
+    const loadSession = vi.fn()
+    ;(useSessionStore as unknown as MockStore).setState({
+      currentSession: { id: 's1', metadata: { title: 'Session' } },
+      sessions: [{ id: 's1', projectId: 'p1', title: 'Session', updatedAt: new Date().toISOString() }],
+      loadSession,
+    })
+
+    const { useLocation } = await import('wouter')
+    vi.mocked(useLocation).mockReturnValue(['/p/p1/s/s1', vi.fn()])
+
+    const { Header } = await import('./Header')
+    const container = render(<Header />)
+    const btn = container.querySelector('[data-testid="session-refresh"]') as HTMLButtonElement | null
+    expect(btn).toBeTruthy()
+    btn!.click()
+    expect(loadSession).toHaveBeenCalledWith('s1', true)
+  })
+
+  it('hides the session refresh button outside a session page', async () => {
+    projectState.currentProject = { id: 'p1', name: 'P', workdir: '/tmp' }
+    projectState.projects = [{ id: 'p1', name: 'P', workdir: '/tmp' }]
+
+    const { useSessionStore } = await import('../../stores/session')
+    ;(useSessionStore as unknown as MockStore).setState({ currentSession: null, sessions: [] })
+
+    const { useLocation } = await import('wouter')
+    vi.mocked(useLocation).mockReturnValue(['/p/p1', vi.fn()])
+
+    const { Header } = await import('./Header')
+    const container = render(<Header />)
+    expect(container.querySelector('[data-testid="session-refresh"]')).toBeNull()
+  })
+
   it('keeps the project dropdown trigger compact: sized chevron and a label truncation floor', async () => {
     projectState.currentProject = { id: 'p1', name: 'My Project', workdir: '/tmp' }
     projectState.projects = [{ id: 'p1', name: 'My Project', workdir: '/tmp' }]

@@ -40,6 +40,7 @@ import type { AgentType } from '../notifications'
 import type { SessionState, PendingQuestion, SessionPane } from './types'
 import { handleGlobalSoundEffects, resolveAgentType } from './sounds'
 import { getBuffer, scheduleStreamingFlush, cancelStreamingFlush } from './streamingBuffer'
+import { mergeSnapshotMessages } from './snapshot'
 import { snapshot, refreshPrefix } from '../../lib/resourceCache'
 import {
   apmStatusResource,
@@ -352,30 +353,7 @@ export function handleServerMessage(
       set((state) => {
         const prior =
           state.panes[sessionId] ?? (effectiveFocusedId(state) === sessionId ? paneFromFlat(state) : emptyPane())
-        const messages = payload.messages.map((m) => {
-          const live = prior.messages.find((pm) => pm.id === m.id)
-          if (m.id === bufferedMessageId && live) {
-            // Stream in flight: the client's live copy is at least as fresh as
-            // this snapshot — keep it so a lagging snapshot can never wipe the
-            // streamed reply.
-            return live
-          }
-          if (!live) return m
-          // Safety net for recently-streamed messages: never regress content.
-          const liveContent = live.content ?? ''
-          const snapContent = m.content ?? ''
-          const liveThinking = live.thinkingContent ?? ''
-          const snapThinking = m.thinkingContent ?? ''
-          if (liveContent.length <= snapContent.length && liveThinking.length <= snapThinking.length) return m
-          const next: typeof m = { ...m }
-          if (liveContent.length > snapContent.length) {
-            next.content = liveContent
-          }
-          if (liveThinking.length > snapThinking.length) {
-            next.thinkingContent = liveThinking
-          }
-          return next
-        })
+        const messages = mergeSnapshotMessages(payload.messages, prior.messages, bufferedMessageId)
         const nextPane: SessionPane = {
           ...prior,
           session: payload.session,

@@ -292,7 +292,7 @@ export function McpServerFormFields({ formData, onChange, lockStructure = false 
   )
 }
 
-interface McpOAuthPanelProps {
+export interface McpOAuthPanelProps {
   serverName: string
   onChanged: () => void
 }
@@ -300,7 +300,7 @@ interface McpOAuthPanelProps {
 const MCP_OAUTH_BUTTON_CLASS =
   'px-2 py-1 rounded text-xs font-medium text-text-muted hover:text-text-primary hover:bg-bg-primary transition-colors disabled:opacity-50'
 
-function McpOAuthPanel({ serverName, onChanged }: McpOAuthPanelProps) {
+export function McpOAuthPanel({ serverName, onChanged }: McpOAuthPanelProps) {
   const t = useT()
   const [busy, setBusy] = useState(false)
   const [redirectUri, setRedirectUri] = useState('')

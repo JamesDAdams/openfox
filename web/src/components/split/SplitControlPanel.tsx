@@ -73,6 +73,18 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
         >
           <button
             type="button"
+            onClick={() => onLayoutChange('single')}
+            className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors ${
+              layout === 'single' ? 'bg-accent-primary/25 text-text-primary' : 'text-text-muted hover:text-text-primary'
+            }`}
+            title={t({ en: 'Show one pane at a time', fr: 'Afficher un panneau à la fois' })}
+            aria-label={t({ en: 'Single layout', fr: 'Disposition unique' })}
+            aria-pressed={layout === 'single'}
+          >
+            {t({ en: 'Single', fr: 'Seul' })}
+          </button>
+          <button
+            type="button"
             onClick={() => onLayoutChange('columns')}
             className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors ${
               layout === 'columns'

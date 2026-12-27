@@ -48,13 +48,15 @@ describe('splitPersistence', () => {
     expect(isSplitRoute()).toBe(false)
   })
 
-  it('persists the pane layout mode with a columns default', () => {
-    expect(readSplitLayoutMode()).toBe('columns')
+  it('persists the pane layout mode with a single default', () => {
+    expect(readSplitLayoutMode()).toBe('single')
     writeSplitLayoutMode('grid')
     expect(readSplitLayoutMode()).toBe('grid')
     writeSplitLayoutMode('columns')
     expect(readSplitLayoutMode()).toBe('columns')
+    writeSplitLayoutMode('single')
+    expect(readSplitLayoutMode()).toBe('single')
     localStorage.setItem('openfox:split:layout', 'garbage')
-    expect(readSplitLayoutMode()).toBe('columns')
+    expect(readSplitLayoutMode()).toBe('single')
   })
 })

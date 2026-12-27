@@ -2,15 +2,7 @@ import { create } from 'zustand'
 import { authFetch } from '../../lib/api'
 import { appUrl } from '../../lib/basePath'
 import { consumePrefetchedSession } from '../../lib/sessionPrefetch'
-import type {
-  SessionSummary,
-  Message,
-  Session,
-  ContextState,
-  WorkflowExecution,
-  SessionStatsSummary,
-} from '@shared/types.js'
-import type { QueuedMessage, PendingQuestionPayload } from '@shared/protocol.js'
+import type { SessionSummary, Session, SessionStatsSummary } from '@shared/types.js'
 import { wsClient } from '../../lib/ws'
 import { useConfigStore } from '../config'
 import { projectsResource } from '../../lib/resources'
@@ -24,6 +16,7 @@ import {
   getMaxVisibleItems,
   appendStreamingOutput,
 } from './messageHandler'
+import { paneFromSnapshot, type SessionSnapshotData } from './snapshot'
 import {
   emptyPane,
   paneFromFlat,
@@ -42,20 +35,13 @@ let wsUnsubscribe: (() => void) | null = null
 
 const loadingSessionIds = new Set<string>()
 const loadedSessionIds = new Set<string>()
+// When each pane's feed was last replaced from a REST snapshot. Focus swaps
+// re-point the WS router every time but only refetch when the snapshot is old,
+// so clicking between split panes does not fire a full session GET per click.
+const lastSnapshotAt = new Map<string, number>()
+const FOCUS_REFETCH_THROTTLE_MS = 1000
 const listingSessionsForProject = new Map<string, Promise<void>>()
 let fullSessionListPromise: Promise<void> | null = null
-
-interface SessionLoadData {
-  session: Session
-  messages?: Message[]
-  hiddenCount?: number
-  sessionStats?: SessionStatsSummary | null
-  contextState?: ContextState | null
-  queueState?: QueuedMessage[]
-  pendingConfirmations?: PendingPathConfirmation[]
-  pendingQuestions?: PendingQuestionPayload[]
-  activeWorkflowExecution?: WorkflowExecution | null
-}
 
 function applyToolOutputs(
   toolCalls: import('@shared/types.js').ToolCall[] | undefined,
@@ -225,6 +211,59 @@ export const useSessionStore = create<SessionState>((set, get) => {
   }
 
   /**
+   * Re-point the server's live event routing at `sessionId` and pull anything
+   * that happened while it was not the active session. The server only streams
+   * events for the session it last saw via `session.load`, so focusing an
+   * already-loaded session would otherwise leave its feed frozen until a reload.
+   */
+  function applySnapshot(sessionId: string, data: SessionSnapshotData): void {
+    lastSnapshotAt.set(sessionId, Date.now())
+    // Capture the in-flight stream before the snapshot replaces the feed: the
+    // snapshot can lag the client's already-flushed deltas.
+    const bufferedMessageId = getBuffer(sessionId).messageId
+    const crossCleanup = { ...get().crossSessionConfirmations }
+    delete crossCleanup[sessionId]
+    set((s) => {
+      const prior = s.panes[sessionId] ?? paneFromFlat(s)
+      const nextPane = paneFromSnapshot(prior, data, bufferedMessageId)
+      return {
+        ...replacePane(s, sessionId, nextPane),
+        crossSessionConfirmations: crossCleanup,
+        sessionsWithPendingConfirmations: Object.keys(crossCleanup),
+      }
+    })
+  }
+
+  /** Re-point the server's live event routing at `sessionId` (no network). */
+  function repointServer(sessionId: string): void {
+    try {
+      wsClient.send('session.load', { sessionId })
+    } catch {
+      /* WS not connected — the reconnect path reloads the session anyway */
+    }
+  }
+
+  /**
+   * Re-point the server's live event routing at `sessionId` and pull anything
+   * that happened while it was not the active session. The server only streams
+   * events for the session it last saw via `session.load`, so focusing an
+   * already-loaded session would otherwise leave its feed frozen until a reload.
+   */
+  async function resyncSession(sessionId: string, throttleMs = 0): Promise<void> {
+    repointServer(sessionId)
+    if (throttleMs > 0 && Date.now() - (lastSnapshotAt.get(sessionId) ?? 0) < throttleMs) return
+    try {
+      const res = await authFetch(`/api/sessions/${sessionId}`)
+      if (!res.ok) return
+      const data = (await res.json()) as SessionSnapshotData
+      if (!data?.session) return
+      applySnapshot(sessionId, data)
+    } catch {
+      /* best-effort: next focus or reconnect retries */
+    }
+  }
+
+  /**
    * Core loader. Ensures `sessionId` has a live pane. When `focus` is true the
    * pane becomes the focused session (the router/URL session); otherwise it is
    * loaded as a background pane for the split view.
@@ -235,6 +274,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     }
     if (!force && loadedSessionIds.has(sessionId)) {
       if (focus) {
+        const wasFocused = effectiveFocusedId(get()) === sessionId
         set((s) => {
           const p = s.panes[sessionId] ?? (s.currentSession?.id === sessionId ? paneFromFlat(s) : null)
           if (!p) return s
@@ -244,6 +284,10 @@ export const useSessionStore = create<SessionState>((set, get) => {
             unreadSessionIds: s.unreadSessionIds.filter((id) => id !== sessionId),
           }
         })
+        // The server only routes live events for the session it last saw via
+        // session.load. Focusing an already-loaded session must re-point that
+        // routing and pull whatever happened while another session was active.
+        if (!wasFocused) await resyncSession(sessionId)
       }
       return
     }
@@ -295,16 +339,16 @@ export const useSessionStore = create<SessionState>((set, get) => {
       // On prefetch failure (401, network blip, server restart) fall through
       // to the regular fetch: the load must never abort silently.
       const prefetched = consumePrefetchedSession(sessionId)
-      const sessionFetch: Promise<SessionLoadData | null> = prefetched
+      const sessionFetch: Promise<SessionSnapshotData | null> = prefetched
         ? prefetched.then(async (result) => {
-            if (result.ok) return result.data as unknown as SessionLoadData
+            if (result.ok) return result.data as unknown as SessionSnapshotData
             const res = await authFetch(`/api/sessions/${sessionId}`)
             if (!res.ok) return null
-            return (await res.json()) as SessionLoadData
+            return (await res.json()) as SessionSnapshotData
           })
         : authFetch(`/api/sessions/${sessionId}`).then(async (res) => {
             if (!res.ok) return null
-            return (await res.json()) as SessionLoadData
+            return (await res.json()) as SessionSnapshotData
           })
       const bpFetch = authFetch(`/api/sessions/${sessionId}/background-processes`)
 
@@ -318,32 +362,9 @@ export const useSessionStore = create<SessionState>((set, get) => {
         }
         return
       }
-      const loadedMessages = (data.messages as Message[] | undefined) ?? []
-      const crossCleanup2 = { ...get().crossSessionConfirmations }
-      delete crossCleanup2[sessionId]
-      set((s) => {
-        const prior = s.panes[sessionId] ?? paneFromFlat(s)
-        const nextPane: SessionPane = {
-          ...prior,
-          session: data.session,
-          messages: loadedMessages,
-          hiddenCount: (data.hiddenCount as number | undefined) ?? 0,
-          sessionStats: (data.sessionStats as SessionStatsSummary | null | undefined) ?? null,
-          contextState: data.contextState ?? null,
-          queuedMessages: (data.queueState as QueuedMessage[] | undefined) ?? [],
-          pendingPathConfirmations: (data.pendingConfirmations ?? []) as PendingPathConfirmation[],
-          pendingQuestions: (data.pendingQuestions ?? []) as PendingQuestionPayload[],
-          activeWorkflowExecution: (data.activeWorkflowExecution as WorkflowExecution | undefined) ?? null,
-          llmRetry: null,
-        }
-        return {
-          ...replacePane(s, sessionId, nextPane),
-          crossSessionConfirmations: crossCleanup2,
-          sessionsWithPendingConfirmations: Object.keys(crossCleanup2),
-        }
-      })
+      applySnapshot(sessionId, data)
 
-      wsClient.send('session.load', { sessionId })
+      repointServer(sessionId)
 
       try {
         const bpRes = await bpFetch
@@ -449,6 +470,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
           }
         } else if (newStatus === 'disconnected' || newStatus === 'reconnecting') {
           loadedSessionIds.clear()
+          lastSnapshotAt.clear()
         }
       })
 
@@ -486,6 +508,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
       }
       isSubscribed = false
       loadedSessionIds.clear()
+      lastSnapshotAt.clear()
       set({ connectionStatus: 'disconnected' })
       get().connect()
     },
@@ -498,6 +521,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
       }
       isSubscribed = false
       loadedSessionIds.clear()
+      lastSnapshotAt.clear()
       set({ connectionStatus: 'disconnected', showPasswordModal: false })
     },
 
@@ -601,6 +625,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     focusPane: (sessionId) => {
+      const wasFocused = effectiveFocusedId(get()) === sessionId
       set((s) => {
         if (effectiveFocusedId(s) === sessionId) return s
         const pane = s.panes[sessionId] ?? (s.currentSession?.id === sessionId ? paneFromFlat(s) : null)
@@ -613,6 +638,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
         }
       })
       persistSplit()
+      if (!wasFocused) void resyncSession(sessionId, FOCUS_REFETCH_THROTTLE_MS)
     },
 
     reorderPane: (sessionId, direction) => {
@@ -656,6 +682,10 @@ export const useSessionStore = create<SessionState>((set, get) => {
         }
       })
       persistSplit()
+      // Several panes were just loaded (each sent session.load); the server's
+      // routing must end on the focused one, not on whichever loaded last.
+      // Their snapshots are already fresh, so only re-point routing.
+      repointServer(focus)
     },
 
     exitSplitView: () => {
@@ -878,6 +908,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
         cancelStreamingFlush(focused)
       }
       loadedSessionIds.clear()
+      lastSnapshotAt.clear()
       set((state) => {
         const panes = { ...state.panes }
         if (focused) {

@@ -7,6 +7,7 @@ import { clearCache } from '../../lib/resourceCache'
 import { projectMcpServersResource } from '../../lib/resources'
 
 let isTouch = true
+
 vi.mock('../../hooks/useIsTouchDevice', () => ({ useIsTouchDevice: () => isTouch }))
 
 vi.mock('../../lib/api', () => ({
@@ -14,13 +15,15 @@ vi.mock('../../lib/api', () => ({
 }))
 
 vi.mock('../../stores/session', () => ({
-  useSessionStore: vi.fn((selector: (state: unknown) => unknown) => selector({ currentSession: { id: 'session-1' } })),
+  useSessionStore: vi.fn((selector: (state: unknown) => unknown) =>
+    selector({ currentSession: { id: 'session-1', workdir: '/tmp/proj' } }),
+  ),
   useIsRunning: vi.fn(() => false),
 }))
 
 import { McpSelector } from './McpSelector'
 
-describe('McpSelector panel', () => {
+describe('McpSelector modal', () => {
   beforeEach(() => {
     isTouch = true
     clearCache()
@@ -34,24 +37,22 @@ describe('McpSelector panel', () => {
           config: {},
         },
       ],
-      '',
+      '/tmp/proj',
     )
   })
   afterEach(cleanup)
 
-  it('renders a viewport-contained modal panel on touch', () => {
+  it('opens the customizations modal on touch', () => {
     render(<McpSelector />)
-    fireEvent.click(screen.getByText(/MCP/))
-    expect(screen.getByTestId('mcp-dropdown').getAttribute('data-panel')).toBe('modal')
+    fireEvent.click(screen.getByRole('button'))
+    expect(screen.getByTestId('customizations-modal')).toBeTruthy()
   })
 
-  it('left-aligns the anchored panel on narrow containers so it stays in view', () => {
+  it('shows the overlay anchored to the trigger, not a centered dropdown', () => {
     isTouch = false
     render(<McpSelector />)
-    fireEvent.click(screen.getByText(/MCP/))
-    const panel = screen.getByTestId('mcp-dropdown')
-    expect(panel.getAttribute('data-panel')).toBe('anchored')
-    expect(panel.className).toContain('left-0')
-    expect(panel.className).toContain('@md:right-0')
+    fireEvent.mouseEnter(screen.getByRole('button').parentElement!)
+    expect(screen.getByText('1 server(s) configured')).toBeTruthy()
+    expect(screen.queryByTestId('mcp-dropdown')).toBeNull()
   })
 })

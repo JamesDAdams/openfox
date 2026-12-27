@@ -10,7 +10,7 @@ export const SPLIT_ROUTE = '/split-view'
 const SPLIT_KEY = 'openfox:split'
 const LAYOUT_KEY = 'openfox:split:layout'
 
-export type SplitLayoutMode = 'columns' | 'grid'
+export type SplitLayoutMode = 'single' | 'columns' | 'grid'
 
 /** True when the current URL is the split-view route. */
 export function isSplitRoute(): boolean {
@@ -27,7 +27,8 @@ export function useIsSplit(): boolean {
 /** Pane arrangement preference — columns (default) or a 2-up grid. */
 export function readSplitLayoutMode(): SplitLayoutMode {
   if (typeof localStorage === 'undefined') return 'columns'
-  return localStorage.getItem(LAYOUT_KEY) === 'grid' ? 'grid' : 'columns'
+  const stored = localStorage.getItem(LAYOUT_KEY)
+  return stored === 'grid' || stored === 'columns' ? stored : 'single'
 }
 
 export function writeSplitLayoutMode(mode: SplitLayoutMode) {

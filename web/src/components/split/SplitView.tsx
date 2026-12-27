@@ -12,6 +12,7 @@ interface SplitViewProps {
 
 export function SplitView({ controlOpen = true }: SplitViewProps) {
   const t = useT()
+  const panes = useSessionStore((state) => state.panes)
   const openSessionIds = useSessionStore((state) => state.openSessionIds)
   const focusedSessionId = useSessionStore((state) => state.focusedSessionId ?? state.currentSession?.id)
   const focusPane = useSessionStore((state) => state.focusPane)
@@ -40,6 +41,11 @@ export function SplitView({ controlOpen = true }: SplitViewProps) {
     }
   }, [listHomeSessions])
 
+  const singleSessionId =
+    (focusedSessionId && (openSessionIds.includes(focusedSessionId) || panes[focusedSessionId])
+      ? focusedSessionId
+      : openSessionIds[0]) ?? null
+
   const panesArea =
     openSessionIds.length === 0 ? (
       <div className="flex-1 flex items-center justify-center">
@@ -49,6 +55,19 @@ export function SplitView({ controlOpen = true }: SplitViewProps) {
             fr: 'Aucun panneau ouvert — choisissez une session à gauche pour l’ouvrir en vue divisée.',
           })}
         </p>
+      </div>
+    ) : layout === 'single' ? (
+      <div className="flex flex-1 min-w-0 min-h-0">
+        {singleSessionId && (
+          <SessionPane
+            key={singleSessionId}
+            className="flex-1"
+            sessionId={singleSessionId}
+            focused
+            onFocus={() => focusPane(singleSessionId)}
+            onClose={() => closePane(singleSessionId)}
+          />
+        )}
       </div>
     ) : layout === 'columns' ? (
       <div className="flex gap-px bg-border flex-1 min-w-0 min-h-0">

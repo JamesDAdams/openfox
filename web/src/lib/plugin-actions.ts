@@ -36,6 +36,8 @@ export interface RegistryPlugin {
   description: string
   githubUrl: string
   author?: string
+  icon?: string
+  logo?: string
 }
 
 export async function fetchPluginRegistry(): Promise<{ plugins: RegistryPlugin[] }> {

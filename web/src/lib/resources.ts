@@ -820,6 +820,48 @@ export async function setApmConflictResolution(
   return data
 }
 
+export interface InstructionFileEntry {
+  path: string
+  source: 'agents-md' | 'global' | 'project'
+}
+
+export async function fetchInstructions(workdir?: string): Promise<InstructionFileEntry[]> {
+  const res = await authFetch(scopedUrl('/api/instructions', workdir))
+  if (!res.ok) throw new Error(`Failed to load instructions (${res.status})`)
+  const data = (await res.json()) as { files?: InstructionFileEntry[] }
+  return data.files ?? []
+}
+
+/** Instruction files injected into prompts (global, project, AGENTS.md / CLAUDE.md). */
+export const instructionsResource = resource<InstructionFileEntry[], [string?]>({
+  key: (workdir) => `instructions:${workdir ?? ''}`,
+  fetch: fetchInstructions,
+  maxAgeMs: 30_000,
+})
+
+export interface AgentToolInfo {
+  name: string
+  actions: string[]
+  alwaysAllowed: boolean
+  topLevelOnly: boolean
+  isMcp: boolean
+  mcpServer?: string
+}
+
+export async function fetchAgentTools(workdir?: string): Promise<AgentToolInfo[]> {
+  const res = await authFetch(scopedUrl('/api/tools', workdir))
+  if (!res.ok) throw new Error(`Failed to load tools (${res.status})`)
+  const data = (await res.json()) as { tools?: AgentToolInfo[] }
+  return data.tools ?? []
+}
+
+/** Tools advertised to the agent (built-in, MCP and plugin tools). */
+export const agentToolsResource = resource<AgentToolInfo[], [string?]>({
+  key: (workdir) => `tools:${workdir ?? ''}`,
+  fetch: fetchAgentTools,
+  maxAgeMs: 30_000,
+})
+
 /** Per-key server-persisted setting. The server applies its defaults, so a null
  * value is normalized to '' exactly like the retired settings store did. */
 export async function fetchSetting(key: string): Promise<string> {

@@ -65,12 +65,34 @@ describe('SplitView', () => {
     navigateMock.mockClear()
     controlCollapsedMock.mockClear()
     listHomeSessionsMock.mockClear()
+    localStorage.clear()
   })
 
   afterEach(() => {
     cleanup()
     vi.useRealTimers()
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+  })
+
+  it('defaults to a single pane showing the focused session only', () => {
+    storeState.openSessionIds = ['s1', 's2', 's3']
+    storeState.focusedSessionId = 's2'
+    storeState.panes = { s1: makePane('s1'), s2: makePane('s2'), s3: makePane('s3') }
+    render(<SplitView />)
+    const panes = screen.getAllByTestId('pane')
+    expect(panes).toHaveLength(1)
+    expect(panes[0]!.getAttribute('data-session')).toBe('s2')
+  })
+
+  it('falls back to another open pane when the focused session is not open', () => {
+    localStorage.setItem('openfox:split:layout', 'single')
+    storeState.openSessionIds = ['s1', 's2']
+    storeState.focusedSessionId = 'missing'
+    storeState.panes = { s1: makePane('s1'), s2: makePane('s2') }
+    render(<SplitView />)
+    const panes = screen.getAllByTestId('pane')
+    expect(panes).toHaveLength(1)
+    expect(panes[0]!.getAttribute('data-session')).toBe('s1')
   })
 
   it('renders the control column next to the panes', () => {
@@ -101,6 +123,7 @@ describe('SplitView', () => {
   })
 
   it('renders one pane per open session with the focused one flagged', () => {
+    localStorage.setItem('openfox:split:layout', 'columns')
     storeState.openSessionIds = ['s1', 's2']
     storeState.focusedSessionId = 's1'
     storeState.panes = { s1: makePane('s1'), s2: makePane('s2') }
@@ -113,6 +136,7 @@ describe('SplitView', () => {
   })
 
   it('focuses a pane when clicked', () => {
+    localStorage.setItem('openfox:split:layout', 'columns')
     storeState.openSessionIds = ['s1', 's2']
     storeState.focusedSessionId = 's1'
     storeState.panes = { s1: makePane('s1'), s2: makePane('s2') }
@@ -123,6 +147,7 @@ describe('SplitView', () => {
   })
 
   it('closes a pane via its close button', () => {
+    localStorage.setItem('openfox:split:layout', 'columns')
     storeState.openSessionIds = ['s1', 's2']
     storeState.focusedSessionId = 's1'
     storeState.panes = { s1: makePane('s1'), s2: makePane('s2') }
@@ -134,6 +159,7 @@ describe('SplitView', () => {
   })
 
   it('renders every open pane — no cap', () => {
+    localStorage.setItem('openfox:split:layout', 'columns')
     storeState.openSessionIds = ['s1', 's2', 's3', 's4', 's5']
     storeState.focusedSessionId = 's1'
     storeState.panes = {

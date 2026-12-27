@@ -111,10 +111,12 @@ describe('split view store', () => {
     expect(state.focusedSessionId).toBe('s1')
     expect(state.currentSession?.id).toBe('s1')
 
-    // Reopening an in-memory pane must not refetch (instant focus switch)
+    // Reopening an in-memory pane focuses it instantly and resyncs only the
+    // focused session (one targeted fetch, never a background-processes reload).
     fetchMock.mockClear()
     await useSessionStore.getState().openPane('s2', { focus: true })
-    expect(fetchMock).not.toHaveBeenCalled()
+    const urls = fetchMock.mock.calls.map((c) => String((c as unknown[])[0]))
+    expect(urls).toEqual(['/api/sessions/s2'])
     expect(useSessionStore.getState().focusedSessionId).toBe('s2')
     expect(useSessionStore.getState().currentSession?.id).toBe('s2')
   })

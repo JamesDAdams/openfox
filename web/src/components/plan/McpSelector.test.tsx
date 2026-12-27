@@ -2,74 +2,32 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { McpSelector } from './McpSelector'
 import { clearCache } from '../../lib/resourceCache'
 import { projectMcpServersResource } from '../../lib/resources'
 
-// State shared between mock and tests
 let mockServers: Array<{
   name: string
   status: string
   tools: { name: string; enabled: boolean; description?: string; estimatedTokens: number }[]
   estimatedTokens: number
   config: { disabled?: boolean }
-}> = [
-  {
-    name: 'alpha',
-    status: 'connected',
-    tools: [{ name: 'tool-a', enabled: true, estimatedTokens: 100 }],
-    estimatedTokens: 100,
-    config: {},
-  },
-  {
-    name: 'beta',
-    status: 'connected',
-    tools: [{ name: 'tool-b', enabled: true, estimatedTokens: 200 }],
-    estimatedTokens: 200,
-    config: {},
-  },
-]
-
-let sessionDisabledServers: string[] = []
+}> = []
 
 vi.mock('../../lib/api', () => ({
-  authFetch: vi.fn(async (url: string, options?: RequestInit) => {
-    const urlStr = String(url)
-    if (urlStr.includes('/mcp/overrides')) {
-      if (options?.method === 'PUT') {
-        const body = JSON.parse(options.body as string) as { disabledServers?: string[] }
-        sessionDisabledServers = body.disabledServers ?? []
-        return { ok: true, json: async () => ({ disabledServers: sessionDisabledServers }) }
-      }
-      return { ok: true, json: async () => ({ disabledServers: sessionDisabledServers }) }
-    }
-    if (options?.method === 'PUT') {
-      const match = urlStr.match(/\/api\/mcp\/servers\/([^/]+)/)
-      if (match) {
-        const serverName = decodeURIComponent(match[1]!)
-        const body = JSON.parse(options.body as string) as { disabled: boolean }
-        const server = mockServers.find((s) => s.name === serverName)
-        if (server) {
-          server.config = { ...server.config, disabled: body.disabled }
-        }
-      }
-      return { ok: true, json: async () => ({}) }
-    }
-    return { ok: true, json: async () => ({ servers: [...mockServers] }) }
-  }),
+  authFetch: vi.fn(async () => ({ ok: true, json: async () => ({ disabledServers: [] }) })),
 }))
 
 vi.mock('../../stores/session', () => ({
   useSessionStore: vi.fn((selector) => {
-    const state = { currentSession: { id: 'session-1' } }
+    const state = { currentSession: { id: 'session-1', workdir: '/tmp/proj' } }
     return selector(state)
   }),
   useIsRunning: vi.fn(() => false),
 }))
 
-describe('McpSelector server toggle isolation', () => {
+describe('McpSelector', () => {
   beforeEach(() => {
     mockServers = [
       {
@@ -87,71 +45,42 @@ describe('McpSelector server toggle isolation', () => {
         config: {},
       },
     ]
-    sessionDisabledServers = []
     clearCache()
-    projectMcpServersResource.write(mockServers, '')
+    projectMcpServersResource.write(mockServers, '/tmp/proj')
   })
   afterEach(() => {
     cleanup()
   })
 
-  it('toggling alpha via session API', async () => {
-    const user = userEvent.setup()
+  it('shows a hover overlay with the configured server count', () => {
     render(<McpSelector />)
-
-    const trigger = screen.getByText(/MCP/)
-    await user.click(trigger)
-
-    const toggles = screen.getAllByRole('switch')
-    const { authFetch } = await import('../../lib/api')
-    const mockFn = authFetch as ReturnType<typeof vi.fn>
-    mockFn.mockClear()
-
-    await user.click(toggles[0]!)
-
-    const putCalls = mockFn.mock.calls.filter(
-      (call: unknown[]) => (call[1] as Record<string, unknown>)?.method === 'PUT',
-    )
-    expect(putCalls.length).toBeGreaterThanOrEqual(1)
-    const putCall = putCalls.find((c: unknown[]) => String(c[0]).includes('session-1'))
-    expect(putCall).toBeDefined()
-    expect(JSON.parse((putCall![1] as Record<string, string>).body as string)).toEqual({ disabledServers: ['alpha'] })
+    const trigger = screen.getByRole('button')
+    fireEvent.mouseEnter(trigger.parentElement!)
+    expect(screen.getByText('2 server(s) configured')).toBeTruthy()
+    expect(screen.getByText(/2 MCP server\(s\) available/)).toBeTruthy()
+    fireEvent.mouseLeave(trigger.parentElement!)
+    expect(screen.queryByText('2 server(s) configured')).toBeNull()
   })
 
-  it('toggling beta via session API', async () => {
-    const user = userEvent.setup()
+  it('shows the empty overlay when no MCP servers are configured', () => {
+    projectMcpServersResource.write([], '/tmp/proj')
     render(<McpSelector />)
-
-    const trigger = screen.getByText(/MCP/)
-    await user.click(trigger)
-    const toggles = screen.getAllByRole('switch')
-
-    const { authFetch } = await import('../../lib/api')
-    const mockFn = authFetch as ReturnType<typeof vi.fn>
-    mockFn.mockClear()
-
-    await user.click(toggles[1]!)
-
-    const putCalls = mockFn.mock.calls.filter(
-      (call: unknown[]) => (call[1] as Record<string, unknown>)?.method === 'PUT',
-    )
-    expect(putCalls.length).toBeGreaterThanOrEqual(1)
-    const putCall = putCalls.find((c: unknown[]) => String(c[0]).includes('session-1'))
-    expect(putCall).toBeDefined()
-    expect(JSON.parse((putCall![1] as Record<string, string>).body as string)).toEqual({ disabledServers: ['beta'] })
+    fireEvent.mouseEnter(screen.getByRole('button').parentElement!)
+    expect(screen.getByText('No MCP servers configured')).toBeTruthy()
+    expect(screen.getByText('0 server(s) configured')).toBeTruthy()
   })
 
-  it('state isolation: toggling alpha does not affect beta store state', async () => {
-    const user = userEvent.setup()
+  it('opens the customizations modal on the MCP page when clicked', () => {
     render(<McpSelector />)
+    fireEvent.click(screen.getByRole('button'))
+    expect(screen.getByTestId('customizations-modal')).toBeTruthy()
+    expect(screen.getByTestId('customizations-tab-mcp').getAttribute('aria-selected')).toBe('true')
+  })
 
-    const trigger = screen.getByText(/MCP/)
-    await user.click(trigger)
-    const toggles = screen.getAllByRole('switch')
-
-    await user.click(toggles[0]!)
-
-    // After toggling alpha, alpha should be session-disabled
-    expect(sessionDisabledServers).toEqual(['alpha'])
+  it('closes the customizations modal with Escape', () => {
+    render(<McpSelector />)
+    fireEvent.click(screen.getByRole('button'))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByTestId('customizations-modal')).toBeNull()
   })
 })
