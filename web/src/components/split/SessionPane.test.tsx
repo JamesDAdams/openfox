@@ -3,17 +3,54 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { SessionPane } from './SessionPane'
 
-const { authFetchMock, tasksModalProps, settingsModalProps } = vi.hoisted(() => ({
-  authFetchMock: vi.fn(async () => ({ ok: true })),
-  tasksModalProps: { isOpen: false, projectId: '' },
-  settingsModalProps: { isOpen: false },
-}))
+const { authFetchMock, tasksModalProps, settingsModalProps, loadSessionMock, toggleTerminalMock, openSettingsMock } =
+  vi.hoisted(() => ({
+    authFetchMock: vi.fn(async () => ({ ok: true })),
+    tasksModalProps: { isOpen: false, projectId: '' },
+    settingsModalProps: { isOpen: false },
+    loadSessionMock: vi.fn(async () => undefined),
+    toggleTerminalMock: vi.fn(),
+    openSettingsMock: vi.fn(),
+  }))
 
 let storeState: Record<string, unknown> = {}
 
 vi.mock('../../stores/session', () => ({
-  useSessionStore: (selector: (state: unknown) => unknown) => selector(storeState),
+  useSessionStore: Object.assign((selector: (state: unknown) => unknown) => selector(storeState), {
+    getState: () => ({ ...storeState, loadSession: loadSessionMock }),
+  }),
 }))
+
+vi.mock('../../stores/terminal', () => ({
+  useTerminalStore: (selector: (state: unknown) => unknown) =>
+    selector({ isOpen: false, toggleOpen: toggleTerminalMock }),
+}))
+
+vi.mock('../../hooks/useResource', () => ({
+  useResource: () => ({ data: resourceState.data, loading: false, error: undefined, refresh: vi.fn() }),
+}))
+
+vi.mock('../settings/GlobalSettingsModal', () => ({
+  openSettings: (...args: unknown[]) => openSettingsMock(...args),
+}))
+
+const pluginZoneProps: Array<{ id: string; context: Record<string, unknown> }> = []
+vi.mock('../plugins/PluginZone', () => ({
+  PluginZone: ({ id, context }: { id: string; context: Record<string, unknown> }) => {
+    pluginZoneProps.push({ id, context })
+    return <div data-plugin-zone={id} />
+  },
+}))
+
+const pluginMenuProps: Array<Record<string, unknown>> = []
+vi.mock('../plugins/PluginMenu', () => ({
+  PluginMenu: (props: Record<string, unknown>) => {
+    pluginMenuProps.push(props)
+    return <button data-testid="plugin-menu" onClick={props.onManage as () => void} />
+  },
+}))
+
+let resourceState: { data?: { counts: { running: number } } } = {}
 
 vi.mock('../../hooks/useProjects', () => ({
   useProjects: () => ({
@@ -75,6 +112,12 @@ const props = {
 describe('SessionPane', () => {
   beforeEach(() => {
     storeState = { panes: { s1: makePane('s1') } }
+    resourceState = {}
+    pluginZoneProps.length = 0
+    pluginMenuProps.length = 0
+    loadSessionMock.mockClear()
+    toggleTerminalMock.mockClear()
+    openSettingsMock.mockClear()
     planPanelProps.sessionId = ''
     planPanelProps.criteriaSidebarOpen = false
     tasksModalProps.isOpen = false
@@ -196,5 +239,52 @@ describe('SessionPane', () => {
     expect(screen.getByText('ghost-proj')).toBeDefined()
     expect(screen.queryByTitle('ghost-proj')).toBeNull()
     expect(screen.queryByText('Manage tasks')).toBeNull()
+  })
+
+  it('opens the tasks modal scoped to the pane project from the header button', () => {
+    render(<SessionPane {...props} />)
+    fireEvent.click(screen.getByTestId('pane-tasks'))
+    expect(tasksModalProps.isOpen).toBe(true)
+    expect(tasksModalProps.projectId).toBe('p1')
+  })
+
+  it('shows a running-task badge on the pane tasks button', () => {
+    resourceState = { data: { counts: { running: 4 } } }
+    render(<SessionPane {...props} />)
+    expect(screen.getByTestId('pane-tasks').textContent).toBe('4')
+  })
+
+  it('hides the pane tasks and terminal buttons when the pane has no project', () => {
+    storeState.panes = {
+      s1: makePane('s1', { session: { id: 's1', metadata: { title: 'Orphan' } } }),
+    }
+    render(<SessionPane {...props} />)
+    expect(screen.queryByTestId('pane-tasks')).toBeNull()
+    expect(screen.queryByTestId('pane-terminal')).toBeNull()
+  })
+
+  it('toggles the terminal from the pane header', () => {
+    render(<SessionPane {...props} />)
+    fireEvent.click(screen.getByTestId('pane-terminal'))
+    expect(toggleTerminalMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes the pane session itself, not the focused session', () => {
+    render(<SessionPane {...props} sessionId="s1" />)
+    fireEvent.click(screen.getByTestId('pane-refresh'))
+    expect(loadSessionMock).toHaveBeenCalledWith('s1', true)
+  })
+
+  it('renders the header.actions plugin zone with the pane context', () => {
+    render(<SessionPane {...props} />)
+    const zone = pluginZoneProps.find((z) => z.id === 'header.actions')
+    expect(zone?.context).toEqual({ projectId: 'p1', projectName: 'acme-app', sessionId: 's1' })
+  })
+
+  it('passes the pane context to the plugins menu and opens the plugins settings tab', () => {
+    render(<SessionPane {...props} />)
+    expect(pluginMenuProps[0]?.context).toEqual({ projectId: 'p1', projectName: 'acme-app', sessionId: 's1' })
+    fireEvent.click(screen.getByTestId('plugin-menu'))
+    expect(openSettingsMock).toHaveBeenCalledWith('plugins')
   })
 })

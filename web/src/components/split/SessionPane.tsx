@@ -1,12 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSessionStore } from '../../stores/session'
 import { useProjects } from '../../hooks/useProjects'
+import { useResource } from '../../hooks/useResource'
+import { useTerminalStore } from '../../stores/terminal'
+import { summariesResource } from '../../lib/resources'
 import { PlanPanel } from '../plan/PlanPanel'
 import { TasksModal } from '../tasks/TasksModal'
 import { ProjectSettingsModal } from '../settings/ProjectSettingsModal'
+import { openSettings } from '../settings/GlobalSettingsModal'
+import { PluginZone } from '../plugins/PluginZone'
+import { PluginMenu } from '../plugins/PluginMenu'
 import { DropdownMenu } from '../shared/DropdownMenu'
 import { authFetch } from '../../lib/api'
-import { XCloseIcon, MenuIcon, ChevronDownIcon, TasksIcon, FolderIcon, GearIcon } from '../shared/icons'
+import {
+  XCloseIcon,
+  MenuIcon,
+  ChevronDownIcon,
+  TasksIcon,
+  TerminalIcon,
+  ReloadIcon,
+  FolderIcon,
+  GearIcon,
+} from '../shared/icons'
 import { Link } from 'wouter'
 import { useT } from '../../hooks/useT'
 
@@ -59,6 +74,22 @@ export function SessionPane({ sessionId, focused, onFocus, onClose, className }:
   const questionsCount = pane?.pendingQuestions.length ?? 0
   const [tasksOpen, setTasksOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const { data: countsData } = useResource(summariesResource, projectId ?? '')
+  const runningTaskCount = countsData?.counts.running ?? 0
+  const terminalIsOpen = useTerminalStore((state) => state.isOpen)
+  const toggleTerminal = useTerminalStore((state) => state.toggleOpen)
+  const workdir = pane?.session?.workdir ?? project?.workdir
+
+  const paneContext = useMemo(
+    () => ({
+      ...(projectId ? { projectId } : {}),
+      ...(project?.name ? { projectName: project.name } : {}),
+      ...(workdir ? { workdir } : {}),
+      sessionId,
+    }),
+    [projectId, project?.name, workdir, sessionId],
+  )
 
   const attention = useMemo(() => {
     const badges: string[] = []
@@ -77,7 +108,7 @@ export function SessionPane({ sessionId, focused, onFocus, onClose, className }:
       }`}
       onClick={onFocus}
     >
-      <div className="flex items-center gap-2 px-2 h-8 border-b border-border bg-secondary shrink-0">
+      <div className="flex items-center gap-2 px-2 h-8 min-w-0 border-b border-border bg-secondary shrink-0">
         <span
           className={`w-2 h-2 rounded-full shrink-0 ${isRunning ? 'bg-emerald-400 animate-pulse' : 'bg-text-muted/40'}`}
           title={isRunning ? 'Running' : 'Not running'}
@@ -139,6 +170,64 @@ export function SessionPane({ sessionId, focused, onFocus, onClose, className }:
             {attention.join(' · ')}
           </span>
         )}
+        {projectId && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              setTasksOpen(true)
+            }}
+            className="relative p-1 rounded hover:bg-bg-tertiary transition-colors text-text-muted hover:text-text-primary shrink-0"
+            title={t({ en: 'Project tasks', fr: 'Tâches du projet' })}
+            aria-label={t({ en: 'Open project tasks', fr: 'Ouvrir les tâches du projet' })}
+            data-testid="pane-tasks"
+          >
+            <TasksIcon className="w-3.5 h-3.5" />
+            {runningTaskCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-3 h-3 px-0.5 rounded-full bg-accent-success text-white text-[8px] font-semibold flex items-center justify-center">
+                {runningTaskCount > 99 ? '99+' : runningTaskCount}
+              </span>
+            )}
+          </button>
+        )}
+        {projectId && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              toggleTerminal()
+            }}
+            className={`p-1 rounded hover:bg-bg-tertiary transition-colors shrink-0 ${
+              terminalIsOpen ? 'text-accent-primary' : 'text-text-muted hover:text-text-primary'
+            }`}
+            title={t({ en: 'Toggle terminal (double Ctrl)', fr: 'Basculer le terminal (Ctrl double)' })}
+            aria-label={t({ en: 'Toggle terminal (double Ctrl)', fr: 'Basculer le terminal (Ctrl double)' })}
+            data-testid="pane-terminal"
+          >
+            <TerminalIcon className="w-3.5 h-3.5" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            setRefreshing(true)
+            void Promise.resolve(useSessionStore.getState().loadSession(sessionId, true)).finally(() =>
+              setRefreshing(false),
+            )
+          }}
+          disabled={refreshing}
+          className="p-1 rounded hover:bg-bg-tertiary transition-colors text-text-muted hover:text-text-primary disabled:opacity-60 shrink-0"
+          title={t({ en: 'Refresh session view', fr: 'Rafraîchir la vue de la session' })}
+          aria-label={t({ en: 'Refresh session view', fr: 'Rafraîchir la vue de la session' })}
+          data-testid="pane-refresh"
+        >
+          <ReloadIcon className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+        </button>
+        <div className="flex items-center gap-1 shrink-0 [&_button]:!p-1" onClick={(e) => e.stopPropagation()}>
+          <PluginZone id="header.actions" className="flex items-center gap-1 shrink-0" context={paneContext} />
+          <PluginMenu context={paneContext} onManage={() => openSettings('plugins')} />
+        </div>
         <button
           type="button"
           onClick={(e) => {
