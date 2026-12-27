@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 3.13.2 - 2026-12-27
+
+### Corrections de bugs
+
+- **La mise à jour redémarre OpenFox toute seule** — après la mise à jour, le serveur se relance sur la nouvelle version (respawn détaché, sans systemd), et la fenêtre de mise à jour attend simplement que la nouvelle version réponde avant de recharger la page.
+- **Les images jointes survivent au rechargement** — le brouillon de la zone de saisie conserve désormais ses pièces jointes (captures collées, fichiers déposés) en plus du texte, donc F5 ne les perd plus.
+- **Le nom du fournisseur est masqué dans la zone de saisie** — une nouvelle option « Afficher le nom du fournisseur à côté du modèle » dans Paramètres → Affichage contrôle le préfixe « Fournisseur • modèle », et le badge `local`/`api` disparaît.
+
 ## 3.13.1 - 2026-12-27
 
 ### Corrections de bugs

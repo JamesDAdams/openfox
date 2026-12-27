@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.13.2 - 2026-12-27
+
+### Bug Fixes
+
+- **Update restarts OpenFox by itself** — after the update finishes the server relaunches on the new build (detached respawn, no systemd needed), and the update modal only waits for the new version to answer before reloading.
+- **Attached images survive a page reload** — the composer draft now keeps its attachments (pasted screenshots, dropped files) next to the typed text, so F5 no longer drops them.
+- **Provider name is hidden in the composer** — a new "Show provider name next to the model" option in Settings → Display controls the `Provider • model` prefix, and the `local`/`api` badge is gone.
+
 ## 3.13.1 - 2026-12-27
 
 ### Bug Fixes
