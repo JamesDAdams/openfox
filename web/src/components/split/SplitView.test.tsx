@@ -3,13 +3,15 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { SplitView } from './SplitView'
 
-const { focusPaneMock, closePaneMock, navigateMock, controlCollapsedMock, listHomeSessionsMock } = vi.hoisted(() => ({
-  focusPaneMock: vi.fn(),
-  closePaneMock: vi.fn(),
-  navigateMock: vi.fn(),
-  controlCollapsedMock: vi.fn(),
-  listHomeSessionsMock: vi.fn(async () => undefined),
-}))
+const { focusPaneMock, closePaneMock, openPaneMock, navigateMock, controlCollapsedMock, listHomeSessionsMock } =
+  vi.hoisted(() => ({
+    focusPaneMock: vi.fn(),
+    closePaneMock: vi.fn(),
+    openPaneMock: vi.fn(async () => undefined),
+    navigateMock: vi.fn(),
+    controlCollapsedMock: vi.fn(),
+    listHomeSessionsMock: vi.fn(async () => undefined),
+  }))
 
 let storeState: Record<string, unknown> = {}
 
@@ -58,10 +60,12 @@ describe('SplitView', () => {
       panes: {},
       focusPane: focusPaneMock,
       closePane: closePaneMock,
+      openPane: openPaneMock,
       listHomeSessions: listHomeSessionsMock,
     }
     focusPaneMock.mockClear()
     closePaneMock.mockClear()
+    openPaneMock.mockClear()
     navigateMock.mockClear()
     controlCollapsedMock.mockClear()
     listHomeSessionsMock.mockClear()
@@ -178,6 +182,29 @@ describe('SplitView', () => {
     storeState.panes = { s1: makePane('s1') }
     render(<SplitView controlOpen={false} />)
     expect(controlCollapsedMock).toHaveBeenCalledWith(true)
+  })
+
+  it('auto-opens every running session as a pane', () => {
+    storeState.sessions = [
+      { id: 'r1', projectId: 'p1', isRunning: true, updatedAt: '2024-01-02' },
+      { id: 'idle', projectId: 'p1', isRunning: false, updatedAt: '2024-01-03' },
+      { id: 'r2', projectId: 'p1', isRunning: true, updatedAt: '2024-01-01' },
+    ]
+    render(<SplitView />)
+    expect(openPaneMock).toHaveBeenCalledTimes(2)
+    expect(openPaneMock).toHaveBeenCalledWith('r1', { focus: true })
+    expect(openPaneMock).toHaveBeenCalledWith('r2', { focus: false })
+  })
+
+  it('does not reopen a running session whose pane was closed', () => {
+    storeState.sessions = [{ id: 'r1', projectId: 'p1', isRunning: true, updatedAt: '2024-01-02' }]
+    const { rerender } = render(<SplitView />)
+    expect(openPaneMock).toHaveBeenCalledTimes(1)
+    openPaneMock.mockClear()
+    storeState.openSessionIds = []
+    storeState.sessions = [{ id: 'r1', projectId: 'p1', isRunning: true, updatedAt: '2024-01-04' }]
+    rerender(<SplitView />)
+    expect(openPaneMock).not.toHaveBeenCalled()
   })
 
   it('refreshes the session list on mount, on an interval and when the tab refocuses', () => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSessionStore } from '../../stores/session'
 import { SessionPane } from './SessionPane'
 import { SplitControlPanel } from './SplitControlPanel'
@@ -17,8 +17,26 @@ export function SplitView({ controlOpen = true }: SplitViewProps) {
   const focusedSessionId = useSessionStore((state) => state.focusedSessionId ?? state.currentSession?.id)
   const focusPane = useSessionStore((state) => state.focusPane)
   const closePane = useSessionStore((state) => state.closePane)
+  const openPane = useSessionStore((state) => state.openPane)
+  const sessions = useSessionStore((state) => state.sessions)
   const listHomeSessions = useSessionStore((state) => state.listHomeSessions)
   const [layout, setLayout] = useState(readSplitLayoutMode)
+
+  // Auto-open every running session as a pane when landing in the split view.
+  // Once auto-opened, a session is remembered so closing its pane keeps it
+  // closed instead of reopening on the next session-list refresh.
+  const autoOpenedRef = useRef(new Set<string>())
+  useEffect(() => {
+    const candidates = sessions.filter(
+      (session) => session.isRunning && !openSessionIds.includes(session.id) && !autoOpenedRef.current.has(session.id),
+    )
+    if (candidates.length === 0) return
+    const hadPanes = openSessionIds.length > 0
+    for (const session of candidates) autoOpenedRef.current.add(session.id)
+    candidates.forEach((session, index) => {
+      void openPane(session.id, { focus: !hadPanes && index === 0 })
+    })
+  }, [sessions, openSessionIds, openPane])
 
   useEffect(() => {
     writeSplitLayoutMode(layout)

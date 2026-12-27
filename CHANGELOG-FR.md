@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## 3.13.7 - 2026-12-27
+
+### Nouveautés
+
+- **Les sessions en cours s’ouvrent seules en vue divisée** — chaque session en cours d’exécution (les points verts) est ajoutée automatiquement aux panneaux ouverts à l’ouverture de la vue divisée ; fermer un panneau le laisse fermé au lieu de le rouvrir.
+
+### Améliorations
+
+- **Pied de version retiré de la barre latérale** — le bloc « OpenFox - vX.Y.Z » et son bouton de vérification des mises à jour disparaissent de la barre latérale de session ; la version et la recherche de mise à jour restent dans les paramètres.
+
 ## 3.13.6 - 2026-12-27
 
 ### Nouveautés

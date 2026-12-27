@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.13.7 - 2026-12-27
+
+### Features
+
+- **Running sessions open themselves in the split view** — every session that is currently running (the green dots) is added to Open panes automatically when the split view opens; closing a pane keeps it closed instead of reopening.
+
+### Enhancements
+
+- **Version footer removed from the sidebar** — the "OpenFox - vX.Y.Z" block with its update-check button is gone from the session sidebar; the version and update check remain in Settings.
+
 ## 3.13.6 - 2026-12-27
 
 ### Features

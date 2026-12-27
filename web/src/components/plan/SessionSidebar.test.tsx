@@ -219,3 +219,15 @@ describe('SessionSidebar — live turn stats', () => {
     expect(html).toContain('125.0')
   })
 })
+
+describe('SessionSidebar — version footer', () => {
+  it('renders neither the OpenFox name/version footer nor a check-for-updates button', () => {
+    mockUseGitStatus.mockReturnValue({ branch: 'main', diff: { files: [], loading: false, error: null } })
+
+    const html = renderToStaticMarkup(<SessionSidebar />)
+
+    expect(html).not.toContain('v1.0.0')
+    expect(html).not.toContain('Check for updates')
+    expect(html).not.toContain('github.com/co-l/openfox')
+  })
+})

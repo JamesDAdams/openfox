@@ -3,10 +3,8 @@ import { useT } from '../../hooks/useT'
 import { mergeLiveStats } from '@shared/stats.js'
 import { useGitStatus } from '../../hooks/useGitStatus'
 import { useScopedContext, useScopedPaneState } from '../../stores/session/session-scope'
-import { useConfig } from '../../hooks/useConfig'
 import { SETTINGS_KEYS } from '../../lib/resources'
 import { useSetting } from '../../hooks/useSetting'
-import { useUpdateStore } from '../../stores/update'
 import { authFetch } from '../../lib/api'
 import { pathBasename } from '../../lib/path'
 import { formatTime, formatSpeed } from '../../lib/format-stats'
@@ -17,8 +15,6 @@ import { MetadataModal } from '../shared/MetadataModal'
 import { CriteriaEditor } from './CriteriaEditor'
 import { DevServerFooter } from './DevServerFooter'
 import { BackgroundProcesses } from './BackgroundProcesses'
-import { ReloadIcon } from '../shared/icons'
-import { AutoUpdateModal } from '../AutoUpdateModal'
 import { PluginZone } from '../plugins/PluginZone'
 import { WorkspaceBranchSection } from './WorkspaceBranchSection'
 import { ContextPopover } from './ContextPopover'
@@ -31,11 +27,9 @@ interface SessionSidebarProps {
 export function SessionSidebar({ workdir }: SessionSidebarProps) {
   const t = useT()
   const [showStatsModal, setShowStatsModal] = useState(false)
-  const [showUpdateModal, setShowUpdateModal] = useState(false)
   const [activeMetadataKey, setActiveMetadataKey] = useState<string | null>(null)
 
   const { branch } = useGitStatus()
-  const version = useConfig().config?.version ?? null
   const { currentSession: session, sessionId } = useScopedContext()
   const sessionStats = useScopedPaneState(
     sessionId,
@@ -60,12 +54,6 @@ export function SessionSidebar({ workdir }: SessionSidebarProps) {
   const workspaceName = pathBasename(session?.workspace ?? '') || null
 
   const showEditorLink = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_OPEN_IN_EDITOR).value === 'true'
-
-  const updateStatus = useUpdateStore((state) => state.status)
-  const checkForUpdate = useUpdateStore((state) => state.check)
-  // "Up to date" is only meaningful as a response to a manual check; the
-  // background check on load should stay silent unless an update is available.
-  const [manuallyChecked, setManuallyChecked] = useState(false)
 
   return (
     <div className="flex flex-col h-full">
@@ -187,51 +175,8 @@ export function SessionSidebar({ workdir }: SessionSidebarProps) {
         <BackgroundProcesses sessionId={session?.id} />
       </div>
 
-      {/* Version footer */}
-      <PluginZone id="session.footer" context={{ sessionId: session?.id, workdir }}>
-        {version && (
-          <div className="mt-4 pt-4 border-t border-border text-center text-xs text-text-muted">
-            <div className="flex items-center justify-center gap-1">
-              <a
-                href="https://github.com/co-l/openfox"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-accent-primary transition-colors"
-              >
-                OpenFox
-              </a>
-              {' - '}
-              <span className="font-mono">{`v${version}`}</span>
-              <button
-                onClick={() => {
-                  setManuallyChecked(true)
-                  checkForUpdate(true)
-                }}
-                disabled={updateStatus === 'checking'}
-                className="p-0.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors disabled:opacity-50"
-                title={t({ en: 'Check for updates', fr: 'Vérifier les mises à jour' })}
-              >
-                <ReloadIcon className={`w-3 h-3 ${updateStatus === 'checking' ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-            {updateStatus === 'available' && (
-              <button onClick={() => setShowUpdateModal(true)} className="text-accent-primary hover:underline mt-1">
-                {t({ en: 'Update OpenFox →', fr: 'Mettre à jour OpenFox →' })}
-              </button>
-            )}
-            {manuallyChecked && updateStatus === 'upToDate' && (
-              <div className="mt-1">{t({ en: 'Up to date', fr: 'À jour' })}</div>
-            )}
-            {updateStatus === 'error' && (
-              <div className="mt-1">
-                {t({ en: 'Update check failed', fr: 'Échec de la vérification des mises à jour' })}
-              </div>
-            )}
-          </div>
-        )}
-      </PluginZone>
-
-      <AutoUpdateModal isOpen={showUpdateModal} onClose={() => setShowUpdateModal(false)} versionInfo={null} />
+      {/* Session footer zone */}
+      <PluginZone id="session.footer" context={{ sessionId: session?.id, workdir }} />
 
       <MetadataModal
         isOpen={activeMetadataKey !== null}
