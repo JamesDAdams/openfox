@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.13.4 - 2026-12-27
+
+### Bug Fixes
+
+- **Workspaces work in multi-repo projects** — a VCS provider can now own workspace provisioning, so creating or switching a workspace clones every configured sub-repo (`--shared`) into the workspace, copies the multi-repo config there, applies the requested branch to each sub-repo and runs the workspace setup commands inside each sub-repo.
+- **Sidebar shows the workspace, not the project root** — the Git sidebar cards and the branch/diff resolution in a workspace now read the workspace's sub-repos and their branches instead of the project root's default branch and files.
+- **Edge-peek sidebar paints instantly** — plugin zone content is cached per context and prewarmed while the sidebar is collapsed, so hovering the right edge shows the multi-repo cards on first paint with no blank frame or fallback flash.
+- **No stale cards after switching workspace or session** — the cached content is keyed by workdir/session/project, so a key with no cached entry falls back to native content instead of showing the previous workspace's cards.
+
 ## 3.13.3 - 2026-12-27
 
 ### Features
