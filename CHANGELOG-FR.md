@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## 3.13.4 - 2026-12-27
+
+### Corrections de bugs
+
+- **Les workspaces fonctionnent dans les projets multi-dépôts** — un fournisseur VCS peut désormais prendre en charge le provisionnement des workspaces : créer ou changer de workspace clone chaque sous-dépôt configuré (`--shared`) dans le workspace, y copie la configuration multi-dépôts, applique la branche demandée à chaque sous-dépôt et exécute les commandes de configuration du workspace dans chaque sous-dépôt.
+- **La barre latérale affiche le workspace, pas la racine du projet** — les cartes Git et la résolution de branche/diff dans un workspace lisent maintenant les sous-dépôts du workspace et leurs branches au lieu de la branche par défaut et des fichiers de la racine du projet.
+- **La barre latérale en survol de bord s’affiche instantanément** — le contenu des zones de plugins est mis en cache par contexte et préchauffé quand la barre est repliée, si bien que survoler le bord droit montre les cartes multi-dépôts dès le premier rendu, sans écran vide ni flash du contenu de repli.
+- **Plus de cartes obsolètes après un changement de workspace ou de session** — le contenu en cache est indexé par workdir/session/projet, donc une clé sans cache retombe sur le contenu natif au lieu d’afficher les cartes du workspace précédent.
+
 ## 3.13.3 - 2026-12-27
 
 ### Nouveautés
