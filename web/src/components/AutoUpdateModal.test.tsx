@@ -475,6 +475,47 @@ describe('AutoUpdateModal — restart-after-update flow', () => {
     expect(localStorage.getItem('openfox_updated_to')).toBeNull()
   })
 
+  it('re-checks with force=true on open so a stale prop never wins over a fresh answer', async () => {
+    mockCheckService(false)
+    await renderModal()
+
+    const urls = mockFetch.mock.calls.map((c) => String(c[0]))
+    expect(urls.some((u) => u.includes('/api/auto-update/check?force=true'))).toBe(true)
+  })
+
+  it('fresh check reporting current == latest: states up to date and hides the update button', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () =>
+        Promise.resolve({ current: '2.0.111', latest: '2.0.111', isUpdateAvailable: false, isService: false }),
+    })
+    await renderModal({ versionInfo: { current: '2.0.110', latest: '2.0.111' } })
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(bodyText()).toContain('already running the latest version')
+    expect(bodyText()).not.toContain('Update OpenFox')
+    expect(bodyText()).toContain('Close')
+  })
+
+  it('shows a "could not check" label instead of the running version when latest is unknown', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () =>
+        Promise.resolve({ current: '2.0.110', latest: 'unknown', isUpdateAvailable: false, isService: false }),
+    })
+    await renderModal()
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(bodyText()).toContain('Could not check')
+    expect(bodyText()).not.toContain('Update OpenFox')
+  })
+
   it('renders pre-release warning and backup notice when channel is pre-release', async () => {
     mockCheckService(false)
     await renderModal({ channel: 'pre-release' })

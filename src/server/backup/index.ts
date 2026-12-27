@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import type Database from 'better-sqlite3'
 import { VERSION } from '../../constants.js'
+import { getSetting, SETTINGS_KEYS } from '../db/settings.js'
 import {
   getGlobalDataDir,
   getGlobalConfigPath,
@@ -114,10 +115,18 @@ export async function createBackup(options: BackupOptions = {}): Promise<BackupM
 
   await writeFile(join(backupDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf-8')
 
-  const maxBackups = options.maxBackups ?? 10
-  await pruneBackups(rootDir, maxBackups)
+  await pruneBackups(rootDir, options.maxBackups ?? retentionLimit())
 
   return manifest
+}
+
+/** Default retention: 10, or 3 when the user opted into "keep only the last 3". */
+export const DEFAULT_BACKUP_RETENTION = 10
+export const KEEP_LAST_THREE_RETENTION = 3
+export function retentionLimit(): number {
+  return getSetting(SETTINGS_KEYS.BACKUPS_KEEP_LAST_THREE) === 'true'
+    ? KEEP_LAST_THREE_RETENTION
+    : DEFAULT_BACKUP_RETENTION
 }
 
 async function pruneBackups(backupsDir: string, maxBackups: number): Promise<void> {

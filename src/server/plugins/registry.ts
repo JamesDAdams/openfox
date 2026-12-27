@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Provider } from '../../shared/types.js'
 import type {
   ProviderAuthAdapter,
@@ -80,18 +81,26 @@ export class PluginRegistry implements ProviderPluginRegistry, PluginRegistryCon
   private readonly hookHandlers = new Map<PluginHookEvent, Owned<PluginHookHandler>[]>()
   private readonly assets = new Map<string, Set<string>>()
   private reservedToolNames = new Set<string>()
-  private currentPluginId: string | undefined
+  // Registration context is async-local: a plugin's own scheduled callbacks
+  // (timers, network replies) keep the plugin id they were created under, so
+  // they cannot be mistaken for a concurrent plugin's registration and raise a
+  // bogus cross-plugin conflict.
+  private readonly pluginScope = new AsyncLocalStorage<string | undefined>()
   private currentContext: PluginContext | undefined
 
   constructor(readonly runtime: ProviderPluginRuntime) {}
 
+  private get currentPluginId(): string | undefined {
+    return this.pluginScope.getStore()
+  }
+
   beginPlugin(pluginId: string, context: PluginContext): void {
-    this.currentPluginId = pluginId
+    this.pluginScope.enterWith(pluginId)
     this.currentContext = context
   }
 
   endPlugin(): void {
-    this.currentPluginId = undefined
+    this.pluginScope.enterWith(undefined)
     this.currentContext = undefined
   }
 

@@ -1,4 +1,13 @@
-import { FolderIcon, TerminalIcon, AppWindowIcon, ChevronDownIcon } from '../shared/icons'
+import {
+  FolderIcon,
+  TerminalIcon,
+  AppWindowIcon,
+  ChevronDownIcon,
+  VsCodeIcon,
+  XcodeIcon,
+  AndroidStudioIcon,
+  IntelliJIcon,
+} from '../shared/icons'
 import { DropdownMenu, type DropdownMenuItem } from '../shared/DropdownMenu'
 import { useResource } from '../../hooks/useResource'
 import { useT } from '../../hooks/useT'
@@ -13,6 +22,10 @@ interface ProjectOpenMenuProps {
 function iconFor(targetId: OpenTargetId) {
   if (targetId === 'folder') return <FolderIcon className="w-4 h-4" />
   if (targetId === 'terminal') return <TerminalIcon className="w-4 h-4" />
+  if (targetId === 'vscode') return <VsCodeIcon className="w-4 h-4" />
+  if (targetId === 'xcode') return <XcodeIcon className="w-4 h-4" />
+  if (targetId === 'android-studio') return <AndroidStudioIcon className="w-4 h-4" />
+  if (targetId === 'intellij') return <IntelliJIcon className="w-4 h-4" />
   return <AppWindowIcon className="w-4 h-4" />
 }
 

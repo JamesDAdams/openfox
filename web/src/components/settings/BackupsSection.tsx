@@ -3,7 +3,9 @@ import { useT } from '../../hooks/useT'
 import { Button } from '../shared/Button'
 import { ConfirmModal } from '../shared/ConfirmModal'
 import { useBackups } from '../../hooks/useBackups'
-import { createBackupNow, deleteBackupById, restoreBackupById } from '../../lib/resources'
+import { createBackupNow, deleteBackupById, restoreBackupById, SETTINGS_KEYS, setSetting } from '../../lib/resources'
+import { useSetting } from '../../hooks/useSetting'
+import { Toggle } from '../shared/Toggle'
 import { formatFileSize } from '../../lib/attachment-utils'
 import { authFetch } from '../../lib/api'
 
@@ -15,6 +17,7 @@ interface BackupsSectionProps {
 export function BackupsSection({ channel }: BackupsSectionProps) {
   const t = useT()
   const { backups, loading } = useBackups()
+  const keepLastThree = useSetting(SETTINGS_KEYS.BACKUPS_KEEP_LAST_THREE).value === 'true'
 
   const [status, setStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -107,6 +110,24 @@ export function BackupsSection({ channel }: BackupsSectionProps) {
         })}
       </p>
 
+      <div className="flex items-center justify-between gap-3 mb-3 px-3 py-2 rounded bg-bg-secondary border border-border">
+        <div className="min-w-0">
+          <div className="text-xs font-medium text-text-primary">
+            {t({ en: 'Keep only the last 3 backups', fr: 'Ne garder que les 3 dernières sauvegardes' })}
+          </div>
+          <div className="text-[11px] text-text-muted">
+            {t({
+              en: 'When creating a new backup, the oldest ones beyond three are deleted automatically.',
+              fr: 'Lors de la création d’une nouvelle sauvegarde, les plus anciennes au-delà de trois sont supprimées automatiquement.',
+            })}
+          </div>
+        </div>
+        <Toggle
+          enabled={keepLastThree}
+          onClick={() => void setSetting(SETTINGS_KEYS.BACKUPS_KEEP_LAST_THREE, keepLastThree ? 'false' : 'true')}
+        />
+      </div>
+
       {status && (
         <div className="mb-3 px-3 py-1.5 rounded bg-bg-secondary border border-border text-xs text-accent-primary">
           {status}
@@ -136,7 +157,7 @@ export function BackupsSection({ channel }: BackupsSectionProps) {
           {t({ en: 'No backups found.', fr: 'Aucune sauvegarde trouvée.' })}
         </div>
       ) : (
-        <div className="space-y-2 max-h-48 overflow-y-auto">
+        <div className="space-y-2">
           {backups.map((b) => (
             <div
               key={b.id}

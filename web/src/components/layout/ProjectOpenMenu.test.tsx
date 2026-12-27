@@ -80,6 +80,14 @@ describe('ProjectOpenMenu', () => {
     const menu = document.querySelector('[data-testid="session-dropdown-menu"]')!
     const labels = Array.from(menu.querySelectorAll('button')).map((b) => b.textContent)
     expect(labels).toEqual(['Finder', 'VS Code', 'IntelliJ IDEA', 'Terminal'])
+    // Every target shows its own brand icon (never the generic app-window placeholder).
+    for (const button of Array.from(menu.querySelectorAll('button'))) {
+      expect(button.querySelector('svg')).not.toBeNull()
+    }
+    const vscodeSvg = Array.from(menu.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('VS Code'))
+      ?.querySelector('svg')
+    expect(vscodeSvg?.getAttribute('viewBox')).toBe('0 0 24 24')
 
     const vscodeButton = Array.from(menu.querySelectorAll('button')).find((b) => b.textContent === 'VS Code')!
     act(() => {

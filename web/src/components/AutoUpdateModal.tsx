@@ -65,21 +65,24 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propCha
   const versionInfoRef = useRef(versionInfo)
   versionInfoRef.current = versionInfo
 
-  // Fetch /check once per open: learns service-mode (checkbox visibility) and,
-  // when no versionInfo was provided, the current/latest versions. /check is
-  // public and cached server-side, and service-ness is a stable server property.
+  // Fetch /check on every open with force=true: learns service-mode (checkbox
+  // visibility) and the real current/latest versions. A parent-provided
+  // versionInfo can be stale (store checked before a release was published), so
+  // the fresh response always wins over it — the modal must never show the
+  // installed version as the latest one.
   useEffect(() => {
     if (!isOpen) return
     let cancelled = false
     void (async () => {
       try {
-        const query = propChannel ? `?channel=${propChannel}` : ''
-        const res = await fetch(appUrl(`/api/auto-update/check${query}`))
+        const params = new URLSearchParams({ force: 'true' })
+        if (propChannel) params.set('channel', propChannel)
+        const res = await fetch(appUrl(`/api/auto-update/check?${params.toString()}`))
         const data = (await res.json()) as { current?: string; latest?: string; isService?: boolean; channel?: string }
         if (cancelled) return
         setServiceMode(Boolean(data.isService))
         if (data.channel) setActiveChannel(data.channel)
-        if (!versionInfoRef.current && data.current && data.latest) {
+        if (data.current && data.latest) {
           setModalVersionInfo({ current: data.current, latest: data.latest, channel: data.channel })
         }
       } catch {
@@ -278,6 +281,11 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propCha
   }, [isOpen, clearPoll, toggleAutoRestart])
 
   const canClose = state !== 'updating' && state !== 'restarting'
+  // True when the fresh check answered and nothing newer than the running
+  // build exists — the modal then states it instead of inviting an update to
+  // the version already installed.
+  const latestKnown = modalVersionInfo !== null && modalVersionInfo.latest !== 'unknown'
+  const upToDate = latestKnown && modalVersionInfo.latest === modalVersionInfo.current
 
   const formatVersion = (version: string) => {
     if (isDev) {
@@ -309,12 +317,21 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propCha
       showCloseButton={canClose}
       footer={
         <div className="flex flex-col gap-2">
-          {state === 'ready' && (
+          {state === 'ready' && latestKnown && !upToDate && (
             <button
               onClick={handleUpdate}
               className="w-full px-3 py-2 text-sm rounded bg-accent-primary hover:brightness-110 transition-all text-white font-medium"
             >
               {t({ en: 'Update OpenFox', fr: 'Mettre à jour OpenFox' })}
+            </button>
+          )}
+
+          {state === 'ready' && upToDate && (
+            <button
+              onClick={onClose}
+              className="w-full px-3 py-2 text-sm rounded bg-bg-tertiary hover:bg-bg-secondary transition-colors text-text-primary font-medium"
+            >
+              {t({ en: 'Close', fr: 'Fermer' })}
             </button>
           )}
 
@@ -377,7 +394,9 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propCha
         {modalVersionInfo && (
           <div className="flex justify-between text-sm pb-2">
             <span className="text-text-muted">{t({ en: 'Latest version', fr: 'Dernière version' })}</span>
-            <span className="text-accent-primary font-mono font-semibold">{modalVersionInfo.latest}</span>
+            <span className="text-accent-primary font-mono font-semibold">
+              {latestKnown ? modalVersionInfo.latest : t({ en: 'Could not check', fr: 'Vérification impossible' })}
+            </span>
           </div>
         )}
 
@@ -405,7 +424,16 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propCha
           </div>
         )}
 
-        {state === 'ready' && (
+        {state === 'ready' && upToDate && (
+          <div className="text-xs text-text-muted px-1">
+            {t({
+              en: 'You are already running the latest version of OpenFox.',
+              fr: 'Vous utilisez déjà la dernière version d’OpenFox.',
+            })}
+          </div>
+        )}
+
+        {state === 'ready' && !upToDate && (
           <div className="text-xs text-text-muted flex items-center gap-1.5 px-1">
             <span aria-hidden="true">{t({ en: '🛡️', fr: '🛡️' })}</span>
             <span>

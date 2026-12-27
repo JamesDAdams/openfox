@@ -1040,6 +1040,7 @@ export const SETTINGS_KEYS = {
   VSCODE_REMOTE_PREFIX: 'editor.vscodeRemotePrefix',
   UPDATE_CHANNEL: 'update.channel',
   UPDATE_CHECK_INTERVAL: 'update.checkInterval',
+  BACKUPS_KEEP_LAST_THREE: 'backups.keepLastThree',
 } as const
 
 export const DISPLAY_SETTINGS_KEYS = [

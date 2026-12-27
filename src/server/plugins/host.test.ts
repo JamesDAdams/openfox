@@ -171,6 +171,37 @@ describe('PluginHost', () => {
     expect(Object.values(host.registry.getContributionSummary('plugin-b')).every((count) => count === 0)).toBe(true)
   })
 
+  it('attributes a plugin timer re-registration to its own plugin, not to a plugin registering concurrently', async () => {
+    await writePlugin(
+      configDirectory,
+      'timer-plugin-a',
+      2,
+      `registry.registerUiComponent({ id: 'comp-a', zone: 'header.actions', component: { type: 'text', text: { en: 'a', fr: 'a' } } });
+       setTimeout(() => { registry.registerUiComponent({ id: 'comp-a', zone: 'header.actions', component: { type: 'text', text: { en: 'a2', fr: 'a2' } } }); }, 5);
+       return Promise.resolve();`,
+    )
+    await writePlugin(
+      configDirectory,
+      'timer-plugin-b',
+      2,
+      `return new Promise((resolve) => setTimeout(() => {
+         registry.registerUiComponent({ id: 'comp-b', zone: 'header.actions', component: { type: 'text', text: { en: 'b', fr: 'b' } } });
+         resolve();
+       }, 30));`,
+    )
+
+    const host = makeHost(configDirectory)
+    const diagnostics = await host.start()
+    // Let plugin-a's timer fire while no plugin registration is in flight.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    const pluginB = diagnostics.find((d) => d.packageName === 'timer-plugin-b')!
+    expect(pluginB.loaded).toBe(true)
+    const components = host.registry.getUiContributions().components
+    expect(components.find((c) => c.id === 'comp-a')?.pluginId).toBe('timer-plugin-a')
+    expect(components.find((c) => c.id === 'comp-b')?.pluginId).toBe('timer-plugin-b')
+  })
+
   it('rejects plugin tools that shadow built-in tool names', async () => {
     await writePlugin(
       configDirectory,

@@ -98,6 +98,24 @@ describe('Auto Update Routes', () => {
       expect(body.isUpdateAvailable).toBe(body.current !== body.latest)
     })
 
+    it('reports latest as unknown, never the running version, when the check fails', async () => {
+      mockSpawn.mockImplementation((cmd: unknown, args: unknown) => {
+        if (cmd === 'npm' && Array.isArray(args) && args[0] === 'view')
+          return makeMockChild({ stdout: '', exitCode: 1 })
+        if (cmd === 'git' && Array.isArray(args) && args[0] === 'fetch')
+          return makeMockChild({ stdout: '', exitCode: 1 })
+        if (cmd === 'git' && Array.isArray(args) && args[0] === 'describe')
+          return makeMockChild({ stdout: '', exitCode: 1 })
+        return makeMockChild({ stdout: '', exitCode: 1 })
+      })
+      const res = await fetch(`${baseUrl}/api/auto-update/check?force=true`)
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as { current: string; latest: string; isUpdateAvailable: boolean }
+      // Sentinel, never a version number derived from the running build.
+      expect(body.latest).toBe('unknown')
+      expect(body.isUpdateAvailable).toBe(false)
+    })
+
     it('returns cached result on subsequent requests', async () => {
       // First request
       const res1 = await fetch(`${baseUrl}/api/auto-update/check`)

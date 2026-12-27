@@ -357,8 +357,8 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
       <SettingsToggle
         title={t({ en: 'Parallel sub-agent calls', fr: 'Appels de sous-agents en parallèle' })}
         description={t({
-          en: 'When an agent launches several sub-agents in a single batch, run them simultaneously. Off by default: calls run one after the other to save context and compute on local models.',
-          fr: 'Lorsqu’un agent lance plusieurs sous-agents dans un même lot, les exécute simultanément. Désactivé par défaut : les appels s’exécutent les uns après les autres pour économiser le contexte et le calcul sur les modèles locaux.',
+          en: 'When an agent launches several sub-agents in a single batch, run them simultaneously. On by default; turn off to run them one after the other and save context and compute on local models.',
+          fr: 'Lorsqu’un agent lance plusieurs sous-agents dans un même lot, les exécute simultanément. Activé par défaut ; désactivez pour les exécuter les uns après les autres et économiser le contexte et le calcul sur les modèles locaux.',
         })}
         enabled={localToggles.parallelSubAgents}
         onToggle={handleToggleParallelSubAgents}

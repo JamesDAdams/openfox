@@ -243,8 +243,9 @@ export async function checkForUpdateVersion(channelInput?: string, forceRefresh 
     }
   } catch (err) {
     logger.error('[auto-update] Error in version check', { error: err instanceof Error ? err.message : String(err) })
-    const currentVersion = isDev ? current.replace(/-dev$/, '') : current
-    return { current, latest: currentVersion, isUpdateAvailable: false, channel }
+    // A failed check must never report the installed version as the latest
+    // one: the UI would show "latest = current" and look up to date.
+    return { current, latest: 'unknown', isUpdateAvailable: false, channel }
   }
 
   const currentVersion = isDev ? current.replace(/-dev$/, '') : current

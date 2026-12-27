@@ -1,7 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { loadConfig } from '../config.js'
 import { closeDatabase, initDatabase } from './index.js'
-import { SETTINGS_KEYS, deleteSetting, getAllSettings, getMaxVisibleItems, getSetting, setSetting } from './settings.js'
+import {
+  SETTINGS_DEFAULTS,
+  SETTINGS_KEYS,
+  deleteSetting,
+  getAllSettings,
+  getMaxVisibleItems,
+  getSetting,
+  setSetting,
+} from './settings.js'
 
 describe('db settings', () => {
   beforeEach(() => {
@@ -48,6 +56,12 @@ describe('db settings', () => {
     it.each(['', 'not-a-number', '-1', '12.5'])('falls back to the default for invalid value %j', (value) => {
       setSetting(SETTINGS_KEYS.DISPLAY_MAX_VISIBLE_ITEMS, value)
       expect(getMaxVisibleItems()).toBe(100)
+    })
+  })
+
+  describe('parallel sub-agent calls', () => {
+    it('defaults to true when the setting is absent', () => {
+      expect(SETTINGS_DEFAULTS[SETTINGS_KEYS.AGENT_ALLOW_PARALLEL_SUB_AGENTS]).toBe('true')
     })
   })
 
