@@ -1,5 +1,19 @@
 # Journal des modifications
 
+## 3.13.1 - 2026-12-27
+
+### Corrections de bugs
+
+- **Conflits de contributions attribués au bon plugin** — un plugin qui ré-enregistre son propre composant depuis un timer n’échoue plus avec « déjà enregistré par un autre plugin » ; les autres plugins continuent de charger.
+- **La fenêtre de mise à jour affiche la vraie dernière version** — la vérification est forcée à l’ouverture, un échec affiche « vérification impossible » au lieu de la version installée, et une version à jour masque le bouton Mettre à jour.
+- **La liste des sauvegardes affiche toutes les sauvegardes** — la limite de 3 lignes est supprimée, et une nouvelle option « Ne garder que les 3 dernières sauvegardes » purge les plus anciennes au-delà de trois à la sauvegarde suivante.
+- **Les vignettes de pièces jointes s’ouvrent en grand** — cliquer sur une image dans le compositeur ouvre la même visionneuse que les images de la conversation.
+
+### Enhancements
+
+- **Parallel sub-agent calls enabled by default** — several sub-agents launched in one batch now run simultaneously unless the setting is turned off.
+- **Brand icons in the Open-in menu** — VS Code, Xcode, Android Studio and IntelliJ IDEA show their own logos instead of the generic window icon.
+
 ## 3.13.0 - 2026-12-27
 
 ### Nouveautés

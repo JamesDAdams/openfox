@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.13.1 - 2026-12-27
+
+### Bug Fixes
+
+- **Plugin contribution conflicts attributed to the right plugin** — a plugin re-registering its own component from a timer no longer fails with "already registered by another plugin"; other plugins keep loading.
+- **Update modal shows the real latest version** — the check is forced on open, a failed check reports "could not check" instead of the installed version, and an up-to-date build hides the Update button.
+- **Backups list shows every backup** — the 3-row cap is gone, and a new "Keep only the last 3 backups" option prunes the oldest beyond three on the next backup.
+- **Attachment thumbnails open full size** — clicking an image chip in the composer opens the same lightbox as images in the conversation.
+
 ## 3.13.0 - 2026-12-27
 
 ### Features
