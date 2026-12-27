@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## 3.13.5 - 2026-12-27
+
+### Corrections de bugs
+
+- **La mise à jour intégrée ne peut plus casser l’installation** — la route de mise à jour ne tue plus `openfox update` passé deux minutes ; `npm install -g` était interrompu en plein remplacement, laissant le paquet global sans `dist/` et un lien binaire pendant, si bien qu’`openfox` échouait avec « Cannot find module ».
+- **Les installations lentes se terminent en arrière-plan** — la fenêtre de mise à jour indique que l’installation continue, attend au-delà de 30 secondes et recharge dès que la nouvelle version répond, au lieu d’afficher un message de redémarrage manuel ; un second clic ne peut plus lancer un `npm install -g` concurrent.
+- **« Ne garder que les 3 dernières sauvegardes » s’applique immédiatement** — activer l’option supprime tout de suite les sauvegardes les plus anciennes et rafraîchit la liste, au lieu d’attendre la sauvegarde suivante.
+- **Libellé du bouton MCP** — le bouton MCP du compositeur affiche de nouveau simplement `MCP` avec son chevron, le nombre de serveurs étant dans la pastille au survol.
+- **Le sélecteur de disposition de la vue divisée tient dans son panneau** — le sélecteur Seul / Colonnes / Grille est sur sa propre ligne, les libellés ne sont plus coupés, et la préférence de disposition est stockée sous une nouvelle clé pour que le défaut à un seul panneau s’applique vraiment.
+- **Multi-Repo : dépôts propres repliés** — les dépôts sans changement sont regroupés dans une section repliée « N dépôt(s) propre(s) — aucun changement », seuls les dépôts en cours de modification affichent une carte.
+
 ## 3.13.4 - 2026-12-27
 
 ### Corrections de bugs

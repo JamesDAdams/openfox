@@ -56,7 +56,7 @@ describe('splitPersistence', () => {
     expect(readSplitLayoutMode()).toBe('columns')
     writeSplitLayoutMode('single')
     expect(readSplitLayoutMode()).toBe('single')
-    localStorage.setItem('openfox:split:layout', 'garbage')
+    localStorage.setItem('openfox:split:layout:v2', 'garbage')
     expect(readSplitLayoutMode()).toBe('single')
   })
 })

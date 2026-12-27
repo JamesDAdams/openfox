@@ -8,7 +8,9 @@ export interface SplitLayout {
 export const SPLIT_ROUTE = '/split-view'
 
 const SPLIT_KEY = 'openfox:split'
-const LAYOUT_KEY = 'openfox:split:layout'
+// Versioned key: the pre-3.13.3 key holds 'columns' for anyone who opened the
+// split view, which would keep overriding the new single-pane default.
+const LAYOUT_KEY = 'openfox:split:layout:v2'
 
 export type SplitLayoutMode = 'single' | 'columns' | 'grid'
 
@@ -24,7 +26,7 @@ export function useIsSplit(): boolean {
   return location === SPLIT_ROUTE
 }
 
-/** Pane arrangement preference — columns (default) or a 2-up grid. */
+/** Pane arrangement preference — single pane by default, columns or a 2-up grid. */
 export function readSplitLayoutMode(): SplitLayoutMode {
   if (typeof localStorage === 'undefined') return 'columns'
   const stored = localStorage.getItem(LAYOUT_KEY)

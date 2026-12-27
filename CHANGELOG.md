@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.13.5 - 2026-12-27
+
+### Bug Fixes
+
+- **In-app update can no longer brick the install** — the update route no longer kills `openfox update` when it runs past two minutes; `npm install -g` was being interrupted mid-swap, leaving the global package without `dist/` and a dangling bin link so `openfox` failed with "Cannot find module".
+- **Slow installs finish in the background** — the update modal reports the still-running install, polls past 30 seconds and reloads once the new version answers, instead of failing with a manual-restart message; a second click cannot start a concurrent `npm install -g`.
+- **"Keep only the last 3 backups" applies right away** — turning the toggle on prunes the older backups immediately and refreshes the list, instead of waiting for the next backup.
+- **MCP button label** — the composer MCP button shows just `MCP` with its chevron again, with the server count in the hover overlay.
+- **Split-view layout switch fits its panel** — the Single / Columns / Grid switch sits on its own row so the labels are no longer clipped, and the pane layout preference moved to a fresh key so the single-pane default actually applies.
+- **Multi-Repo: clean repos collapsed** — repositories with no changes are grouped under a collapsed "N clean repo(s) — no changes" section, so only repositories with work in progress show a card.
+
 ## 3.13.4 - 2026-12-27
 
 ### Bug Fixes
