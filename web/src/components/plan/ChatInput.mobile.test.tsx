@@ -198,23 +198,20 @@ describe('ChatInput mobile composer', () => {
     expect(textarea.style.maxHeight).toBe('200px')
   })
 
-  it('stacks the footer into two balanced rows on mobile: agent/danger on top, MCP/model below', () => {
+  it('stacks the footer into two balanced rows on narrow widths: agent/model on top, MCP/danger below', () => {
     settingOverrides['features.perSessionMcp'] = 'true'
     renderChat()
 
     const group = screen.getByTestId('model-selector-group')
     const footer = group.parentElement as HTMLElement
-    expect(footer.className).toContain('flex-col')
-    expect(footer.className).toContain('gap-y-1')
-
-    const topRow = footer.children[0] as HTMLElement
-    expect(topRow.className).toContain('justify-between')
+    expect(footer.className).toContain('grid-cols-[auto_minmax(0,1fr)]')
+    expect(footer.className).toContain('gap-y-1.5')
 
     const mcpSlot = screen.getByTestId('mcp-selector-slot')
     const providerSlot = screen.getByTestId('provider-selector-slot')
     expect(mcpSlot.parentElement).toBe(group)
-    const children = Array.from(group.children)
-    expect(children.indexOf(mcpSlot)).toBeLessThan(children.indexOf(providerSlot))
+    expect(mcpSlot.className).toContain('order-4')
+    expect(providerSlot.className).toContain('order-2')
     expect(providerSlot.className).toContain('ms-auto')
   })
 

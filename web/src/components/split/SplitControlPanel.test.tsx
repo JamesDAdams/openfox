@@ -234,27 +234,12 @@ describe('SplitControlPanel', () => {
     expect(aside?.className).toContain('overflow-hidden')
   })
 
-  it('shows the aggregate generation chart between open panes and sessions', () => {
-    storeState.openSessionIds = ['s1', 's2']
-    storeState.focusedSessionId = 's1'
-    storeState.panes = {
-      s1: pane('s1', 'First', [statsMessage(30, Date.now() - 60_000)]),
-      s2: pane('s2', 'Second', [statsMessage(40, Date.now() - 120_000)]),
-    }
-    renderPanel()
-    const section = screen.getByTestId('aggregate-stats')
-    expect(section.querySelector('svg')).not.toBeNull()
-    expect(screen.getByText('70 tok/s')).toBeDefined()
-  })
-
-  it('shows a placeholder when no open pane has stats', () => {
+  it('does not render the removed generation stats section', () => {
     storeState.openSessionIds = ['s1']
-    storeState.panes = { s1: pane('s1', 'First') }
+    storeState.focusedSessionId = 's1'
+    storeState.panes = { s1: pane('s1', 'First', [statsMessage(30, Date.now() - 60_000)]) }
     renderPanel()
-    const section = screen.getByTestId('aggregate-stats')
-    expect(section).toBeDefined()
-    expect(screen.getByText('No generation in the last 30 min')).toBeDefined()
-    expect(section.querySelector('svg')).toBeNull()
+    expect(screen.queryByTestId('aggregate-stats')).toBeNull()
   })
 
   it('opens the project picker from the plus button', () => {

@@ -293,15 +293,51 @@ export interface PluginUiOverride {
   contentSource?: PluginUiContentSource
 }
 
+export type PluginUiPanelPlacement = 'modal' | 'side'
+
+/**
+ * Safe allowlist of iframe sandbox tokens a plugin panel may opt into.
+ * Tokens outside this list are stripped by the host.
+ */
+export type PluginIframeSandboxToken =
+  | 'allow-scripts'
+  | 'allow-forms'
+  | 'allow-same-origin'
+  | 'allow-downloads'
+  | 'allow-popups'
+  | 'allow-popups-to-escape-sandbox'
+  | 'allow-modals'
+
+export interface PluginUiPanelWidth {
+  initial?: number
+  /** Optional fraction of the available session row width (0 < initialRatio < 1). */
+  initialRatio?: number
+  min?: number
+  max?: number
+}
+
 export interface PluginUiPanel {
   id: string
   pluginId?: string
   title: LocalizedString
   size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl' | 'full'
+  /** Where the panel mounts. Defaults to `'modal'`. `'side'` docks beside the session chat. */
+  placement?: PluginUiPanelPlacement
+  /** Optional width constraints (px) when `placement === 'side'`. */
+  width?: PluginUiPanelWidth
   kind: 'declarative' | 'iframe'
   content?: DeclarativeNode[]
   footer?: DeclarativeNode[]
   url?: string
+  /**
+   * When `true` and `url` points to a loopback HTTP server, load the iframe
+   * directly when the browser itself is on loopback (preserving native
+   * `postMessage` and origin semantics), and fall back to the server proxy when
+   * accessed from a remote/LAN host.
+   */
+  allowDirectLoopback?: boolean
+  /** Optional safe sandbox tokens for iframe panels (defaults to `['allow-scripts', 'allow-forms']`). */
+  sandbox?: PluginIframeSandboxToken[]
 }
 
 export interface PluginSettingsTab {
@@ -346,8 +382,18 @@ export interface PluginUiSection {
 export interface PluginUiStatePayload {
   pluginId: string
   panelId?: string
+  sessionId?: string
   key: string
   value: unknown
+}
+
+export interface PluginUiPanelCommandPayload {
+  pluginId: string
+  panelId: string
+  action: 'open' | 'close'
+  sessionId?: string
+  state?: Record<string, unknown>
+  context?: { workdir?: string; projectId?: string }
 }
 
 export type PluginSettingScope = 'global' | 'project'

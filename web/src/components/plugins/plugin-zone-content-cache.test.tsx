@@ -20,7 +20,13 @@ vi.mock('../../hooks/usePlugins', () => ({
 }))
 
 const invokePluginRpc = vi.fn()
-vi.mock('../../lib/plugin-actions', () => ({ invokePluginRpc: (...a: unknown[]) => invokePluginRpc(...a) }))
+vi.mock('../../lib/plugin-actions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/plugin-actions')>()
+  return {
+    ...actual,
+    invokePluginRpc: (...a: unknown[]) => invokePluginRpc(...a),
+  }
+})
 
 const gitOverride = (): PluginUiOverride => ({
   id: 'git-override',

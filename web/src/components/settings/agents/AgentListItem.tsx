@@ -1,6 +1,7 @@
 import type { AgentInfo } from '../../../lib/agents-actions'
 import { CRUDListItem } from '../CRUDListItem'
 import { ApmBadge } from '../ApmBadge'
+import { formatTokens } from '../../../lib/mcp-utils'
 import { useT } from '../../../hooks/useT'
 
 export function AgentListItem({
@@ -47,6 +48,11 @@ export function AgentListItem({
         <span className="text-text-primary text-sm font-medium">{agent.name}</span>
         <span className="text-text-muted text-xs font-mono">{agent.id}</span>
         {agent.apm && <ApmBadge />}
+        {agent.estimatedTokens !== undefined && agent.estimatedTokens > 0 && (
+          <span className="text-xs text-text-muted shrink-0">
+            {t({ en: '{{tokens}} tokens', fr: '{{tokens}} tokens' }, { tokens: formatTokens(agent.estimatedTokens) })}
+          </span>
+        )}
         {isBuiltIn && (
           <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-bg-primary text-text-muted">
             {t({ en: 'Built-in', fr: 'Intégré' })}

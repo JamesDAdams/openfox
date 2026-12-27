@@ -1243,7 +1243,8 @@ export function handleServerMessage(
     case 'plugin.notification':
     case 'plugin.notification_read':
     case 'plugin.notification_deleted':
-    case 'plugin.ui_state': {
+    case 'plugin.ui_state':
+    case 'plugin.ui_panel': {
       handlePluginMessage(message)
       break
     }

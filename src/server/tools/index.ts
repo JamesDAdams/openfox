@@ -154,6 +154,7 @@ export function createRegistryFromTools(
   toolPermissions?: Record<string, Set<string>>,
   agentId?: string,
   isSubAgent?: boolean,
+  alwaysAllowedExtraTools?: string[],
 ): ToolRegistry {
   const toolMap = new Map<string, Tool>()
 
@@ -193,7 +194,7 @@ export function createRegistryFromTools(
             }
           }
 
-          if (hasMcpSpecific && !allowedTools!.includes(name)) {
+          if (hasMcpSpecific && !allowedTools!.includes(name) && !alwaysAllowedExtraTools?.includes(name)) {
             // Specific MCP tools listed → only those are allowed
             logger.debug('Permission denied: MCP tool not in allowed list', {
               tool: name,
@@ -321,6 +322,17 @@ export function listPluginToolsWithAvailability(
 ): { tool: Tool; available: boolean }[] {
   const gateContext: PluginToolAvailabilityContext = context ?? {}
   return pluginToolsOverride.map((tool) => ({ tool, available: isPluginToolAvailable(tool, gateContext) }))
+}
+
+/**
+ * Return names of currently available plugin tools that opt into the given
+ * agent ID via `defaultAgents`.
+ */
+export function getDefaultPluginToolsForAgent(agentId: string, context?: PluginToolAvailabilityContext): string[] {
+  const gateContext: PluginToolAvailabilityContext = context ?? {}
+  return pluginToolsOverride
+    .filter((tool) => Boolean(tool.defaultAgents?.includes(agentId)) && isPluginToolAvailable(tool, gateContext))
+    .map((tool) => tool.name)
 }
 
 /**
@@ -467,13 +479,25 @@ export function getToolRegistryForSubAgent(toolNames: string[], sessionId?: stri
  * Logs warnings for unknown tool names.
  */
 export function getToolRegistryForAgent(agentDef: AgentDefinition, sessionId?: string): ToolRegistry {
+  const gateContext = toolAvailabilityContext(sessionId)
+  const defaultAgentTools = agentDef.metadata.allowedTools.includes('__mcp_none__')
+    ? []
+    : getDefaultPluginToolsForAgent(agentDef.metadata.id, gateContext)
+
   if (agentDef.metadata.subagent) {
-    return getToolRegistryForSubAgent(agentDef.metadata.allowedTools, sessionId)
+    const merged =
+      defaultAgentTools.length > 0
+        ? [
+            ...agentDef.metadata.allowedTools,
+            ...defaultAgentTools.filter((name) => !agentDef.metadata.allowedTools.includes(name)),
+          ]
+        : agentDef.metadata.allowedTools
+    return getToolRegistryForSubAgent(merged, sessionId)
   }
 
   // Top-level agents: return ALL tool definitions for vLLM cache consistency
   // but enforce the agent's allowedTools for execution permission
-  const allTools = getAllToolsMap(toolAvailabilityContext(sessionId))
+  const allTools = getAllToolsMap(gateContext)
   const tools: Tool[] = []
 
   // Get session-level MCP disabled servers to filter out
@@ -497,7 +521,7 @@ export function getToolRegistryForAgent(agentDef: AgentDefinition, sessionId?: s
 
   const allowedTools = agentDef.metadata.allowedTools
   const toolPermissions = parseToolPermissions(allowedTools)
-  return createRegistryFromTools(tools, allowedTools, toolPermissions, agentDef.metadata.id, false)
+  return createRegistryFromTools(tools, allowedTools, toolPermissions, agentDef.metadata.id, false, defaultAgentTools)
 }
 
 /**

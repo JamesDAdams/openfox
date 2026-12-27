@@ -40,6 +40,18 @@ const FEED_TOGGLES: ToggleDefinition[] = [
     defaultValue: 'false',
   },
   {
+    key: SETTINGS_KEYS.DISPLAY_MOVE_RIGHT_SIDEBAR_TO_LEFT,
+    label: {
+      en: 'Move right sidebar into Split View left panel',
+      fr: 'Déplacer le panneau droit dans le panneau gauche (Vue divisée)',
+    },
+    description: {
+      en: 'Hide the right session sidebar and display its content (acceptance criteria, Git projects, dev server) inside the resizable Split View left panel.',
+      fr: 'Masque le panneau latéral droit de session et affiche son contenu (critères d’acceptation, projets Git, serveur dev) dans le panneau gauche redimensionnable de la Vue divisée.',
+    },
+    defaultValue: 'true',
+  },
+  {
     key: SETTINGS_KEYS.DISPLAY_SHOW_TOOL_CALL_STREAMING,
     label: {
       en: 'Show live tool call previews',
@@ -65,7 +77,7 @@ const FEED_TOGGLES: ToggleDefinition[] = [
       en: 'Collapse thinking blocks and tool calls of each turn into a single live-updating line. Click the line to expand everything.',
       fr: 'Replie les blocs de réflexion et les appels d’outils de chaque tour sur une seule ligne mise à jour en direct. Cliquez sur la ligne pour tout afficher.',
     },
-    defaultValue: 'false',
+    defaultValue: 'true',
   },
   {
     key: SETTINGS_KEYS.DISPLAY_SHOW_VERBOSE_TOOL_OUTPUT,
@@ -195,12 +207,13 @@ export function DisplayTab() {
   const t = useT()
   const applyLocale = useLocaleStore((state) => state.applyLocale)
   const showThinking = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_THINKING, 'true')
-  const compactActivityLine = useSetting(SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE, 'false')
+  const compactActivityLine = useSetting(SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE, 'true')
   const showVerboseToolOutput = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_VERBOSE_TOOL_OUTPUT, 'true')
   const showStats = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_STATS, 'true')
   const showAgentDefinitions = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_AGENT_DEFINITIONS, 'true')
   const showWorkflowBars = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_WORKFLOW_BARS, 'true')
   const showProjectsAboveSessions = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_PROJECTS_ABOVE_SESSIONS, 'false')
+  const moveRightSidebarToLeft = useSetting(SETTINGS_KEYS.DISPLAY_MOVE_RIGHT_SIDEBAR_TO_LEFT, 'true')
   const showToolCallStreaming = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_TOOL_CALL_STREAMING, 'false')
   const fullscreenSlashCommand = useSetting(SETTINGS_KEYS.DISPLAY_FULLSCREEN_SLASH_COMMAND, 'false')
   const nativeScrollbars = useSetting(SETTINGS_KEYS.DISPLAY_USE_NATIVE_SCROLLBARS, 'false')
@@ -234,6 +247,7 @@ export function DisplayTab() {
 
   const localValues: Record<string, string> = {
     [SETTINGS_KEYS.DISPLAY_SHOW_PROJECTS_ABOVE_SESSIONS]: showProjectsAboveSessions.value,
+    [SETTINGS_KEYS.DISPLAY_MOVE_RIGHT_SIDEBAR_TO_LEFT]: moveRightSidebarToLeft.value,
     [SETTINGS_KEYS.DISPLAY_SHOW_TOOL_CALL_STREAMING]: showToolCallStreaming.value,
     [SETTINGS_KEYS.DISPLAY_SHOW_THINKING]: showThinking.value,
     [SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE]: compactActivityLine.value,
@@ -575,6 +589,8 @@ function SidebarEdgeHoverSettings() {
   const leftPercent = useSetting(SETTINGS_KEYS.DISPLAY_SIDEBAR_LEFT_EDGE_HOVER_PERCENT, '1')
   const rightOn = useSetting(SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER, 'false')
   const rightPercent = useSetting(SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER_PERCENT, '1')
+  const splitOn = useSetting(SETTINGS_KEYS.DISPLAY_SIDEBAR_SPLIT_EDGE_HOVER, 'false')
+  const splitPercent = useSetting(SETTINGS_KEYS.DISPLAY_SIDEBAR_SPLIT_EDGE_HOVER_PERCENT, '1')
 
   return (
     <div className="space-y-4">
@@ -591,6 +607,13 @@ function SidebarEdgeHoverSettings() {
         percentKey={SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER_PERCENT}
         enabled={rightOn.value === 'true'}
         percent={rightPercent.value}
+      />
+      <EdgeHoverSide
+        label={t({ en: 'Split View sidebar', fr: 'Barre latérale Vue divisée' })}
+        enabledKey={SETTINGS_KEYS.DISPLAY_SIDEBAR_SPLIT_EDGE_HOVER}
+        percentKey={SETTINGS_KEYS.DISPLAY_SIDEBAR_SPLIT_EDGE_HOVER_PERCENT}
+        enabled={splitOn.value === 'true'}
+        percent={splitPercent.value}
       />
     </div>
   )

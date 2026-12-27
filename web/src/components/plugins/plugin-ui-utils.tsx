@@ -1,9 +1,18 @@
-import type { ComponentType } from 'react'
+import { useEffect, type ComponentType } from 'react'
 import * as iconsModule from '../shared/icons'
-import { invokePluginRpc } from '../../lib/plugin-actions'
+import { invokePluginRpc, type PluginListData } from '../../lib/plugin-actions'
+import { resolvePluginIframeUrl, resolveSandboxAttribute } from '../../lib/plugin-iframe'
+import { pluginListResource } from '../../lib/resources'
+import { snapshot } from '../../lib/resourceCache'
 import { usePluginUiStore } from '../../stores/pluginUi'
 import { usePluginToastStore } from '../../stores/pluginToasts'
-import type { DeclarativeNode, PluginActivation, PluginBadgeTone, PluginVisibilityCondition } from '@shared/plugin.js'
+import type {
+  DeclarativeNode,
+  PluginActivation,
+  PluginBadgeTone,
+  PluginUiPanel,
+  PluginVisibilityCondition,
+} from '@shared/plugin.js'
 
 export type PluginActionContext = {
   sessionId?: string
@@ -197,14 +206,107 @@ export function applyPanelContent(pluginId: string, targetId: string, result: un
   return false
 }
 
+function isSidePanel(pluginId: string, panelId: string): boolean {
+  try {
+    if (!pluginListResource || typeof snapshot !== 'function') return false
+    const panels = snapshot<PluginListData>(pluginListResource.keyOf()).data?.contributions.panels ?? []
+    const found = panels.find(
+      (candidate) =>
+        candidate.id === panelId &&
+        (!candidate.pluginId || candidate.pluginId === 'unknown' || candidate.pluginId === pluginId),
+    )
+    return found?.placement === 'side'
+  } catch {
+    return false
+  }
+}
+
+export function findPanelContribution(
+  panels: PluginUiPanel[],
+  activePanel: { panelId: string; pluginId?: string | undefined },
+  placement?: PluginUiPanel['placement'],
+): PluginUiPanel | undefined {
+  return panels.find(
+    (candidate) =>
+      candidate.id === activePanel.panelId &&
+      (placement === undefined || candidate.placement === placement) &&
+      (!candidate.pluginId || candidate.pluginId === 'unknown' || candidate.pluginId === activePanel.pluginId),
+  )
+}
+
+export function panelPluginId(panel: PluginUiPanel | undefined, activePanel: { pluginId?: string | undefined } | null) {
+  const id = panel?.pluginId && panel.pluginId !== 'unknown' ? panel.pluginId : activePanel?.pluginId
+  return id || undefined
+}
+
+export interface ResolvedPanelView {
+  dynamicUrl: string | undefined
+  resolvedIframe: ReturnType<typeof resolvePluginIframeUrl> | undefined
+  sandboxAttr: string
+  contentNodes: DeclarativeNode[]
+  footerNodes: DeclarativeNode[]
+}
+
+export function resolvePanelView(
+  panel: PluginUiPanel,
+  values: Record<string, unknown>,
+  targetPluginId: string,
+  token: string | null,
+  context: PluginActionContext,
+): ResolvedPanelView {
+  const dynamicUrl = typeof values['url'] === 'string' && values['url'] ? values['url'] : panel.url
+  return {
+    dynamicUrl,
+    resolvedIframe:
+      panel.kind === 'iframe' && dynamicUrl
+        ? resolvePluginIframeUrl(targetPluginId, dynamicUrl, {
+            allowDirectLoopback: panel.allowDirectLoopback,
+            token,
+            context,
+          })
+        : undefined,
+    sandboxAttr: resolveSandboxAttribute(panel.sandbox),
+    contentNodes: Array.isArray(values['content']) ? (values['content'] as DeclarativeNode[]) : (panel.content ?? []),
+    footerNodes: Array.isArray(values['footer']) ? (values['footer'] as DeclarativeNode[]) : (panel.footer ?? []),
+  }
+}
+
+/** Refresh a panel's declarative content through the plugin's `initPanel` RPC. */
+export function useInitPanelContent(
+  pluginId: string | undefined,
+  panelId: string | undefined,
+  enabled: boolean,
+  context: Parameters<typeof pluginRpcContext>[0],
+): void {
+  const contextKey = JSON.stringify(context)
+  useEffect(() => {
+    if (!pluginId || !panelId || !enabled) return
+    let cancelled = false
+    const refresh = async () => {
+      try {
+        const res = await invokePluginRpc(pluginId, 'initPanel', { panelId }, pluginRpcContext(context))
+        if (!cancelled) applyPanelContent(pluginId, panelId, res)
+      } catch {
+        // Plugin may not implement initPanel — ignore silently.
+      }
+    }
+    void refresh()
+    return () => {
+      cancelled = true
+    }
+  }, [pluginId, panelId, enabled, contextKey])
+}
+
 export function extractScopedValues(
   publishedValues: Record<string, unknown>,
   pluginId: string,
   panelOrTabId?: string,
+  sessionId?: string,
 ): Record<string, unknown> {
   const values: Record<string, unknown> = {}
   const pluginPrefix = `${pluginId}::`
   const targetPrefix = panelOrTabId ? `${pluginId}:${panelOrTabId}:` : undefined
+  const sessionPrefix = panelOrTabId && sessionId ? `${pluginId}:${panelOrTabId}@${sessionId}:` : undefined
 
   for (const [key, value] of Object.entries(publishedValues)) {
     if (key.startsWith(pluginPrefix)) {
@@ -216,6 +318,14 @@ export function extractScopedValues(
     for (const [key, value] of Object.entries(publishedValues)) {
       if (key.startsWith(targetPrefix)) {
         values[key.slice(targetPrefix.length)] = value
+      }
+    }
+  }
+
+  if (sessionPrefix) {
+    for (const [key, value] of Object.entries(publishedValues)) {
+      if (key.startsWith(sessionPrefix)) {
+        values[key.slice(sessionPrefix.length)] = value
       }
     }
   }
@@ -311,10 +421,18 @@ export async function activatePluginAction(
         const resultObj = rpcResult as Record<string, unknown>
         const suppliedContent = Array.isArray(resultObj['content']) || Array.isArray(resultObj['nodes'])
         if (typeof resultObj['openPanel'] === 'string') {
-          usePluginUiStore.getState().openPanel(pluginId, resultObj['openPanel'] as string, pluginRpcContext(context), {
-            skipInitPanel: suppliedContent,
-          })
-          applyPanelContent(pluginId, resultObj['openPanel'] as string, resultObj)
+          const panelId = resultObj['openPanel'] as string
+          const rpcCtx = pluginRpcContext(context)
+          if (isSidePanel(pluginId, panelId)) {
+            usePluginUiStore.getState().openSidePanel(pluginId, panelId, rpcCtx, {
+              skipInitPanel: suppliedContent,
+            })
+          } else {
+            usePluginUiStore.getState().openPanel(pluginId, panelId, rpcCtx, {
+              skipInitPanel: suppliedContent,
+            })
+          }
+          applyPanelContent(pluginId, panelId, resultObj)
         } else {
           const activePanel = usePluginUiStore.getState().activePanel
           const targetId =
@@ -352,7 +470,12 @@ export async function activatePluginAction(
       const activePanel = usePluginUiStore.getState().activePanel
       const targetPluginId =
         !pluginId || pluginId === 'unknown' ? activePanel?.pluginId || 'openfox-codebase-memory' : pluginId
-      usePluginUiStore.getState().openPanel(targetPluginId, activation.panelId, pluginRpcContext(context))
+      const rpcCtx = pluginRpcContext(context)
+      if (isSidePanel(targetPluginId, activation.panelId)) {
+        usePluginUiStore.getState().openSidePanel(targetPluginId, activation.panelId, rpcCtx)
+      } else {
+        usePluginUiStore.getState().openPanel(targetPluginId, activation.panelId, rpcCtx)
+      }
       return
     }
 
@@ -360,8 +483,13 @@ export async function activatePluginAction(
       const activePanel = usePluginUiStore.getState().activePanel
       if (activePanel) {
         usePluginUiStore.getState().clearPanel(activePanel.pluginId, activePanel.panelId)
+        usePluginUiStore.getState().closePanel()
       }
-      usePluginUiStore.getState().closePanel()
+      const sessionId = typeof context.sessionId === 'string' ? context.sessionId : undefined
+      const sidePanel = usePluginUiStore.getState().getSidePanel(sessionId)
+      if (sidePanel && (!pluginId || sidePanel.pluginId === pluginId)) {
+        usePluginUiStore.getState().closeSidePanel(sessionId)
+      }
       return
     }
 

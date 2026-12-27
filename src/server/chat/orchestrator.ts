@@ -18,7 +18,12 @@ import type { AgentDefinition } from '../agents/types.js'
 import { getEventStore, getCurrentContextWindowId, getCurrentWindowMessageOptions } from '../events/index.js'
 import { buildSnapshotFromSessionState } from '../events/folding.js'
 import type { SessionManager } from '../session/index.js'
-import { getToolRegistryForAgent, PathAccessDeniedError } from '../tools/index.js'
+import {
+  getDefaultPluginToolsForAgent,
+  getToolRegistryForAgent,
+  PathAccessDeniedError,
+  toolAvailabilityContext,
+} from '../tools/index.js'
 import { buildAgentReminder, buildAgentSmallReminder, buildTopLevelSystemPrompt } from './prompts.js'
 import { serverT } from '../i18n.js'
 import {
@@ -423,7 +428,11 @@ function injectAgentReminder(
   const isSmallReminder = latestAgentName === currentAgentName
   const content = isSmallReminder
     ? buildAgentSmallReminder(currentAgentName)
-    : buildAgentReminder(agentDef, autoSkillsSection)
+    : buildAgentReminder(
+        agentDef,
+        autoSkillsSection,
+        getDefaultPluginToolsForAgent(agentDef.metadata.id, toolAvailabilityContext(sessionId)),
+      )
 
   const reminderMsgId = crypto.randomUUID()
   const currentWindowMessageOptions = currentWindowId ? { contextWindowId: currentWindowId } : undefined

@@ -177,12 +177,50 @@ describe('CustomizationsModal', () => {
     expect(screen.getByText('AGENTS.md')).toBeTruthy()
   })
 
-  it('shows the Tools page with MCP group, built-in tools and their descriptions', () => {
+  it('shows the Tools page with MCP group, built-in tools and their full descriptions', () => {
     render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="tools" />)
     expect(screen.getByText('read_file')).toBeTruthy()
     expect(screen.getByText('search')).toBeTruthy()
-    expect(screen.getByText('Read a file')).toBeTruthy()
-    expect(screen.getByText('Search the alpha index')).toBeTruthy()
+    const readDesc = screen.getByText('Read a file')
+    const mcpDesc = screen.getByText('Search the alpha index')
+    expect(readDesc.className).not.toContain('truncate')
+    expect(readDesc.className).toContain('whitespace-pre-wrap')
+    expect(mcpDesc.className).not.toContain('truncate')
+    expect(mcpDesc.className).toContain('whitespace-pre-wrap')
+  })
+
+  it('shows plugin-provided skills in Customizations → Skills as read-only', () => {
+    skillsResource.write(
+      {
+        defaults: [],
+        userItems: [],
+        projectItems: [],
+        items: [
+          {
+            id: 'plugin-skill',
+            name: 'Plugin Skill',
+            description: 'Provided by a plugin',
+            version: '1.0.0',
+            enabled: true,
+            estimatedTokens: 30,
+            source: 'plugin',
+            path: null,
+            legacy: false,
+            readOnly: true,
+            warnings: [],
+          },
+        ],
+        projectGroups: [],
+        selectedDirectory: null,
+        diagnostics: [],
+      },
+      '/tmp/proj',
+    )
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="skills" />)
+    expect(screen.getByText('Plugin Skill')).toBeTruthy()
+    expect(screen.getByText('Provided by a plugin')).toBeTruthy()
+    expect(screen.getByText(/30\s+tokens/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Edit Plugin Skill/i })).toBeNull()
   })
 
   it('opens a skill with the eye button like the global skills settings', async () => {
@@ -259,7 +297,7 @@ describe('CustomizationsModal', () => {
         return {
           ok: true,
           json: async () => ({
-            metadata: { id: 'u1', name: 'user-skill', description: '', version: '1' },
+            metadata: { id: 'u1', name: 'user-skill', description: 'Skill desc', version: '2.1.0' },
             prompt: 'Old',
           }),
         }
@@ -269,15 +307,80 @@ describe('CustomizationsModal', () => {
     render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="skills" />)
     fireEvent.click(screen.getByLabelText('Edit user-skill'))
     await waitFor(() => expect(screen.getByDisplayValue('Old')).toBeTruthy())
+    expect(screen.getByDisplayValue('user-skill')).toBeTruthy()
+    expect(screen.getByDisplayValue('u1')).toBeTruthy()
+    expect(screen.getByDisplayValue('Skill desc')).toBeTruthy()
+    expect(screen.getByDisplayValue('2.1.0')).toBeTruthy()
+    fireEvent.change(screen.getByDisplayValue('Skill desc'), { target: { value: 'Updated desc' } })
     fireEvent.change(screen.getByDisplayValue('Old'), { target: { value: 'New prompt' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(
-        authFetchMock.mock.calls.some(
-          ([url, init]) => url.includes('/api/skills/u1') && (init as RequestInit | undefined)?.method === 'PUT',
-        ),
+        authFetchMock.mock.calls.some(([url, init]) => {
+          const req = init as RequestInit | undefined
+          if (!url.includes('/api/skills/u1') || req?.method !== 'PUT') return false
+          const body = JSON.parse(String(req.body)) as { metadata: { description: string }; prompt: string }
+          return body.metadata.description === 'Updated desc' && body.prompt === 'New prompt'
+        }),
       ).toBe(true),
     )
+  })
+
+  it('shows the APM badge and hides the edit pencil for APM-installed skills', () => {
+    skillsResource.write(
+      {
+        defaults: [],
+        userItems: [],
+        projectItems: [
+          {
+            id: 'apm-skill',
+            name: 'apm-skill',
+            description: 'Installed via APM',
+            version: '1.0.0',
+            enabled: true,
+            source: 'project-openfox',
+            apm: true,
+            path: '/tmp/proj/.openfox/skills/apm-skill/SKILL.md',
+            legacy: false,
+            readOnly: false,
+            warnings: [],
+          },
+        ],
+        items: [],
+        projectGroups: [],
+        selectedDirectory: null,
+        diagnostics: [],
+      },
+      '/tmp/proj',
+    )
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="skills" />)
+    expect(screen.getByText('apm-skill')).toBeTruthy()
+    expect(screen.getByText('APM')).toBeTruthy()
+    expect(screen.queryByLabelText('Edit apm-skill')).toBeNull()
+  })
+
+  it('shows estimated token counts for agents', () => {
+    agentsResource.write(
+      {
+        defaults: [
+          {
+            id: 'builder',
+            name: 'Builder',
+            description: 'Builds things',
+            subagent: false,
+            allowedTools: ['read_file'],
+            estimatedTokens: 120,
+          },
+        ],
+        userItems: [],
+        projectItems: [],
+        modelOverrides: {},
+      },
+      '/tmp/proj',
+    )
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="agents" />)
+    expect(screen.getByText('Builder')).toBeTruthy()
+    expect(screen.getByText(/120\s+tokens/)).toBeTruthy()
   })
 
   it('offers no edit button for built-in skills', () => {

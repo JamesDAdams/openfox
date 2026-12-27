@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSessionStore } from '../../stores/session'
+import { SessionScopeProvider } from '../../stores/session/session-scope'
 import { useProjects } from '../../hooks/useProjects'
 import { useResource } from '../../hooks/useResource'
+import { useSetting } from '../../hooks/useSetting'
 import { useTerminalStore } from '../../stores/terminal'
-import { summariesResource } from '../../lib/resources'
+import { SETTINGS_KEYS, summariesResource } from '../../lib/resources'
 import { PlanPanel } from '../plan/PlanPanel'
+import { SidebarSummaryHeader } from '../plan/SidebarSummaryHeader'
 import { TasksModal } from '../tasks/TasksModal'
 import { ProjectSettingsModal } from '../settings/ProjectSettingsModal'
-import { openSettings } from '../settings/GlobalSettingsModal'
 import { PluginZone } from '../plugins/PluginZone'
-import { PluginMenu } from '../plugins/PluginMenu'
 import { DropdownMenu } from '../shared/DropdownMenu'
 import { authFetch } from '../../lib/api'
 import {
@@ -21,6 +22,7 @@ import {
   ReloadIcon,
   FolderIcon,
   GearIcon,
+  PlusIcon,
 } from '../shared/icons'
 import { Link } from 'wouter'
 import { useT } from '../../hooks/useT'
@@ -31,13 +33,15 @@ const CRITERIA_MIN_WIDTH = 788
 interface SessionPaneProps {
   sessionId: string
   focused: boolean
+  /** Whether the Split View left control panel is currently open. */
+  controlOpen?: boolean
   onFocus: () => void
   onClose: () => void
   /** Extra classes for the outer pane element (e.g. flex sizing in columns mode). */
   className?: string
 }
 
-export function SessionPane({ sessionId, focused, onFocus, onClose, className }: SessionPaneProps) {
+export function SessionPane({ sessionId, focused, controlOpen = true, onFocus, onClose, className }: SessionPaneProps) {
   const t = useT()
   const rootRef = useRef<HTMLDivElement>(null)
   // The criteria sidebar follows the pane's width regime: open inline on wide
@@ -75,11 +79,16 @@ export function SessionPane({ sessionId, focused, onFocus, onClose, className }:
   const [tasksOpen, setTasksOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [creatingSession, setCreatingSession] = useState(false)
   const { data: countsData } = useResource(summariesResource, projectId ?? '')
   const runningTaskCount = countsData?.counts.running ?? 0
   const terminalIsOpen = useTerminalStore((state) => state.isOpen)
-  const toggleTerminal = useTerminalStore((state) => state.toggleOpen)
+  const terminalTargetProjectId = useTerminalStore((state) => state.targetProjectId)
+  const openTerminalFor = useTerminalStore((state) => state.openFor)
+  const setTerminalOpen = useTerminalStore((state) => state.setOpen)
   const workdir = pane?.session?.workdir ?? project?.workdir
+  const terminalWorkdir = pane?.session?.workspace ?? workdir
+  const moveRightToLeft = useSetting(SETTINGS_KEYS.DISPLAY_MOVE_RIGHT_SIDEBAR_TO_LEFT, 'true').value === 'true'
 
   const paneContext = useMemo(
     () => ({
@@ -151,19 +160,51 @@ export function SessionPane({ sessionId, focused, onFocus, onClose, className }:
             {projectId ? projectId.slice(0, 10) : '…'}
           </span>
         )}
-        {projectId ? (
-          <Link
-            href={`/p/${projectId}/s/${sessionId}`}
-            className="text-xs text-text-primary truncate flex-1 min-w-0 hover:underline"
-            title={title}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {title}
-          </Link>
-        ) : (
-          <span className="text-xs text-text-primary truncate flex-1 min-w-0" title={title}>
-            {title}
-          </span>
+        <div className="flex items-center gap-1 flex-1 min-w-0">
+          {projectId ? (
+            <Link
+              href={`/p/${projectId}/s/${sessionId}`}
+              className="text-xs text-text-primary truncate min-w-0 hover:underline"
+              title={title}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {title}
+            </Link>
+          ) : (
+            <span className="text-xs text-text-primary truncate min-w-0" title={title}>
+              {title}
+            </span>
+          )}
+          {projectId && (
+            <button
+              type="button"
+              disabled={creatingSession}
+              onClick={(e) => {
+                e.stopPropagation()
+                setCreatingSession(true)
+                const state = useSessionStore.getState()
+                void state
+                  .createSession(projectId)
+                  .then((created) => {
+                    if (created) return state.openPane(created.id, { focus: true })
+                    return undefined
+                  })
+                  .finally(() => setCreatingSession(false))
+              }}
+              className="p-0.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors shrink-0 disabled:opacity-50"
+              title={t({ en: 'New session', fr: 'Nouvelle session' })}
+              aria-label={t({ en: 'New session', fr: 'Nouvelle session' })}
+              data-testid="pane-new-session"
+            >
+              <PlusIcon className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+        {moveRightToLeft && (
+          <SessionScopeProvider value={sessionId}>
+            <SidebarSummaryHeader visible embedded />
+            <div className="w-px h-3.5 bg-border mx-0.5 shrink-0" />
+          </SessionScopeProvider>
         )}
         {attention.length > 0 && (
           <span className="flex items-center gap-1 text-[10px] text-amber-400 shrink-0" title={attention.join(' · ')}>
@@ -195,7 +236,11 @@ export function SessionPane({ sessionId, focused, onFocus, onClose, className }:
             type="button"
             onClick={(e) => {
               e.stopPropagation()
-              toggleTerminal()
+              if (terminalIsOpen && terminalTargetProjectId === projectId) {
+                setTerminalOpen(false)
+              } else {
+                openTerminalFor({ workdir: terminalWorkdir, projectId })
+              }
             }}
             className={`p-1 rounded hover:bg-bg-tertiary transition-colors shrink-0 ${
               terminalIsOpen ? 'text-accent-primary' : 'text-text-muted hover:text-text-primary'
@@ -225,24 +270,25 @@ export function SessionPane({ sessionId, focused, onFocus, onClose, className }:
           <ReloadIcon className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
         </button>
         <div className="flex items-center gap-1 shrink-0 [&_button]:!p-1" onClick={(e) => e.stopPropagation()}>
-          <PluginZone id="header.actions" className="flex items-center gap-1 shrink-0" context={paneContext} />
-          <PluginMenu context={paneContext} onManage={() => openSettings('plugins')} />
+          <PluginZone id="session.header.actions" className="flex items-center gap-1 shrink-0" context={paneContext} />
         </div>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            overrideRef.current = true
-            setCriteriaOpen((open) => !open)
-          }}
-          className={`p-1 rounded hover:bg-bg-tertiary transition-colors shrink-0 ${
-            criteriaOpen ? 'text-accent-primary' : 'text-text-muted hover:text-text-primary'
-          }`}
-          title={criteriaOpen ? 'Hide criteria sidebar' : 'Show criteria sidebar'}
-          aria-label={criteriaOpen ? 'Hide criteria sidebar' : 'Show criteria sidebar'}
-        >
-          <MenuIcon className="w-3.5 h-3.5" />
-        </button>
+        {!moveRightToLeft && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              overrideRef.current = true
+              setCriteriaOpen((open) => !open)
+            }}
+            className={`p-1 rounded hover:bg-bg-tertiary transition-colors shrink-0 ${
+              criteriaOpen ? 'text-accent-primary' : 'text-text-muted hover:text-text-primary'
+            }`}
+            title={criteriaOpen ? 'Hide criteria sidebar' : 'Show criteria sidebar'}
+            aria-label={criteriaOpen ? 'Hide criteria sidebar' : 'Show criteria sidebar'}
+          >
+            <MenuIcon className="w-3.5 h-3.5" />
+          </button>
+        )}
         <button
           type="button"
           onClick={(e) => {
@@ -260,8 +306,9 @@ export function SessionPane({ sessionId, focused, onFocus, onClose, className }:
       <div className="flex-1 min-h-0 min-w-0 bg-primary relative">
         <PlanPanel
           sessionId={sessionId}
-          criteriaSidebarOpen={criteriaOpen}
+          criteriaSidebarOpen={moveRightToLeft ? controlOpen : criteriaOpen}
           criteriaSidebarOverlay={!wide}
+          hideSummaryHeader={moveRightToLeft}
           onCriteriaSidebarToggle={() => {
             overrideRef.current = true
             setCriteriaOpen((o) => !o)

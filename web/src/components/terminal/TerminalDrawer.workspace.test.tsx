@@ -148,4 +148,30 @@ describe('TerminalDrawer workspace integration', () => {
     expect(mockCreateSession).toHaveBeenCalledWith(undefined, 'p1')
     expect(mockCreateSession).toHaveBeenCalledTimes(1)
   })
+
+  it('uses targetProjectId and store workdir when opened from a split-view pane', () => {
+    useTerminalStoreMock.mockImplementation((selector: (s: Record<string, unknown>) => unknown) =>
+      selector({
+        createSession: mockCreateSession,
+        killSession: mockKillSession,
+        sessions: mockSessions,
+        setWorkdir: mockSetWorkdir,
+        workdir: '/split/pane/project',
+        targetProjectId: 'p-split',
+        fetchSessions: mockFetchSessions,
+      }),
+    )
+    useCurrentProjectMock.mockReturnValue({ id: 'p-other', workdir: '/other/project' })
+
+    render(<TerminalDrawer isOpen={true} onClose={vi.fn()} />)
+
+    expect(mockSetWorkdir).not.toHaveBeenCalled()
+    expect(mockFetchSessions).toHaveBeenCalledWith('p-split')
+
+    const newTerminalBtn = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.getAttribute('title') === 'New terminal',
+    )
+    newTerminalBtn!.click()
+    expect(mockCreateSession).toHaveBeenCalledWith('/split/pane/project', 'p-split')
+  })
 })

@@ -33,6 +33,8 @@ const POPOVER_Z_INDEX = 9999
 
 interface SidebarSummaryHeaderProps {
   visible: boolean
+  /** Render inline inside an existing header bar without outer chrome/border. */
+  embedded?: boolean
 }
 
 /* ------------------------------------------------------------------ */
@@ -186,7 +188,99 @@ function MetadataStatusSummary({ entries }: { entries: { status: string }[] }) {
 /*  Main component                                                    */
 /* ------------------------------------------------------------------ */
 
-export function SidebarSummaryHeader({ visible }: SidebarSummaryHeaderProps) {
+/**
+ * Compact context usage indicator (`23K ━━━ ▾`) with the full ContextPopover
+ * dropdown (Compact / Rebase system prompt). Reused in both the collapsed
+ * sidebar summary header and the Split View pane header.
+ */
+function SystemPromptPreview({
+  session,
+  queueUpdate,
+  onClose,
+}: {
+  session: { id: string; isRunning: boolean }
+  queueUpdate: (sessionId: string) => void
+  onClose: () => void
+}) {
+  return (
+    <DynamicContextPreviewModal
+      isOpen={true}
+      onClose={onClose}
+      isRunning={session.isRunning}
+      onApply={() => {
+        if (session.isRunning) {
+          queueUpdate(session.id)
+        } else {
+          wsClient.send('context.applyDynamic', { sessionId: session.id })
+        }
+        onClose()
+      }}
+    />
+  )
+}
+
+export function CompactContextIndicator() {
+  const t = useT()
+  const { contextState, currentSession: session } = useScopedContext()
+  const queueUpdate = useSessionStore((state) => state.queueUpdate)
+  const contextPopoverRef = useRef<PopoverHandle>(null)
+  const [showSystemPromptModal, setShowSystemPromptModal] = useState(false)
+
+  if (!contextState) return null
+
+  return (
+    <div
+      className="flex items-center gap-1.5 min-w-0 shrink-0"
+      onClick={(e) => e.stopPropagation()}
+      data-testid="compact-context-indicator"
+    >
+      <span className="text-text-muted text-xs font-mono tabular-nums">
+        {contextState.currentTokens >= 1000
+          ? `${Math.round(contextState.currentTokens / 1000)}K`
+          : contextState.currentTokens}
+      </span>
+      <ProgressBar
+        percent={Math.round((contextState.currentTokens / contextState.maxTokens) * 100)}
+        dangerZone={contextState.dangerZone}
+        size="sm"
+      />
+      <Popover
+        ref={contextPopoverRef}
+        trigger={
+          <span className="relative inline-flex">
+            <ChevronDownIcon className="w-3 h-3" />
+            {contextState.dynamicContextChanged && (
+              <span
+                className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-accent-warning"
+                aria-label={t({
+                  en: 'System prompt changes available',
+                  fr: 'Des modifications du prompt système sont disponibles',
+                })}
+              />
+            )}
+          </span>
+        }
+      >
+        <ContextPopover
+          onUpdateSystemPrompt={() => {
+            contextPopoverRef.current?.close()
+            setShowSystemPromptModal(true)
+          }}
+        />
+      </Popover>
+
+      {showSystemPromptModal && session && (
+        <SystemPromptPreview
+          session={session}
+          queueUpdate={queueUpdate}
+          onClose={() => setShowSystemPromptModal(false)}
+        />
+      )}
+    </div>
+  )
+}
+
+export function SidebarSummaryHeader({ visible, embedded = false }: SidebarSummaryHeaderProps) {
   const t = useT()
   const { contextState, currentSession: session } = useScopedContext()
   const queueUpdate = useSessionStore((state) => state.queueUpdate)
@@ -201,7 +295,6 @@ export function SidebarSummaryHeader({ visible }: SidebarSummaryHeaderProps) {
   const [showWorkspaceModal, setShowWorkspaceModal] = useState(false)
   const [showBranchModal, setShowBranchModal] = useState(false)
   const devServerPopoverRef = useRef<PopoverHandle>(null)
-  const contextPopoverRef = useRef<PopoverHandle>(null)
   const metadataPopoverRef = useRef<PopoverHandle>(null)
   const workspacePopoverRef = useRef<PopoverHandle>(null)
   const showEditorLink = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_OPEN_IN_EDITOR).value === 'true'
@@ -243,8 +336,21 @@ export function SidebarSummaryHeader({ visible }: SidebarSummaryHeaderProps) {
   }
 
   return (
-    <div className="flex-shrink-0 px-4 py-1.5 border-b border-border bg-secondary">
-      <div className="grid grid-cols-2 @sm:flex @sm:items-center @sm:justify-between gap-x-2 gap-y-1 text-sm">
+    <div
+      className={
+        embedded
+          ? 'flex items-center min-w-0 shrink-0'
+          : 'flex-shrink-0 px-4 py-1.5 border-b border-border bg-secondary'
+      }
+      onClick={embedded ? (e) => e.stopPropagation() : undefined}
+    >
+      <div
+        className={
+          embedded
+            ? 'flex items-center gap-2 text-xs whitespace-nowrap min-w-0'
+            : 'grid grid-cols-2 @sm:flex @sm:items-center @sm:justify-between gap-x-2 gap-y-1 text-sm'
+        }
+      >
         {/* ---- Workspace / Branch ---- */}
         <div className="flex items-center gap-1 min-w-0 @sm:shrink-0">
           <FolderIcon className="w-3.5 h-3.5 text-text-muted flex-shrink-0" />
@@ -330,55 +436,25 @@ export function SidebarSummaryHeader({ visible }: SidebarSummaryHeaderProps) {
         </div>
 
         {/* ---- Divider ---- */}
-        <div className="hidden @sm:block w-px bg-border self-stretch mx-1" />
-
-        {/* Mobile row separator — full width */}
-        <div className="col-span-2 border-t border-border @sm:hidden -mx-4" />
+        <div
+          className={
+            embedded
+              ? 'block w-px h-3.5 bg-border mx-0.5 shrink-0'
+              : 'hidden @sm:block w-px bg-border self-stretch mx-1'
+          }
+        />
 
         {/* ---- Context ---- */}
-        <div className="flex items-center gap-1.5 min-w-0 shrink-0">
-          {contextState && (
-            <>
-              <span className="text-text-muted text-xs font-mono tabular-nums">
-                {contextState.currentTokens >= 1000
-                  ? `${Math.round(contextState.currentTokens / 1000)}K`
-                  : contextState.currentTokens}
-              </span>
-              <ProgressBar
-                percent={Math.round((contextState.currentTokens / contextState.maxTokens) * 100)}
-                dangerZone={contextState.dangerZone}
-                size="sm"
-              />
-              <Popover
-                ref={contextPopoverRef}
-                trigger={
-                  <span className="relative inline-flex">
-                    <ChevronDownIcon className="w-3 h-3" />
-                    {contextState.dynamicContextChanged && (
-                      <span
-                        className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-accent-warning"
-                        aria-label={t({
-                          en: 'System prompt changes available',
-                          fr: 'Des modifications du prompt système sont disponibles',
-                        })}
-                      />
-                    )}
-                  </span>
-                }
-              >
-                <ContextPopover
-                  onUpdateSystemPrompt={() => {
-                    contextPopoverRef.current?.close()
-                    setShowSystemPromptModal(true)
-                  }}
-                />
-              </Popover>
-            </>
-          )}
-        </div>
+        <CompactContextIndicator />
 
         {/* ---- Divider ---- */}
-        <div className="hidden @sm:block w-px bg-border self-stretch mx-1" />
+        <div
+          className={
+            embedded
+              ? 'block w-px h-3.5 bg-border mx-0.5 shrink-0'
+              : 'hidden @sm:block w-px bg-border self-stretch mx-1'
+          }
+        />
 
         {/* ---- Dev Server ---- */}
         <div className="flex items-center gap-1.5 min-w-0 shrink-0 justify-self-end">
@@ -468,18 +544,10 @@ export function SidebarSummaryHeader({ visible }: SidebarSummaryHeaderProps) {
       )}
 
       {showSystemPromptModal && contextState && (
-        <DynamicContextPreviewModal
-          isOpen={true}
+        <SystemPromptPreview
+          session={session}
+          queueUpdate={queueUpdate}
           onClose={() => setShowSystemPromptModal(false)}
-          isRunning={session.isRunning}
-          onApply={() => {
-            if (session.isRunning) {
-              queueUpdate(session.id)
-            } else {
-              wsClient.send('context.applyDynamic', { sessionId: session.id })
-            }
-            setShowSystemPromptModal(false)
-          }}
         />
       )}
     </div>

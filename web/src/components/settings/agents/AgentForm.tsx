@@ -2,7 +2,9 @@ import { ScrollArea } from '../../shared/ScrollArea'
 import { useState, useRef, useEffect } from 'react'
 import { FormField, ErrorBanner } from '../CRUDModal'
 import { DropdownMenu } from '../../shared/DropdownMenu'
+import { Input } from '../../shared/Input'
 import { ModelPicker } from '../../shared/ModelPicker'
+import { Toggle } from '../../shared/Toggle'
 import { SettingsTabs, type SettingsTabItem } from '../SettingsTabs'
 import { AgentConfigFields } from './AgentConfigFields'
 import { AutoSkillsList } from '../AutoSkillsList'
@@ -10,7 +12,7 @@ import { McpServerCard } from '../McpServerCard'
 import { parseAllowedTools, serializeTools } from './tools'
 import type { Provider } from '../../../stores/config'
 import type { McpServerInfo } from '../../../lib/resources'
-import { mcpStatusColor, mcpStatusDot } from '../../../lib/mcp-utils'
+import { formatTokens, mcpStatusColor, mcpStatusDot } from '../../../lib/mcp-utils'
 import type { PluginAgentTypeView } from '@shared/plugin.js'
 import { useT } from '../../../hooks/useT'
 
@@ -28,7 +30,15 @@ interface AgentFormProps {
   formPrompt: string
   formError: string
   isReadOnly: boolean
-  availableTools: { name: string; actions: string[]; topLevelOnly?: boolean; isMcp?: boolean; mcpServer?: string }[]
+  availableTools: {
+    name: string
+    description?: string
+    estimatedTokens?: number
+    actions: string[]
+    topLevelOnly?: boolean
+    isMcp?: boolean
+    mcpServer?: string
+  }[]
   /** MCP servers (with their tools), listed in the MCP tab even when they expose no tool. */
   mcpServers?: McpServerInfo[]
   providers: Provider[]
@@ -50,7 +60,7 @@ interface AgentFormProps {
   onTypeChange?: (type: string | undefined) => void
 }
 
-type AgentFormTab = 'general' | 'mcp' | 'skills'
+type AgentFormTab = 'general' | 'tools' | 'mcp' | 'skills'
 
 /** Searchable list of MCP servers shown when the MCP mode is "partial". */
 function McpPartialServers({
@@ -164,6 +174,7 @@ export function AgentForm({
 }: AgentFormProps) {
   const t = useT()
   const [activeTab, setActiveTab] = useState<AgentFormTab>('general')
+  const [toolSearch, setToolSearch] = useState('')
   const activeAgentType = (agentTypes ?? []).find((entry) => entry.id === formType)
   const engineOnly = activeAgentType?.hidesChatOptions === true
   const promptRef = useRef<HTMLTextAreaElement>(null)
@@ -249,8 +260,16 @@ export function AgentForm({
   }
 
   const showMcpTab = !engineOnly
+  const toolQuery = toolSearch.trim().toLowerCase()
+  const searchedTools = toolQuery
+    ? filteredTools.filter(
+        (tool) =>
+          tool.name.toLowerCase().includes(toolQuery) || (tool.description ?? '').toLowerCase().includes(toolQuery),
+      )
+    : filteredTools
   const tabs: SettingsTabItem<AgentFormTab>[] = [
     { id: 'general', label: t({ en: 'General', fr: 'Général' }) },
+    ...(!engineOnly ? [{ id: 'tools' as const, label: t({ en: 'Tools', fr: 'Outils' }) }] : []),
     ...(showMcpTab ? [{ id: 'mcp' as const, label: 'MCP' }] : []),
     { id: 'skills', label: t({ en: 'Skills', fr: 'Compétences' }) },
   ]
@@ -397,102 +416,6 @@ export function AgentForm({
             )}
 
             {!engineOnly && (
-              <div>
-                <label className="block text-xs text-text-secondary mb-1">{t({ en: 'Tools', fr: 'Outils' })}</label>
-                <ScrollArea className="flex flex-wrap gap-1.5 p-2 bg-bg-tertiary border border-border rounded max-h-32">
-                  {filteredTools.map((tool) => {
-                    const isSelected = granularTools.has(tool.name)
-                    const hasActions = tool.actions.length > 0
-                    const selectedActions = granularTools.get(tool.name) || new Set()
-
-                    if (!hasActions) {
-                      return (
-                        <button
-                          key={tool.name}
-                          onClick={() => !isReadOnly && toggleTool(tool.name)}
-                          className={`px-1.5 py-0.5 rounded text-xs font-mono transition-colors flex items-center gap-1 ${
-                            isSelected
-                              ? 'bg-accent-primary/25 text-accent-primary'
-                              : 'bg-bg-primary text-text-muted hover:text-text-secondary'
-                          } ${isReadOnly ? 'pointer-events-none' : 'cursor-pointer'}`}
-                        >
-                          <span>{tool.name}</span>
-                        </button>
-                      )
-                    }
-
-                    if (isReadOnly) {
-                      return (
-                        <button
-                          key={tool.name}
-                          className="px-1.5 py-0.5 rounded text-xs font-mono flex items-center gap-1 bg-bg-primary text-text-muted pointer-events-none opacity-60"
-                        >
-                          <span>{tool.name}</span>
-                          <span className="text-[10px]">*</span>
-                        </button>
-                      )
-                    }
-
-                    return (
-                      <DropdownMenu
-                        key={tool.name}
-                        trigger={
-                          <button
-                            className={`px-1.5 py-0.5 rounded text-xs font-mono transition-colors flex items-center gap-1 ${
-                              isSelected
-                                ? 'bg-accent-primary/25 text-accent-primary'
-                                : 'bg-bg-primary text-text-muted hover:text-text-secondary'
-                            } cursor-pointer`}
-                          >
-                            <span>{tool.name}</span>
-                            {selectedActions.size > 0 && <span className="text-[10px]">*</span>}
-                          </button>
-                        }
-                        minWidth="160px"
-                        items={[
-                          ...tool.actions.map((action) => ({
-                            label: (
-                              <label
-                                className="flex items-center gap-2 cursor-pointer"
-                                htmlFor={`${tool.name}-${action}`}
-                              >
-                                <input
-                                  type="checkbox"
-                                  id={`${tool.name}-${action}`}
-                                  checked={selectedActions.has(action)}
-                                  onChange={() => toggleToolAction(tool.name, action)}
-                                  disabled={isReadOnly}
-                                  className="w-3 h-3 rounded accent-accent-primary"
-                                />
-                                <span>{action}</span>
-                              </label>
-                            ),
-                            closeOnClick: false,
-                          })),
-                          {
-                            label: isSelected
-                              ? t({ en: 'Deselect all', fr: 'Tout désélectionner' })
-                              : t({ en: 'Select all', fr: 'Tout sélectionner' }),
-                            closeOnClick: false,
-                            onClick: () => {
-                              if (isSelected) {
-                                toggleTool(tool.name)
-                              } else {
-                                const newGranular = new Map(granularTools)
-                                newGranular.set(tool.name, new Set(tool.actions))
-                                onToolsChange(serializeTools(newGranular))
-                              }
-                            },
-                          },
-                        ]}
-                      />
-                    )
-                  })}
-                </ScrollArea>
-              </div>
-            )}
-
-            {!engineOnly && (
               <div className="flex flex-col">
                 <label className="block text-xs text-text-secondary mb-1">{t({ en: 'Prompt', fr: 'Invite' })}</label>
                 <textarea
@@ -506,6 +429,118 @@ export function AgentForm({
                 />
               </div>
             )}
+          </div>
+        )}
+
+        {currentTab === 'tools' && !engineOnly && (
+          <div className="space-y-3">
+            <Input
+              type="search"
+              value={toolSearch}
+              onChange={(e) => setToolSearch(e.target.value)}
+              placeholder={t({ en: 'Type to search...', fr: 'Tapez pour rechercher...' })}
+              aria-label={t({ en: 'Search tools', fr: 'Rechercher des outils' })}
+              className="w-full text-sm"
+            />
+            <div className="flex flex-col">
+              {searchedTools.length === 0 ? (
+                <div className="text-sm text-text-muted py-8 text-center">
+                  {t({ en: 'No tools found.', fr: 'Aucun outil trouvé.' })}
+                </div>
+              ) : (
+                searchedTools.map((tool) => {
+                  const isSelected = granularTools.has(tool.name)
+                  const hasActions = tool.actions.length > 0
+                  const selectedActions = granularTools.get(tool.name) || new Set()
+                  const description = tool.description || tool.actions.join(' · ')
+
+                  return (
+                    <div
+                      key={tool.name}
+                      className="flex items-start justify-between gap-3 py-2.5 border-b border-border/40 last:border-0"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                          <span className="text-sm font-medium text-text-primary font-mono">{tool.name}</span>
+                          {tool.estimatedTokens !== undefined && tool.estimatedTokens > 0 && (
+                            <span className="text-xs text-text-muted shrink-0">
+                              {t(
+                                { en: '{{tokens}} tokens', fr: '{{tokens}} tokens' },
+                                { tokens: formatTokens(tool.estimatedTokens) },
+                              )}
+                            </span>
+                          )}
+                          {hasActions && !isReadOnly && (
+                            <DropdownMenu
+                              trigger={
+                                <button
+                                  type="button"
+                                  className="px-1.5 py-0.5 rounded text-[11px] bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+                                >
+                                  {selectedActions.size > 0
+                                    ? `${selectedActions.size}/${tool.actions.length}`
+                                    : t({ en: 'Actions', fr: 'Actions' })}
+                                </button>
+                              }
+                              minWidth="160px"
+                              items={[
+                                ...tool.actions.map((action) => ({
+                                  label: (
+                                    <label
+                                      className="flex items-center gap-2 cursor-pointer"
+                                      htmlFor={`${tool.name}-${action}`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        id={`${tool.name}-${action}`}
+                                        checked={selectedActions.has(action)}
+                                        onChange={() => toggleToolAction(tool.name, action)}
+                                        disabled={isReadOnly}
+                                        className="w-3 h-3 rounded accent-accent-primary"
+                                      />
+                                      <span>{action}</span>
+                                    </label>
+                                  ),
+                                  closeOnClick: false,
+                                })),
+                                {
+                                  label: isSelected
+                                    ? t({ en: 'Deselect all', fr: 'Tout désélectionner' })
+                                    : t({ en: 'Select all', fr: 'Tout sélectionner' }),
+                                  closeOnClick: false,
+                                  onClick: () => {
+                                    if (isSelected) {
+                                      toggleTool(tool.name)
+                                    } else {
+                                      const newGranular = new Map(granularTools)
+                                      newGranular.set(tool.name, new Set(tool.actions))
+                                      onToolsChange(serializeTools(newGranular))
+                                    }
+                                  },
+                                },
+                              ]}
+                            />
+                          )}
+                        </div>
+                        {description ? (
+                          <div className="text-xs text-text-muted whitespace-pre-wrap break-words mt-0.5">
+                            {description}
+                          </div>
+                        ) : null}
+                      </div>
+                      <div className="shrink-0 pt-0.5">
+                        <Toggle
+                          enabled={isSelected}
+                          onClick={() => toggleTool(tool.name)}
+                          disabled={isReadOnly}
+                          label={tool.name}
+                        />
+                      </div>
+                    </div>
+                  )
+                })
+              )}
+            </div>
           </div>
         )}
 

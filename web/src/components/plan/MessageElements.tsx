@@ -132,38 +132,42 @@ export const MessageElements = memo(function MessageElements({
             }
 
             return (
-              <div key={i} className="flex items-center justify-center gap-1.5 text-[10px] text-text-muted">
-                <span className="flex-1 h-px bg-border" />
-                <span className="text-text-secondary">{modelLabel}</span>
-                <span className="text-text-muted">·</span>
-                <span style={{ color: modeColor }}>{modeName}</span>
-                <span className="text-text-muted">·</span>
-                <span>{formatTime(stats.totalTime)}</span>
-                {stats.toolTime > 0 && (
-                  <>
-                    <span className="text-text-muted">·</span>
-                    <span>
-                      {t({ en: '{{time}} tools', fr: '{{time}} outils' }, { time: formatTime(stats.toolTime) })}
-                    </span>
-                  </>
-                )}
-                <span className="text-text-muted">·</span>
-                <span>{formatUsage(stats.prefillTokens, stats.prefillSpeed)} pp</span>
-                <span className="text-text-muted">·</span>
-                <span>{formatUsage(stats.generationTokens, stats.generationSpeed)} tg</span>
-                <span className="text-text-muted">·</span>
-                <button
-                  type="button"
-                  className="text-text-muted hover:text-text-secondary transition-colors"
-                  title={t({ en: 'View detailed stats', fr: 'Voir les statistiques détaillées' })}
-                  onClick={() => {
-                    const event = new CustomEvent('open-turn-stats', { detail: { stats } })
-                    window.dispatchEvent(event)
-                  }}
-                >
-                  <InfoIcon className="w-3 h-3" />
-                </button>
-                <span className="flex-1 h-px bg-border" />
+              <div key={i} className="@container min-w-0">
+                <div className="flex items-center justify-center gap-1 @[560px]:gap-1.5 text-[8.5px] @[460px]:text-[9.5px] @[600px]:text-[10px] text-text-muted whitespace-nowrap min-w-0 overflow-hidden">
+                  <span className="hidden @[480px]:block flex-1 min-w-2 h-px bg-border" />
+                  <span className="text-text-secondary truncate min-w-0">{modelLabel}</span>
+                  <span className="text-text-muted shrink-0">·</span>
+                  <span className="truncate min-w-0 shrink-0" style={{ color: modeColor }}>
+                    {modeName}
+                  </span>
+                  <span className="text-text-muted shrink-0">·</span>
+                  <span className="shrink-0">{formatTime(stats.totalTime)}</span>
+                  {stats.toolTime > 0 && (
+                    <>
+                      <span className="text-text-muted shrink-0">·</span>
+                      <span className="shrink-0">
+                        {t({ en: '{{time}} tools', fr: '{{time}} outils' }, { time: formatTime(stats.toolTime) })}
+                      </span>
+                    </>
+                  )}
+                  <span className="text-text-muted shrink-0">·</span>
+                  <span className="shrink-0">{formatUsage(stats.prefillTokens, stats.prefillSpeed)} pp</span>
+                  <span className="text-text-muted shrink-0">·</span>
+                  <span className="shrink-0">{formatUsage(stats.generationTokens, stats.generationSpeed)} tg</span>
+                  <span className="text-text-muted shrink-0">·</span>
+                  <button
+                    type="button"
+                    className="shrink-0 text-text-muted hover:text-text-secondary transition-colors"
+                    title={t({ en: 'View detailed stats', fr: 'Voir les statistiques détaillées' })}
+                    onClick={() => {
+                      const event = new CustomEvent('open-turn-stats', { detail: { stats } })
+                      window.dispatchEvent(event)
+                    }}
+                  >
+                    <InfoIcon className="w-3 h-3" />
+                  </button>
+                  <span className="hidden @[480px]:block flex-1 min-w-2 h-px bg-border" />
+                </div>
               </div>
             )
           }

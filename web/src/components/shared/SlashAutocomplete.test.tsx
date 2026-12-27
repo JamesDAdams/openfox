@@ -258,4 +258,86 @@ describe('SlashAutocomplete', () => {
       Object.defineProperty(window, 'innerWidth', { value: origWidth, configurable: true })
     }
   })
+
+  it('suggests parameter options after /command  and replaces the active arg', () => {
+    const paramCommands: CommandInfo[] = [
+      {
+        id: 'demo-cmd',
+        name: 'Demo Command',
+        parameters: [
+          {
+            name: 'mode',
+            label: { en: 'Mode', fr: 'Mode' },
+            description: { en: 'Pick a mode', fr: 'Choisis un mode' },
+            options: [
+              {
+                value: 'slides',
+                label: { en: 'Slides', fr: 'Présentation' },
+                description: { en: 'Deck', fr: 'Diapos' },
+              },
+              { value: 'doc', label: { en: 'Document', fr: 'Document' } },
+            ],
+          },
+          { name: 'input', label: { en: 'Request', fr: 'Demande' } },
+        ],
+      },
+    ]
+    const onSelect = vi.fn()
+
+    const { rerender } = render(
+      <SlashAutocomplete
+        text="/demo-cmd "
+        cursorPos={10}
+        workflows={[]}
+        commands={paramCommands}
+        onSelect={onSelect}
+      />,
+    )
+
+    expect(screen.getByText('Mode')).toBeDefined()
+    const headerDesc = screen.getByText('Pick a mode')
+    expect(headerDesc.className).not.toContain('truncate')
+    expect(screen.getByText('slides')).toBeDefined()
+    expect(screen.getByText(/Deck/).className).not.toContain('truncate')
+    expect(screen.getByText('doc')).toBeDefined()
+
+    // Filtering narrows options and replaces from argument startIndex
+    rerender(
+      <SlashAutocomplete
+        text="/demo-cmd sl"
+        cursorPos={12}
+        workflows={[]}
+        commands={paramCommands}
+        onSelect={onSelect}
+      />,
+    )
+    expect(screen.getByText('slides')).toBeDefined()
+    expect(screen.queryByText('doc')).toBeNull()
+
+    fireEvent.click(screen.getByRole('option', { name: /slides/i }))
+    expect(onSelect).toHaveBeenCalledWith({ type: 'param', id: 'slides', name: 'Slides', description: 'Deck' }, 10)
+
+    // Second parameter has no options, so dropdown closes for free text
+    rerender(
+      <SlashAutocomplete
+        text="/demo-cmd slides "
+        cursorPos={17}
+        workflows={[]}
+        commands={paramCommands}
+        onSelect={onSelect}
+      />,
+    )
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('shows param count badge for commands declaring parameters', () => {
+    const paramCommands: CommandInfo[] = [
+      { id: 'demo-cmd', name: 'Demo Command', parameters: [{ name: 'mode' }, { name: 'input' }] },
+    ]
+    const { container } = renderAutocomplete('/demo', 5, { workflows: [], commands: paramCommands, skills: [] })
+    const badge = Array.from(container.querySelectorAll('[class*="rounded"]')).find((b) =>
+      b.textContent?.includes('2 params'),
+    )
+    expect(badge).toBeDefined()
+  })
 })

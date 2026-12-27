@@ -22,9 +22,11 @@ import type { SessionStatsSummary } from '@shared/types.js'
 
 interface SessionSidebarProps {
   workdir?: string
+  /** Hide the sidebar context meter when it is shown in the pane header instead. */
+  hideContext?: boolean
 }
 
-export function SessionSidebar({ workdir }: SessionSidebarProps) {
+export function SessionSidebar({ workdir, hideContext = false }: SessionSidebarProps) {
   const t = useT()
   const [showStatsModal, setShowStatsModal] = useState(false)
   const [activeMetadataKey, setActiveMetadataKey] = useState<string | null>(null)
@@ -60,7 +62,7 @@ export function SessionSidebar({ workdir }: SessionSidebarProps) {
       {/* Top section: AI Stats, Criteria, Metadata */}
       <div className="flex-1 space-y-4">
         {/* Context info */}
-        <ContextPopover variant="sidebar" />
+        {!hideContext && <ContextPopover variant="sidebar" />}
 
         {/* AI Stats at the top */}
         {stats && (

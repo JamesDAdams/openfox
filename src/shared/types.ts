@@ -66,6 +66,21 @@ export interface WorkflowParameter {
 /** Where a workflow definition lives: bundled defaults, global config, or the project's .openfox/. */
 export type WorkflowScope = 'builtin' | 'user' | 'project'
 
+export interface CommandParameterOption {
+  value: string
+  label?: string | { en: string; fr: string }
+  description?: string | { en: string; fr: string }
+}
+
+export interface CommandParameter {
+  /** Matches the `{{name}}` placeholder in the command prompt. */
+  name: string
+  label?: string | { en: string; fr: string }
+  description?: string | { en: string; fr: string }
+  /** Suggested choices shown in slash autocomplete after `/command `. */
+  options?: CommandParameterOption[]
+}
+
 /** Launch scope: an explicit bucket to resolve from, or 'auto' for server precedence (project > user > builtin). */
 export type WorkflowLaunchScope = WorkflowScope | 'auto'
 

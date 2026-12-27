@@ -27,8 +27,10 @@ export interface TerminalState {
   isOpen: boolean
   sessions: TerminalSession[]
   workdir: string | null
+  targetProjectId: string | null
   setOpen: (open: boolean) => void
   toggleOpen: () => void
+  openFor: (target: { workdir?: string | null; projectId?: string | null }) => void
   setWorkdir: (workdir: string | null) => void
   fetchSessions: (projectId?: string) => Promise<void>
   createSession: (workdir?: string, projectId?: string) => Promise<void>
@@ -43,10 +45,18 @@ export const useTerminalStore = create<TerminalState>((set, get) => {
     isOpen: false,
     sessions: [],
     workdir: null,
+    targetProjectId: null,
 
-    setOpen: (open) => set({ isOpen: open }),
+    setOpen: (open) => set(open ? { isOpen: true } : { isOpen: false, targetProjectId: null }),
 
-    toggleOpen: () => set((state) => ({ isOpen: !state.isOpen })),
+    toggleOpen: () => set((state) => (state.isOpen ? { isOpen: false, targetProjectId: null } : { isOpen: true })),
+
+    openFor: ({ workdir, projectId }) =>
+      set({
+        isOpen: true,
+        workdir: workdir ?? null,
+        targetProjectId: projectId ?? null,
+      }),
 
     setWorkdir: (workdir) => set({ workdir }),
 

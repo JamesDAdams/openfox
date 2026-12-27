@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { SETTINGS_KEYS } from '../lib/resources'
 import { useSetting } from './useSetting'
 
-export type EdgePeekSide = 'left' | 'right'
+export type EdgePeekSide = 'left' | 'right' | 'split'
 
 const SETTING_KEYS: Record<EdgePeekSide, { enabled: string; percent: string }> = {
   left: {
@@ -12,6 +12,10 @@ const SETTING_KEYS: Record<EdgePeekSide, { enabled: string; percent: string }> =
   right: {
     enabled: SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER,
     percent: SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER_PERCENT,
+  },
+  split: {
+    enabled: SETTINGS_KEYS.DISPLAY_SIDEBAR_SPLIT_EDGE_HOVER,
+    percent: SETTINGS_KEYS.DISPLAY_SIDEBAR_SPLIT_EDGE_HOVER_PERCENT,
   },
 }
 

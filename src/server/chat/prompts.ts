@@ -266,8 +266,13 @@ export function buildSubAgentSystemPrompt(
  * Filters allowedTools to show only tools actually available to the agent.
  * Displays granular permissions (e.g., "criterion: pass, fail").
  */
-function buildToolPermissionsSection(allowedTools: string[] | undefined, isSubAgent: boolean): string {
-  if (!allowedTools || allowedTools.length === 0) {
+function buildToolPermissionsSection(
+  allowedTools: string[] | undefined,
+  isSubAgent: boolean,
+  extraTools?: string[],
+): string {
+  const effectiveExtra = allowedTools && !allowedTools.includes('__mcp_none__') && extraTools?.length ? extraTools : []
+  if ((!allowedTools || allowedTools.length === 0) && effectiveExtra.length === 0) {
     return '\n\n## AVAILABLE TOOLS\n\nYou have no tools available.'
   }
 
@@ -275,7 +280,7 @@ function buildToolPermissionsSection(allowedTools: string[] | undefined, isSubAg
   const toolPermissions = new Map<string, string[]>()
   const baseTools: string[] = []
 
-  for (const entry of allowedTools) {
+  for (const entry of allowedTools ?? []) {
     const colonIdx = entry.indexOf(':')
     if (colonIdx === -1) {
       // No granular permissions - add as base tool
@@ -292,8 +297,13 @@ function buildToolPermissionsSection(allowedTools: string[] | undefined, isSubAg
   }
 
   // Add always-allowed tools for the agent type (step_done for agents, return_value for sub-agents)
-  const effectiveTools = computeEffectiveTools(allowedTools, isSubAgent ? 'sub-agent' : 'agent')
+  const effectiveTools = computeEffectiveTools(allowedTools ?? [], isSubAgent ? 'sub-agent' : 'agent')
   for (const tool of effectiveTools) {
+    if (!baseTools.includes(tool) && !toolPermissions.has(tool)) {
+      baseTools.push(tool)
+    }
+  }
+  for (const tool of effectiveExtra) {
     if (!baseTools.includes(tool) && !toolPermissions.has(tool)) {
       baseTools.push(tool)
     }
@@ -323,8 +333,16 @@ function buildToolPermissionsSection(allowedTools: string[] | undefined, isSubAg
  * Build a runtime reminder from an agent definition's prompt body.
  * Used for top-level agents to inject mode-specific behavior via user messages.
  */
-export function buildAgentReminder(agentDef: AgentDefinition, autoSkillsSection?: string): string {
-  const toolPermissions = buildToolPermissionsSection(agentDef.metadata.allowedTools, agentDef.metadata.subagent)
+export function buildAgentReminder(
+  agentDef: AgentDefinition,
+  autoSkillsSection?: string,
+  extraTools?: string[],
+): string {
+  const toolPermissions = buildToolPermissionsSection(
+    agentDef.metadata.allowedTools,
+    agentDef.metadata.subagent,
+    extraTools,
+  )
   const skillsSection = autoSkillsSection ? `\n\n${autoSkillsSection}` : ''
   return `<system-reminder>\n${agentDef.prompt}${skillsSection}${toolPermissions}\n</system-reminder>`
 }

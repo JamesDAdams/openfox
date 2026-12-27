@@ -161,7 +161,13 @@ vi.mock('../agents/registry.js', () => ({
 
 import { AskUserInterrupt } from './ask.js'
 import { PathAccessDeniedError } from './path-security.js'
-import { createToolRegistry, getToolRegistryForAgent, createRegistryFromTools } from './index.js'
+import {
+  createToolRegistry,
+  getDefaultPluginToolsForAgent,
+  getToolRegistryForAgent,
+  createRegistryFromTools,
+  setPluginTools,
+} from './index.js'
 import type { AgentDefinition } from '../agents/types.js'
 
 const builderDef: AgentDefinition = {
@@ -615,5 +621,52 @@ describe('tool registries', () => {
     expect(defNames).not.toContain('explorer')
     expect(defNames).not.toContain('verifier')
     expect(defNames).toContain('call_sub_agent')
+  })
+
+  it('grants plugin tools with defaultAgents to matching agents without locking out other MCP tools', async () => {
+    const mkPluginTool = (name: string, defaultAgents?: string[], available?: () => boolean) => ({
+      name,
+      description: name,
+      definition: { type: 'function' as const, function: { name, description: name, parameters: {} } },
+      execute: async () => ({ success: true, output: `ran:${name}`, durationMs: 0, truncated: false }),
+      ...(defaultAgents ? { defaultAgents } : {}),
+      ...(available ? { available } : {}),
+    })
+
+    setPluginTools([
+      mkPluginTool('plugin_default_tool', ['builder']),
+      mkPluginTool('plugin_hidden_tool', ['builder'], () => false),
+      mkPluginTool('plugin_other_tool'),
+    ])
+    try {
+      const ctx = { workdir: '/tmp/project', sessionId: 'session-1', sessionManager: {} as never }
+
+      expect(getDefaultPluginToolsForAgent('builder')).toEqual(['plugin_default_tool'])
+      expect(getDefaultPluginToolsForAgent('planner')).toEqual([])
+
+      // Builder without explicit MCP restrictions can run both default and other plugin tools
+      const builderRegistry = getToolRegistryForAgent(builderDef)
+      expect((await builderRegistry.execute('plugin_default_tool', {}, ctx)).success).toBe(true)
+      expect((await builderRegistry.execute('plugin_other_tool', {}, ctx)).success).toBe(true)
+
+      // Builder WITH explicit MCP restrictions still allows its defaultAgents plugin tool
+      const restrictedBuilder: AgentDefinition = {
+        ...builderDef,
+        metadata: { ...builderDef.metadata, allowedTools: [...builderDef.metadata.allowedTools, 'plugin_specific'] },
+      }
+      const restrictedRegistry = getToolRegistryForAgent(restrictedBuilder)
+      expect((await restrictedRegistry.execute('plugin_default_tool', {}, ctx)).success).toBe(true)
+      expect((await restrictedRegistry.execute('plugin_other_tool', {}, ctx)).success).toBe(false)
+
+      // Explicit __mcp_none__ opt-out still denies defaultAgents plugin tools
+      const noMcpBuilder: AgentDefinition = {
+        ...builderDef,
+        metadata: { ...builderDef.metadata, allowedTools: [...builderDef.metadata.allowedTools, '__mcp_none__'] },
+      }
+      const noMcpRegistry = getToolRegistryForAgent(noMcpBuilder)
+      expect((await noMcpRegistry.execute('plugin_default_tool', {}, ctx)).success).toBe(false)
+    } finally {
+      setPluginTools([])
+    }
   })
 })

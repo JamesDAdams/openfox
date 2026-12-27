@@ -43,6 +43,8 @@ interface PlanPanelProps {
   criteriaSidebarOpen?: boolean
   /** When true, the criteria sidebar renders as an overlay instead of inline. */
   criteriaSidebarOverlay?: boolean
+  /** When true, omit the collapsed summary header (rendered elsewhere, e.g. merged into pane bar). */
+  hideSummaryHeader?: boolean
   onCriteriaSidebarToggle?: () => void
   rawMessages?: Message[]
   hiddenCount?: number
@@ -53,6 +55,7 @@ interface PlanPanelProps {
 export function PlanPanel({
   criteriaSidebarOpen: externalCriteriaSidebarOpen,
   criteriaSidebarOverlay: externalCriteriaSidebarOverlay,
+  hideSummaryHeader = false,
   onCriteriaSidebarToggle,
   rawMessages: propRawMessages,
   hiddenCount: propHiddenCount,
@@ -340,7 +343,7 @@ export function PlanPanel({
         onCriteriaSidebarToggle={onCriteriaSidebarToggle}
         sessionId={targetSessionId}
       >
-        <SidebarSummaryHeader visible={!criteriaSidebarOpen} />
+        <SidebarSummaryHeader visible={!hideSummaryHeader && !criteriaSidebarOpen} />
 
         {turnStatsModal && <TurnStatsModal stats={turnStatsModal} onClose={() => setTurnStatsModal(null)} />}
         <ConnectionStatusBar />

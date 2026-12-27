@@ -304,16 +304,13 @@ export function TaskEditor({ projectId, initialTask, onClose, onSaved }: TaskEdi
 
   const handleSelectSlash = useCallback(
     (suggestion: SlashSuggestion, startIndex: number) => {
-      const { newText, newCursorPos } = insertSuggestionAtCursor(
-        prompt,
-        cursorPosRef.current,
-        startIndex,
-        `/${suggestion.id} `,
-      )
+      const replacement = suggestion.type === 'param' ? `${suggestion.id} ` : `/${suggestion.id} `
+      const { newText, newCursorPos } = insertSuggestionAtCursor(prompt, cursorPosRef.current, startIndex, replacement)
       recordUndo(prompt)
       setPrompt(newText)
       cursorPosRef.current = newCursorPos
       focusTextareaAt(textareaRef.current, newCursorPos)
+      if (suggestion.type === 'param') return
       // Inline parameter hints, exactly as in chat.
       setActiveSlashParams(resolveSlashParamIds(suggestion, workdir))
     },

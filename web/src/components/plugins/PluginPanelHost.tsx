@@ -1,19 +1,20 @@
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import { Modal } from '../shared/SelfContainedModal'
 import { usePlugins } from '../../hooks/usePlugins'
 import { useLocalizedString } from '../../hooks/useLocalizedString'
 import { usePluginUiStore } from '../../stores/pluginUi'
 import { getSessionToken } from '../../lib/api'
 import { DeclarativeRenderer } from './DeclarativeRenderer'
-import { invokePluginRpc } from '../../lib/plugin-actions'
 import {
-  applyPanelContent,
   extractScopedValues,
+  findPanelContribution,
   nodeDeclarativeKey,
-  pluginRpcContext,
+  panelPluginId,
+  resolvePanelView,
+  useInitPanelContent,
   type PluginActionContext,
 } from './plugin-ui-utils'
-import type { DeclarativeNode, PluginUiPanel } from '@shared/plugin.js'
+import type { PluginUiPanel } from '@shared/plugin.js'
 
 const PANEL_SIZES: Record<NonNullable<PluginUiPanel['size']>, 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl' | 'full'> = {
   sm: 'sm',
@@ -34,73 +35,31 @@ export function PluginPanelHost() {
   const token = getSessionToken()
 
   const panel = useMemo(
-    () =>
-      activePanel
-        ? contributions.panels.find(
-            (candidate) =>
-              candidate.id === activePanel.panelId &&
-              (!candidate.pluginId || candidate.pluginId === 'unknown' || candidate.pluginId === activePanel.pluginId),
-          )
-        : undefined,
+    () => (activePanel ? findPanelContribution(contributions.panels, activePanel) : undefined),
     [activePanel, contributions.panels],
   )
 
-  const targetPluginId = panel?.pluginId && panel.pluginId !== 'unknown' ? panel.pluginId : activePanel?.pluginId
+  const targetPluginId = panelPluginId(panel, activePanel)
+  const panelContext: PluginActionContext = { ...(activePanel?.context ?? {}) }
 
-  useEffect(() => {
-    if (!activePanel || !targetPluginId) return
-    // The panel was opened by an action that already supplied its content —
-    // an initPanel refresh here would clobber it (see ActivePluginPanel.skipInitPanel).
-    if (activePanel.skipInitPanel) return
-    let cancelled = false
-    const refresh = async () => {
-      try {
-        const res = await invokePluginRpc(
-          targetPluginId,
-          'initPanel',
-          { panelId: activePanel.panelId },
-          pluginRpcContext(activePanel.context ?? {}),
-        )
-        if (!cancelled) {
-          applyPanelContent(targetPluginId, activePanel.panelId, res)
-        }
-      } catch {
-        // ignore
-      }
-    }
-    void refresh()
-    return () => {
-      cancelled = true
-    }
-  }, [activePanel, targetPluginId])
+  useInitPanelContent(
+    targetPluginId,
+    activePanel?.panelId,
+    Boolean(activePanel && !activePanel.skipInitPanel),
+    panelContext,
+  )
 
-  if (!activePanel || !panel || !targetPluginId) return null
+  if (!activePanel || !panel || !targetPluginId || panel.placement === 'side') return null
 
-  const panelContext = activePanel.context ?? {}
   const context: PluginActionContext & { pluginId: string } = { pluginId: targetPluginId, ...panelContext }
-  const values = extractScopedValues(publishedValues, targetPluginId, activePanel.panelId)
-
-  const iframeUrl = (() => {
-    if (panel.kind !== 'iframe' || !panel.url) return undefined
-    if (panel.url.startsWith('http://') || panel.url.startsWith('https://')) {
-      return `/api/plugins/${encodeURIComponent(targetPluginId)}/proxy?url=${encodeURIComponent(panel.url)}`
-    }
-    const params = new URLSearchParams()
-    if (token) params.set('token', token)
-    if (panelContext.sessionId) params.set('sessionId', panelContext.sessionId)
-    if (panelContext.projectId) params.set('projectId', panelContext.projectId)
-    if (panelContext.workdir) params.set('workdir', panelContext.workdir)
-    const query = params.toString()
-    return `/api/plugins/${encodeURIComponent(targetPluginId)}/assets/${panel.url.replace(/^\//, '')}${
-      query ? `?${query}` : ''
-    }`
-  })()
-
-  const contentNodes = Array.isArray(values['content'])
-    ? (values['content'] as DeclarativeNode[])
-    : (panel.content ?? [])
-
-  const footerNodes = Array.isArray(values['footer']) ? (values['footer'] as DeclarativeNode[]) : (panel.footer ?? [])
+  const values = extractScopedValues(publishedValues, targetPluginId, activePanel.panelId, panelContext.sessionId)
+  const { resolvedIframe, sandboxAttr, contentNodes, footerNodes } = resolvePanelView(
+    panel,
+    values,
+    targetPluginId,
+    token,
+    panelContext,
+  )
 
   const handleClose = () => {
     usePluginUiStore.getState().clearPanel(activePanel.pluginId, activePanel.panelId)
@@ -128,10 +87,10 @@ export function PluginPanelHost() {
         ) : undefined
       }
     >
-      {iframeUrl ? (
+      {resolvedIframe ? (
         <iframe
-          src={iframeUrl}
-          sandbox="allow-scripts allow-forms"
+          src={resolvedIframe.src}
+          sandbox={sandboxAttr}
           className="w-full h-[78vh] border-0 rounded bg-bg-primary"
           title={localize(panel.title)}
         />

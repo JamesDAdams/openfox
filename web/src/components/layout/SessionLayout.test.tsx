@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { SessionLayout } from './SessionLayout'
+import { SETTINGS_KEYS } from '../../lib/resources'
 
 vi.mock('../../stores/session/session-scope', () => ({
   useScopedPaneState: () => null,
@@ -9,6 +10,13 @@ vi.mock('../../stores/session/session-scope', () => ({
 
 vi.mock('../plan/SessionSidebar', () => ({
   SessionSidebar: () => <div data-testid="session-sidebar" />,
+}))
+
+vi.mock('../../hooks/useSetting', () => ({
+  useSetting: (key: string, fallback = '') => ({
+    value: key === SETTINGS_KEYS.DISPLAY_MOVE_RIGHT_SIDEBAR_TO_LEFT ? 'false' : fallback,
+    loading: false,
+  }),
 }))
 
 function render(props: {

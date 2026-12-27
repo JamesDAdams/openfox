@@ -80,6 +80,7 @@ describe('edge-hover sidebar reveal', () => {
   })
 
   it('reveals the collapsed right sidebar on right edge hover and hides on mouse leave', () => {
+    settingsState[SETTINGS_KEYS.DISPLAY_MOVE_RIGHT_SIDEBAR_TO_LEFT] = 'false'
     settingsState[SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER] = 'true'
     render(
       <SessionLayout criteriaSidebarOpen={false} criteriaSidebarOverlay={false}>
@@ -95,14 +96,25 @@ describe('edge-hover sidebar reveal', () => {
   })
 
   it('does nothing on right edge hover when the setting is off', () => {
+    settingsState[SETTINGS_KEYS.DISPLAY_MOVE_RIGHT_SIDEBAR_TO_LEFT] = 'false'
     render(
       <SessionLayout criteriaSidebarOpen={false} criteriaSidebarOverlay={false}>
         <div>feed</div>
       </SessionLayout>,
     )
-
     expect(screen.queryByTestId('criteria-edge-trigger')).toBeNull()
     expect(screen.queryByTestId('criteria-edge-peek')).toBeNull()
+  })
+
+  it('does not wire the right edge peek when the right sidebar is docked on the left', () => {
+    settingsState[SETTINGS_KEYS.DISPLAY_MOVE_RIGHT_SIDEBAR_TO_LEFT] = 'true'
+    settingsState[SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER] = 'true'
+    render(
+      <SessionLayout criteriaSidebarOpen={false} criteriaSidebarOverlay={false}>
+        <div>feed</div>
+      </SessionLayout>,
+    )
+    expect(screen.queryByTestId('criteria-edge-trigger')).toBeNull()
   })
 
   it('keeps the two sides independent: left enabled does not enable the right side', () => {
@@ -117,6 +129,7 @@ describe('edge-hover sidebar reveal', () => {
   })
 
   it('sizes the trigger zone from the configured percentage of the screen width', () => {
+    settingsState[SETTINGS_KEYS.DISPLAY_MOVE_RIGHT_SIDEBAR_TO_LEFT] = 'false'
     settingsState[SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER] = 'true'
     settingsState[SETTINGS_KEYS.DISPLAY_SIDEBAR_RIGHT_EDGE_HOVER_PERCENT] = '5'
     render(

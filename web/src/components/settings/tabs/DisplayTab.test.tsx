@@ -361,16 +361,16 @@ describe('DisplayTab compact activity line toggle', () => {
     setLocale('en')
   })
 
-  it('renders the compact activity line toggle off by default', () => {
+  it('renders the compact activity line toggle on by default', () => {
     render(<DisplayTab />)
 
     const label = screen.getByText('Compact activity line').closest('label') as HTMLElement
     expect(label).toBeTruthy()
     const toggle = within(label).getByRole('button')
-    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('persists turning the compact activity line toggle on', async () => {
+  it('persists turning the compact activity line toggle off', async () => {
     const user = userEvent.setup()
     render(<DisplayTab />)
 
@@ -378,6 +378,6 @@ describe('DisplayTab compact activity line toggle', () => {
     const toggle = within(label).getByRole('button')
     await user.click(toggle)
 
-    expect(mockSetSetting).toHaveBeenCalledWith(SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE, 'true')
+    expect(mockSetSetting).toHaveBeenCalledWith(SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE, 'false')
   })
 })

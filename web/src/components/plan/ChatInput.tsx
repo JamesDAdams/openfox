@@ -512,14 +512,20 @@ export function ChatInput({
         // Fetch command, resolve params, send as message
         commandResource.refresh(slashResult.commandId, workdir).then((full) => {
           if (full) {
-            // Map positional args to named params by order of appearance in the prompt
+            // Map positional args to named params by order of appearance in the prompt.
+            // When there are more args than params, the last param receives the rest.
             const paramNames = extractTemplateParams(full.prompt)
+            const argValues = Object.keys(slashResult.params)
+              .sort((a, b) => Number(a) - Number(b))
+              .map((k) => slashResult.params[k]!)
             const namedParams: Record<string, string> = {}
-            for (const [posKey, value] of Object.entries(slashResult.params)) {
-              const idx = parseInt(posKey, 10)
-              const name = paramNames[idx]
-              if (name) namedParams[name] = value
-            }
+            paramNames.forEach((name, idx) => {
+              if (idx === paramNames.length - 1) {
+                namedParams[name] = argValues.slice(idx).join(' ')
+              } else if (argValues[idx] !== undefined) {
+                namedParams[name] = argValues[idx]!
+              }
+            })
             let prompt = full.prompt
             for (const [key, value] of Object.entries(namedParams)) {
               prompt = prompt.replaceAll(`{{${key}}}`, value)
@@ -560,15 +566,12 @@ export function ChatInput({
 
   const handleSelectSlash = useCallback(
     (suggestion: SlashSuggestion, startIndex: number) => {
-      const { newText, newCursorPos } = insertSuggestionAtCursor(
-        input,
-        cursorPosRef.current,
-        startIndex,
-        `/${suggestion.id} `,
-      )
+      const replacement = suggestion.type === 'param' ? `${suggestion.id} ` : `/${suggestion.id} `
+      const { newText, newCursorPos } = insertSuggestionAtCursor(input, cursorPosRef.current, startIndex, replacement)
       setInput(newText)
       cursorPosRef.current = newCursorPos
       focusTextareaAt(textareaRef.current, newCursorPos)
+      if (suggestion.type === 'param') return
       // Set inline param hints (same resolution as the task editor)
       if (suggestion.type === 'workflow') {
         selectedSlashScopeRef.current = { id: suggestion.id, scope: suggestion.scope }
@@ -700,12 +703,12 @@ export function ChatInput({
   )
 
   return (
-    <div className="relative">
-      <div className="absolute -top-8 left-2 @md:left-4 z-10">
+    <div className="relative @container">
+      <div className="absolute -top-8 left-2 @md:left-4 z-10 whitespace-nowrap">
         <RunningIndicator />
       </div>
       <div
-        className={`absolute -top-8 right-2 @md:right-4 z-10 flex items-center gap-2 border${!isAutoScrollActive ? ' rounded backdrop-blur-xl saturate-150 border-border' : ' border-transparent'}`}
+        className={`absolute -top-8 right-2 @md:right-4 z-10 max-w-[calc(100%-1rem)] flex items-center gap-1 @[600px]:gap-2 whitespace-nowrap border${!isAutoScrollActive ? ' rounded backdrop-blur-xl saturate-150 border-border' : ' border-transparent'}`}
       >
         {(() => {
           const pluginCtx = {
@@ -716,7 +719,11 @@ export function ChatInput({
           }
           return (
             <>
-              <PluginZone id="composer.top" context={pluginCtx} className="flex items-center gap-2" />
+              <PluginZone
+                id="composer.top"
+                context={pluginCtx}
+                className="flex items-center gap-1 @[600px]:gap-2 min-w-0 truncate text-[11px] @[520px]:text-xs @[680px]:text-sm"
+              />
               <PluginSlot slot="composer.top" context={pluginCtx} />
             </>
           )
@@ -724,12 +731,12 @@ export function ChatInput({
         <AutoScrollToggle
           isActive={isAutoScrollActive}
           onToggle={setAutoScroll}
-          className="text-sm text-text-muted hover:text-text-primary flex items-center gap-1.5 px-2 py-0.5 rounded hover:bg-bg-tertiary transition-colors"
+          className="shrink-0 whitespace-nowrap text-[11px] @[520px]:text-xs @[680px]:text-sm text-text-muted hover:text-text-primary flex items-center gap-1 @[600px]:gap-1.5 px-1.5 @[600px]:px-2 py-0.5 rounded hover:bg-bg-tertiary transition-colors"
         />
         <button
           type="button"
           onClick={onOpenMessageSearch}
-          className="text-sm text-text-muted hover:text-text-primary flex items-center gap-1.5 px-2 py-0.5 rounded hover:bg-bg-tertiary transition-colors"
+          className="shrink-0 whitespace-nowrap text-[11px] @[520px]:text-xs @[680px]:text-sm text-text-muted hover:text-text-primary flex items-center gap-1 @[600px]:gap-1.5 px-1.5 @[600px]:px-2 py-0.5 rounded hover:bg-bg-tertiary transition-colors"
           aria-label={t({ en: 'Browse history', fr: 'Historique' })}
         >
           <SearchIcon />
@@ -848,11 +855,15 @@ export function ChatInput({
               {activeSlashParams.length > 0 &&
                 (() => {
                   // Count space-separated args after the last /command
-                  const match = input.match(/\/(\w+)\s+(.*)$/)
+                  const match = input.match(/^\/([\w-]+)\s+(.*)$/)
+                  const commandId = match?.[1]
+                  const cmd = commandId ? commands.find((c) => c.id === commandId) : undefined
                   const args = match ? match[2]!.trim().split(/\s+/) : []
                   const filledCount = args.filter(Boolean).length
                   const nextParam = activeSlashParams[filledCount]
                   if (!nextParam) return null
+                  // Avoid overlapping the parameter options popup when the active param has choices
+                  if (cmd?.parameters?.[filledCount]?.options?.length) return null
                   return (
                     <span
                       className="absolute left-3 top-[26px] text-sm text-text-muted/40 pointer-events-none select-none"
@@ -895,18 +906,31 @@ export function ChatInput({
               ...(workdir ? { workdir } : {}),
             }}
           >
-            <div className="mt-3 flex flex-col gap-y-1 @md:flex-row @md:flex-nowrap @md:items-center @md:gap-x-2">
-              <div className="flex items-center justify-between gap-2 @md:justify-start">
-                <AgentSelector />
-                <DangerLevelSelector />
+            <div className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 @md:flex @md:flex-row @md:flex-nowrap @md:items-center @md:gap-x-2">
+              <div className="contents @md:flex @md:items-center @md:gap-2">
+                <div className="order-1 justify-self-start @md:order-none">
+                  <AgentSelector />
+                </div>
+                <div className="order-3 col-start-1 justify-self-start @md:order-none @md:col-auto">
+                  <DangerLevelSelector />
+                </div>
               </div>
-              <div className="flex items-center @md:ms-auto min-w-0" data-testid="model-selector-group">
+              <div
+                className="contents @md:flex @md:items-center @md:ms-auto @md:min-w-0"
+                data-testid="model-selector-group"
+              >
                 {perSessionMcpEnabled && (
-                  <div data-testid="mcp-selector-slot">
+                  <div
+                    className="order-4 col-start-2 justify-self-end @md:order-none @md:col-auto"
+                    data-testid="mcp-selector-slot"
+                  >
                     <McpSelector />
                   </div>
                 )}
-                <div className="ms-auto @md:ms-0 min-w-0" data-testid="provider-selector-slot">
+                <div
+                  className="order-2 col-start-2 justify-self-end min-w-0 max-w-full ms-auto @md:order-none @md:col-auto @md:ms-0"
+                  data-testid="provider-selector-slot"
+                >
                   <ProviderSelector />
                 </div>
               </div>

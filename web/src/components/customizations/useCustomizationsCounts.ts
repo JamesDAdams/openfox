@@ -25,8 +25,12 @@ export function useCustomizationsCounts(
   const { data: toolsData } = useResourceWhen(enabled, agentToolsResource, workdir)
   const { data: registry } = useResource(pluginRegistryResource)
 
+  const pluginSkillCount = (skillsData?.items ?? []).filter((skill) => skill.source === 'plugin').length
   const skillCount =
-    (skillsData?.projectItems.length ?? 0) + (skillsData?.userItems.length ?? 0) + (skillsData?.defaults.length ?? 0)
+    (skillsData?.projectItems.length ?? 0) +
+    (skillsData?.userItems.length ?? 0) +
+    (skillsData?.defaults.length ?? 0) +
+    pluginSkillCount
   const agentCount =
     (agentsData?.projectItems.length ?? 0) + (agentsData?.userItems.length ?? 0) + (agentsData?.defaults.length ?? 0)
 

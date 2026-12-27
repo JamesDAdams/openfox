@@ -549,6 +549,8 @@ export class PluginHost {
           this.interactionsBridge?.confirmPath(callId, approved, alwaysAllow) ?? false,
         resumeWorkflow: (sessionId, choiceId) => this.interactionsBridge?.resumeWorkflow(sessionId, choiceId) ?? false,
         getSessionSummary: (sessionId) => this.interactionsBridge?.getSessionSummary(sessionId) ?? null,
+        queueMessage: (sessionId, content, options) =>
+          this.interactionsBridge?.queueMessage?.(sessionId, content, options) ?? false,
       },
       settings: (scope = 'global', projectId) => {
         const schema = this.registry.getSettingsSchema(pluginId)
@@ -558,15 +560,38 @@ export class PluginHost {
       notify: (request) => {
         this.notifications.emit(pluginId, request)
       },
-      publish: (panelId, key, value) => {
-        this.broadcast(
-          createServerMessage('plugin.ui_state', {
-            pluginId,
-            ...(panelId ? { panelId } : {}),
-            key,
-            value,
-          }),
-        )
+      publish: (panelId, key, value, sessionId) => {
+        const msg = createServerMessage('plugin.ui_state', {
+          pluginId,
+          ...(panelId ? { panelId } : {}),
+          ...(sessionId ? { sessionId } : {}),
+          key,
+          value,
+        })
+        if (sessionId) msg.sessionId = sessionId
+        this.broadcast(msg)
+      },
+      openPanel: (panelId, options) => {
+        const msg = createServerMessage('plugin.ui_panel', {
+          pluginId,
+          panelId,
+          action: 'open',
+          ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
+          ...(options?.state ? { state: options.state } : {}),
+          ...(options?.context ? { context: options.context } : {}),
+        })
+        if (options?.sessionId) msg.sessionId = options.sessionId
+        this.broadcast(msg)
+      },
+      closePanel: (panelId, sessionId) => {
+        const msg = createServerMessage('plugin.ui_panel', {
+          pluginId,
+          panelId: panelId ?? '',
+          action: 'close',
+          ...(sessionId ? { sessionId } : {}),
+        })
+        if (sessionId) msg.sessionId = sessionId
+        this.broadcast(msg)
       },
     }
   }
@@ -638,6 +663,7 @@ function toServerTool(tool: PluginTool): Tool {
       type: 'function',
       function: { name: tool.name, description: tool.description, parameters: tool.parameters },
     },
+    ...(tool.defaultAgents?.length ? { defaultAgents: [...tool.defaultAgents] } : {}),
     ...(tool.available
       ? {
           available: (context?: { sessionId?: string; projectId?: string; workdir?: string }) =>
@@ -674,7 +700,13 @@ function toServerTool(tool: PluginTool): Tool {
 }
 
 function toCommandDefinition(
-  command: { id: string; name: string; prompt: string; agentMode?: string },
+  command: {
+    id: string
+    name: string
+    prompt: string
+    agentMode?: string
+    parameters?: import('../../shared/types.js').CommandParameter[]
+  },
   pluginId: string,
 ): CommandDefinition {
   return {
@@ -682,6 +714,7 @@ function toCommandDefinition(
       id: command.id,
       name: command.name,
       ...(command.agentMode ? { agentMode: command.agentMode } : {}),
+      ...(command.parameters?.length ? { parameters: command.parameters } : {}),
       pluginId,
     },
     prompt: command.prompt,

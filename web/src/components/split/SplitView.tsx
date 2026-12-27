@@ -81,6 +81,7 @@ export function SplitView({ controlOpen = true }: SplitViewProps) {
             key={singleSessionId}
             className="flex-1"
             sessionId={singleSessionId}
+            controlOpen={controlOpen}
             focused
             onFocus={() => focusPane(singleSessionId)}
             onClose={() => closePane(singleSessionId)}
@@ -96,6 +97,7 @@ export function SplitView({ controlOpen = true }: SplitViewProps) {
               key={sessionId}
               className="flex-1"
               sessionId={sessionId}
+              controlOpen={controlOpen}
               focused={focused}
               onFocus={() => focusPane(sessionId)}
               onClose={() => closePane(sessionId)}
@@ -115,6 +117,7 @@ export function SplitView({ controlOpen = true }: SplitViewProps) {
             <SessionPane
               key={sessionId}
               sessionId={sessionId}
+              controlOpen={controlOpen}
               focused={focused}
               onFocus={() => focusPane(sessionId)}
               onClose={() => closePane(sessionId)}
@@ -125,7 +128,7 @@ export function SplitView({ controlOpen = true }: SplitViewProps) {
     )
 
   return (
-    <div className="flex-1 min-w-0 flex h-full min-h-0 bg-primary">
+    <div className="relative flex-1 min-w-0 flex h-full min-h-0 bg-primary">
       <SplitControlPanel collapsed={!controlOpen} layout={layout} onLayoutChange={setLayout} />
       {panesArea}
     </div>

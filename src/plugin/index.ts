@@ -36,6 +36,7 @@ export type {
   PluginCapability,
   PluginContributionSummary,
   PluginDangerLevelView,
+  PluginIframeSandboxToken,
   PluginInfo,
   PluginNotification,
   PluginNotificationAction,
@@ -58,6 +59,9 @@ export type {
   PluginUiContributions,
   PluginUiOverride,
   PluginUiPanel,
+  PluginUiPanelCommandPayload,
+  PluginUiPanelPlacement,
+  PluginUiPanelWidth,
   PluginUiSection,
   PluginVisibilityCondition,
   PluginVcsDiffFile,
@@ -148,6 +152,12 @@ export interface PluginTool {
   description: string
   parameters: Record<string, unknown>
   /**
+   * Optional agent IDs (e.g. `['builder']`) that automatically receive this
+   * tool while the plugin is enabled, without copying or overriding `.agent.md`
+   * files on disk.
+   */
+  defaultAgents?: string[]
+  /**
    * Optional runtime gate. Re-evaluated on every tool-listing call: when it
    * returns false the tool is hidden from the model and cannot be executed.
    * This is how a plugin exposes a setting that turns AI use on or off.
@@ -161,6 +171,8 @@ export interface PluginCommand {
   name: string
   prompt: string
   agentMode?: string
+  /** Optional parameter metadata (including suggested autocomplete options). */
+  parameters?: import('../shared/types.js').CommandParameter[]
 }
 
 export interface PluginSkill {
@@ -293,6 +305,17 @@ export interface PluginInteractions {
   confirmPath(callId: string, approved: boolean, alwaysAllow?: boolean): boolean
   resumeWorkflow(sessionId: string, choiceId: string): boolean
   getSessionSummary(sessionId: string): PluginSessionSummary | null
+  queueMessage?(
+    sessionId: string,
+    content: string,
+    options?: { priority?: 'asap' | 'completion'; messageKind?: 'user' | 'auto-prompt' },
+  ): boolean
+}
+
+export interface PluginPanelOpenOptions {
+  sessionId?: string
+  state?: Record<string, unknown>
+  context?: { workdir?: string; projectId?: string }
 }
 
 export interface PluginContext {
@@ -304,7 +327,9 @@ export interface PluginContext {
   readonly interactions?: PluginInteractions
   settings(scope?: 'global' | 'project', projectId?: string): Record<string, PluginSettingValue>
   notify(request: PluginNotificationRequest): void
-  publish(panelId: string | undefined, key: string, value: unknown): void
+  publish(panelId: string | undefined, key: string, value: unknown, sessionId?: string): void
+  openPanel?(panelId: string, options?: PluginPanelOpenOptions): void
+  closePanel?(panelId?: string, sessionId?: string): void
 }
 
 export interface PluginRegistry {

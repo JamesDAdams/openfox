@@ -131,6 +131,12 @@ export const ToolCallDisplay = memo(function ToolCallDisplay({
   // In split view confirmations live on the owning pane, not the flat focused
   // state — read them from the scoped pane so they appear instantly.
   const scopeId = useSessionScope()
+  const session = useScopedPaneState(
+    scopeId,
+    (pane) => pane.session ?? null,
+    (state) => state.currentSession,
+    null,
+  )
   const pendingPathConfirmations = useScopedPaneState(
     scopeId,
     (pane) => pane.pendingPathConfirmations,
@@ -401,7 +407,16 @@ export const ToolCallDisplay = memo(function ToolCallDisplay({
             tool !== 'mcp_config' &&
             tool !== 'step_done' && (
               <>
-                <PluginMetadataView metadata={metadata} />
+                <PluginMetadataView
+                  metadata={metadata}
+                  context={{
+                    ...(session?.id ? { sessionId: session.id } : {}),
+                    ...((session?.workspace ?? session?.workdir)
+                      ? { workdir: session?.workspace ?? session?.workdir }
+                      : {}),
+                    ...(session?.projectId ? { projectId: session.projectId } : {}),
+                  }}
+                />
 
                 {/* Show arguments only if there are meaningful keys */}
                 {Object.keys(args).length > 0 && (

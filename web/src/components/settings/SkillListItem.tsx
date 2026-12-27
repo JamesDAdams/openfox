@@ -30,6 +30,8 @@ export function SkillListItem({
 }: SkillListItemProps) {
   const t = useT()
 
+  const locked = readOnly || skill.apm === true
+
   return (
     <CRUDListItemSimple
       id={skill.id}
@@ -53,9 +55,9 @@ export function SkillListItem({
       isBuiltIn={isBuiltIn}
       isConfirmingDelete={isConfirmingDelete}
       onView={onView}
-      onEdit={readOnly ? undefined : onEdit}
+      onEdit={locked ? undefined : onEdit}
       onDuplicate={onDuplicate}
-      onDelete={readOnly ? undefined : onDelete}
+      onDelete={locked ? undefined : onDelete}
       actions={
         <Toggle
           enabled={skill.enabled}

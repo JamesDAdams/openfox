@@ -11,6 +11,7 @@ export interface AgentInfo {
   color?: string
   results?: string[]
   apm?: boolean
+  estimatedTokens?: number
 }
 
 export interface AgentFull {

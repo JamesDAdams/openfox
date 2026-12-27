@@ -82,6 +82,8 @@ function mapToResponse(skill: SkillDefinition) {
     legacy: skill.legacy ?? true,
     readOnly:
       source === 'bundled' ||
+      source === 'plugin' ||
+      skill.apm === true ||
       ((source === 'global-shared' || source === 'selected' || source === 'project-shared') && (skill.legacy ?? true)),
     warnings: skill.warnings ?? [],
   }

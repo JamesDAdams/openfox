@@ -14,10 +14,10 @@ import {
 import { useResource } from '../../hooks/useResource'
 import { skillsResource, skillResource, skillDefaultResource } from '../../lib/resources'
 import { useSessionStore } from '../../stores/session/store'
-import { useConfirmDialog, FormField, ErrorBanner, DestinationSelector } from './CRUDModal'
+import { useConfirmDialog, ErrorBanner, DestinationSelector } from './CRUDModal'
 import { ItemsHeader } from '../shared/ItemsHeader'
 import { CRUDListScaffold } from './CRUDListScaffold'
-import { NameIdFields } from './FormFields'
+import { SkillMetaFields } from './FormFields'
 import { useCRUDForm } from './useCRUDForm'
 import { SkillLibraryPanel } from './SkillLibraryPanel'
 import { SkillListItem } from './SkillListItem'
@@ -46,6 +46,7 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
   const projectItems = data?.projectItems ?? []
   const projectGroups = data?.projectGroups ?? []
   const items = data?.items ?? []
+  const pluginItems = items.filter((skill) => skill.source === 'plugin')
   const selectedDirectory = data?.selectedDirectory ?? null
   const diagnostics = data?.diagnostics ?? []
   const [pendingDelete, setPendingDelete] = useState<SkillInfo | null>(null)
@@ -220,34 +221,16 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
         {formError && <ErrorBanner message={formError} />}
 
         <div className="space-y-3 mb-3">
-          <NameIdFields
+          <SkillMetaFields
             name={formData.name as string}
             id={formData.id as string}
-            nameLabel={t({ en: 'Name', fr: 'Nom' })}
-            idLabel={t({ en: 'ID', fr: 'ID' })}
-            namePlaceholder={t({ en: 'My Skill', fr: 'Ma compétence' })}
-            idPlaceholder="my-skill"
-            readOnlyId={true}
+            description={formData.description as string}
+            version={formData.version as string}
+            readOnly={isReadOnly}
             onNameChange={handleNameChange}
-            onIdChange={() => {}}
+            onDescriptionChange={(description) => setFormData((prev) => ({ ...prev, description }))}
+            onVersionChange={(version) => setFormData((prev) => ({ ...prev, version }))}
           />
-
-          <div className="grid grid-cols-2 gap-3">
-            <FormField
-              label={t({ en: 'Description', fr: 'Description' })}
-              value={formData.description as string}
-              onChange={(description) => setFormData((prev) => ({ ...prev, description }))}
-              placeholder={t({ en: 'What this skill does...', fr: 'Ce que fait cette compétence...' })}
-              readOnly={isReadOnly}
-            />
-            <FormField
-              label={t({ en: 'Version', fr: 'Version' })}
-              value={formData.version as string}
-              onChange={(version) => setFormData((prev) => ({ ...prev, version }))}
-              placeholder="1.0.0"
-              readOnly={isReadOnly}
-            />
-          </div>
         </div>
 
         <div className="flex-1 min-h-[120px] border-t border-border pt-3 flex flex-col">
@@ -416,7 +399,7 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
         })}
         onNew={handleNew}
         loading={loading}
-        hasItems={defaults.length > 0 || userItems.length > 0}
+        hasItems={defaults.length > 0 || userItems.length > 0 || pluginItems.length > 0}
         loadingLabel={t({ en: 'Loading skills...', fr: 'Chargement des compétences...' })}
         emptyLabel={t({ en: 'No skills created yet.', fr: 'Aucune compétence créée pour l’instant.' })}
       >
@@ -438,6 +421,14 @@ export function SkillsContent({ isOpen }: { isOpen: boolean }) {
               <GroupedSkillItems
                 items={items.filter((skill) => ['global-shared', 'selected', 'project-shared'].includes(skill.source))}
               />
+            </ItemsHeader>
+          </div>
+        )}
+
+        {pluginItems.length > 0 && (
+          <div className="mt-4">
+            <ItemsHeader label={t({ en: 'Plugins', fr: 'Plugins' })}>
+              <GroupedSkillItems items={pluginItems} isBuiltIn={true} />
             </ItemsHeader>
           </div>
         )}

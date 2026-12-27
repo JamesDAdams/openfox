@@ -23,12 +23,13 @@ import { setPluginEnabled, installPlugin } from '../../lib/plugin-actions'
 import { openSettings, type Tab as SettingsTab } from '../settings/GlobalSettingsModal'
 import { AgentsModal } from '../settings/AgentsModal'
 import { SkillViewModal } from '../settings/SkillViewModal'
+import { SkillEditModal, type SkillEditValues } from '../settings/SkillEditModal'
 import { McpOAuthPanel } from '../settings/tabs/ToolsTab'
 import { McpServerIcon } from '../shared/McpServerIcon'
 import { ApmBadge } from '../settings/ApmBadge'
 import { PluginLogo } from '../shared/PluginLogo'
 import { TextDocModal } from '../shared/TextDocModal'
-import { mcpStatusColor, mcpStatusDot } from '../../lib/mcp-utils'
+import { mcpStatusColor, mcpStatusDot, formatTokens } from '../../lib/mcp-utils'
 
 const DOCS_URL = 'https://github.com/JamesDAdams/openfox#readme'
 
@@ -198,23 +199,31 @@ function Row({
   icon,
   badge,
   right,
+  wrapSubtitle = false,
 }: {
   name: React.ReactNode
   subtitle?: React.ReactNode
   icon?: React.ReactNode
   badge?: React.ReactNode
   right?: React.ReactNode
+  wrapSubtitle?: boolean
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 py-2 border-b border-border/40 last:border-0">
-      <div className="min-w-0 flex-1 flex items-center gap-2">
+    <div
+      className={`flex ${wrapSubtitle ? 'items-start' : 'items-center'} justify-between gap-3 py-2 border-b border-border/40 last:border-0`}
+    >
+      <div className={`min-w-0 flex-1 flex ${wrapSubtitle ? 'items-start' : 'items-center'} gap-2`}>
         {icon}
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-sm font-medium text-text-primary truncate">{name}</span>
             {badge}
           </div>
-          {subtitle ? <div className="text-xs text-text-muted truncate">{subtitle}</div> : null}
+          {subtitle ? (
+            <div className={`text-xs text-text-muted ${wrapSubtitle ? 'whitespace-pre-wrap break-words' : 'truncate'}`}>
+              {subtitle}
+            </div>
+          ) : null}
         </div>
       </div>
       {right ? <div className="flex items-center gap-2 shrink-0">{right}</div> : null}
@@ -582,6 +591,11 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
   const [error, setError] = useState<string | null>(null)
   const workspace = findMatches(data?.projectItems ?? [], query, (skill) => skill.name)
   const user = findMatches(data?.userItems ?? [], query, (skill) => skill.name)
+  const pluginSkills = findMatches(
+    (data?.items ?? []).filter((skill) => skill.source === 'plugin'),
+    query,
+    (skill) => `${skill.name} ${skill.description ?? ''}`,
+  )
   const builtIn = findMatches(data?.defaults ?? [], query, (skill) => skill.name)
 
   const openEdit = async (skill: SkillInfo) => {
@@ -594,11 +608,24 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
     setEditing({ skill: full, path: skill.path ?? skill.id })
   }
 
-  const saveEdit = async (prompt: string) => {
+  const saveEdit = async (values: SkillEditValues) => {
     if (!editing) return
     setSaving(true)
     setError(null)
-    const result = await updateSkill(editing.skill.metadata.id, { ...editing.skill, prompt }, workdir)
+    const result = await updateSkill(
+      editing.skill.metadata.id,
+      {
+        ...editing.skill,
+        metadata: {
+          ...editing.skill.metadata,
+          name: values.name,
+          description: values.description,
+          version: values.version,
+        },
+        prompt: values.prompt,
+      },
+      workdir,
+    )
     setSaving(false)
     if (!result.success) {
       setError(result.error ?? t({ en: 'Failed to save skill.', fr: 'Échec de l’enregistrement de la compétence.' }))
@@ -612,7 +639,21 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
     <Row
       key={skill.id}
       name={skill.name}
-      badge={skill.apm ? <ApmBadge /> : undefined}
+      badge={
+        skill.apm || (skill.estimatedTokens !== undefined && skill.estimatedTokens > 0) ? (
+          <>
+            {skill.apm ? <ApmBadge /> : null}
+            {skill.estimatedTokens !== undefined && skill.estimatedTokens > 0 ? (
+              <span className="text-xs text-text-muted shrink-0">
+                {t(
+                  { en: '{{tokens}} tokens', fr: '{{tokens}} tokens' },
+                  { tokens: formatTokens(skill.estimatedTokens) },
+                )}
+              </span>
+            ) : null}
+          </>
+        ) : undefined
+      }
       subtitle={skill.path ?? skill.description}
       right={
         <>
@@ -649,18 +690,13 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
         onClose={onClose}
       />
       <SkillViewModal skill={viewing} workdir={workdir} onClose={() => setViewing(null)} />
-      {editing ? (
-        <TextDocModal
-          title={t({ en: 'Edit Skill', fr: 'Modifier la compétence' })}
-          subtitle={editing.path}
-          value={editing.skill.prompt}
-          editable
-          saving={saving}
-          error={error ?? undefined}
-          onSave={(prompt) => void saveEdit(prompt)}
-          onClose={() => setEditing(null)}
-        />
-      ) : null}
+      <SkillEditModal
+        skill={editing?.skill ?? null}
+        saving={saving}
+        error={error ?? undefined}
+        onSave={(values) => void saveEdit(values)}
+        onClose={() => setEditing(null)}
+      />
       <SearchInput
         value={query}
         onChange={setQuery}
@@ -677,7 +713,7 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
           />
         }
       >
-        {workspace.map((skill) => renderSkill(skill, !skill.readOnly))}
+        {workspace.map((skill) => renderSkill(skill, !skill.readOnly && !skill.apm))}
       </Group>
       <Group
         title={t({ en: 'User', fr: 'Utilisateur' })}
@@ -689,8 +725,13 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
           />
         }
       >
-        {user.map((skill) => renderSkill(skill, !skill.readOnly))}
+        {user.map((skill) => renderSkill(skill, !skill.readOnly && !skill.apm))}
       </Group>
+      {pluginSkills.length > 0 ? (
+        <Group title={t({ en: 'Plugins', fr: 'Plugins' })} count={pluginSkills.length}>
+          {pluginSkills.map((skill) => renderSkill(skill, false))}
+        </Group>
+      ) : null}
       <Group title={t({ en: 'Built-in', fr: 'Intégrées' })} count={builtIn.length}>
         {builtIn.map((skill) => renderSkill(skill, false))}
       </Group>
@@ -903,9 +944,20 @@ export function ToolsPage({ workdir, onClose }: PageProps) {
             <Row
               key={tool.name}
               name={tool.name.slice(serverName.length + 1)}
+              badge={
+                tool.estimatedTokens !== undefined && tool.estimatedTokens > 0 ? (
+                  <span className="text-xs text-text-muted shrink-0">
+                    {t(
+                      { en: '{{tokens}} tokens', fr: '{{tokens}} tokens' },
+                      { tokens: formatTokens(tool.estimatedTokens) },
+                    )}
+                  </span>
+                ) : undefined
+              }
               subtitle={
                 tool.description || t({ en: 'MCP server {{name}}', fr: 'Serveur MCP {{name}}' }, { name: serverName })
               }
+              wrapSubtitle
             />
           ))}
         </Group>
@@ -932,7 +984,18 @@ export function ToolsPage({ workdir, onClose }: PageProps) {
             <Row
               key={tool.name}
               name={tool.name}
+              badge={
+                tool.estimatedTokens !== undefined && tool.estimatedTokens > 0 ? (
+                  <span className="text-xs text-text-muted shrink-0">
+                    {t(
+                      { en: '{{tokens}} tokens', fr: '{{tokens}} tokens' },
+                      { tokens: formatTokens(tool.estimatedTokens) },
+                    )}
+                  </span>
+                ) : undefined
+              }
               subtitle={tool.description || tool.actions.join(' · ') || undefined}
+              wrapSubtitle
             />
           ))
         )}

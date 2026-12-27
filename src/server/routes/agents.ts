@@ -55,7 +55,10 @@ const config: CrudRouteConfig<AgentDefinition> = {
     }
     return null
   },
-  mapToResponse: (a) => a.metadata as unknown as { [key: string]: unknown },
+  mapToResponse: (a) => ({
+    ...a.metadata,
+    estimatedTokens: Math.ceil(a.prompt.length / 4),
+  }),
   extraGetData: async () => {
     const overrides = getAgentModelOverrides()
     // Convert { agentId: { providerId, model, reasoningEffort? } } to { agentId: "providerId/model:effort" }

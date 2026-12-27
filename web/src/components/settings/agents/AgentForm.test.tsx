@@ -10,7 +10,13 @@ vi.mock('../../shared/ModelPicker', () => ({
 }))
 
 const availableTools = [
-  { name: 'read_file', actions: [] },
+  {
+    name: 'read_file',
+    description: 'Read the full contents of a file from disk without truncation.',
+    estimatedTokens: 85,
+    actions: [],
+  },
+  { name: 'write_file', description: 'Write content to a file.', actions: [] },
   { name: 'mcp_jira_search', actions: [], isMcp: true, mcpServer: 'jira' },
   { name: 'mcp_jira_create', actions: [], isMcp: true, mcpServer: 'jira' },
   { name: 'mcp_figma_get', actions: [], isMcp: true, mcpServer: 'figma' },
@@ -133,5 +139,32 @@ describe('AgentForm prompt', () => {
     const textarea = screen.getByDisplayValue(/line1/)
     expect(textarea.className).not.toMatch(/(^|\s)h-80(\s|$)/)
     expect(textarea.className).toContain('resize-none')
+  })
+})
+
+describe('AgentForm Tools tab', () => {
+  it('moves tools into their own tab with full descriptions and toggles', async () => {
+    const user = userEvent.setup()
+    const { onToolsChange } = renderForm({ formTools: ['read_file'] })
+
+    expect(screen.queryByText('read_file')).toBeNull()
+
+    await user.click(screen.getByRole('tab', { name: /Tools|Outils/i }))
+    const desc = screen.getByText('Read the full contents of a file from disk without truncation.')
+    expect(desc.className).not.toContain('truncate')
+    expect(desc.className).toContain('whitespace-pre-wrap')
+    expect(screen.getByText(/85\s+tokens/)).toBeTruthy()
+
+    const readToggle = screen.getByRole('switch', { name: 'read_file' })
+    const writeToggle = screen.getByRole('switch', { name: 'write_file' })
+    expect(readToggle.getAttribute('aria-checked')).toBe('true')
+    expect(writeToggle.getAttribute('aria-checked')).toBe('false')
+
+    await user.click(writeToggle)
+    expect(onToolsChange).toHaveBeenLastCalledWith(['read_file', 'write_file'])
+
+    await user.type(screen.getByRole('searchbox'), 'write')
+    expect(screen.getByText('write_file')).toBeTruthy()
+    expect(screen.queryByText('read_file')).toBeNull()
   })
 })

@@ -1,11 +1,13 @@
+import type { PluginActivation } from '@shared/plugin.js'
 import { useT } from '../../hooks/useT'
 import { useLocaleStore } from '../../stores/locale'
+import { activatePluginAction, pluginIcon, type PluginActionContext } from '../plugins/plugin-ui-utils'
 
 /**
  * Generic renderer for tool-specific metadata contributed by plugins
  * (`PluginToolResult.metadata`). Plugins describe their payload declaratively
- * as `{ fields: [{ label, value, tone? }], badges?: [{ label, tone? }] }` so the
- * host renders it without knowing which plugin produced it.
+ * as `{ title?, fields?, badges?, actions? }` so the host renders it without
+ * knowing which plugin produced it.
  */
 export interface PluginMetadataField {
   /** Plain text, or a localized pair so a card reads correctly in FR too. */
@@ -19,10 +21,19 @@ export interface PluginMetadataBadge {
   tone?: 'neutral' | 'info' | 'success' | 'warning' | 'danger'
 }
 
+export interface PluginMetadataAction {
+  pluginId: string
+  label: string | { en: string; fr: string }
+  icon?: string
+  variant?: 'default' | 'primary' | 'danger' | 'ghost'
+  onActivate: PluginActivation
+}
+
 export interface PluginMetadataPayload {
   title?: string | { en: string; fr: string }
   fields?: PluginMetadataField[]
   badges?: PluginMetadataBadge[]
+  actions?: PluginMetadataAction[]
 }
 
 /**
@@ -43,20 +54,34 @@ const TONE_CLASS: Record<string, string> = {
   danger: 'bg-red-500/10 text-red-500 border-red-500/30',
 }
 
+const ACTION_VARIANT_CLASS: Record<string, string> = {
+  default: 'bg-secondary hover:bg-secondary/80 text-text-primary border border-border',
+  primary: 'bg-accent-primary hover:bg-accent-primary/90 text-white border border-transparent',
+  danger: 'bg-accent-error/10 hover:bg-accent-error/20 text-accent-error border border-accent-error/30',
+  ghost: 'hover:bg-secondary text-text-secondary hover:text-text-primary border border-transparent',
+}
+
 function isMetadataPayload(value: unknown): value is PluginMetadataPayload {
   if (!value || typeof value !== 'object') return false
   const payload = value as PluginMetadataPayload
-  return Array.isArray(payload.fields) || Array.isArray(payload.badges)
+  return Array.isArray(payload.fields) || Array.isArray(payload.badges) || Array.isArray(payload.actions)
 }
 
-export function PluginMetadataView({ metadata }: { metadata?: Record<string, unknown> | undefined }) {
+export function PluginMetadataView({
+  metadata,
+  context,
+}: {
+  metadata?: Record<string, unknown> | undefined
+  context?: PluginActionContext | undefined
+}) {
   const t = useT()
   const locale = useLocaleStore((state) => state.locale)
   const payload = metadata?.['pluginMetadata']
   if (!isMetadataPayload(payload)) return null
   const fields = payload.fields ?? []
   const badges = payload.badges ?? []
-  if (fields.length === 0 && badges.length === 0 && !payload.title) return null
+  const actions = payload.actions ?? []
+  if (fields.length === 0 && badges.length === 0 && actions.length === 0 && !payload.title) return null
 
   return (
     <div className="rounded border border-border bg-bg-primary/60 p-2 space-y-1.5">
@@ -86,6 +111,25 @@ export function PluginMetadataView({ metadata }: { metadata?: Record<string, unk
             </div>
           ))}
         </dl>
+      )}
+      {actions.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {actions.map((action, index) => {
+            const Icon = action.icon ? pluginIcon(action.icon) : null
+            const labelText = localizeLabel(action.label, locale)
+            return (
+              <button
+                key={`${action.pluginId}-${labelText}-${index}`}
+                type="button"
+                onClick={() => void activatePluginAction(action.pluginId, action.onActivate, context ?? {})}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${ACTION_VARIANT_CLASS[action.variant ?? 'default'] ?? ACTION_VARIANT_CLASS['default']}`}
+              >
+                {Icon && <Icon className="w-3 h-3 shrink-0" />}
+                <span>{labelText}</span>
+              </button>
+            )
+          })}
+        </div>
       )}
     </div>
   )

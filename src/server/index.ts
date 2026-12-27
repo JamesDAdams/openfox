@@ -515,6 +515,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     const listed = [...getAllToolsMap(context).values()].map((t) => ({
       name: t.name,
       description: t.definition.function.description ?? '',
+      estimatedTokens: Math.ceil(JSON.stringify(t.definition).length / 4),
       actions: t.permittedActions || [],
       alwaysAllowed: ALWAYS_ALLOWED.has(t.name) || ALWAYS_ALLOWED_FOR_SUBAGENTS.has(t.name),
       topLevelOnly: TOP_LEVEL_ONLY_TOOLS.has(t.name),
@@ -529,6 +530,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       listed.push({
         name: tool.name,
         description: tool.definition.function.description ?? '',
+        estimatedTokens: Math.ceil(JSON.stringify(tool.definition).length / 4),
         actions: tool.permittedActions || [],
         alwaysAllowed: false,
         topLevelOnly: false,
@@ -2099,9 +2101,12 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     // Turning "keep only the last 3 backups" on must take effect immediately:
     // waiting for the next backup would leave the list unchanged (and keep
     // 2.5 GB files around) until the user happens to create one.
-    if (key === 'backups.keepLastThree' && value === 'true') {
+    if (key === 'backups.keepLastThree' && (value === 'true' || value === true)) {
       const { pruneBackupsToRetention, getBackupsDir } = await import('./backup/index.js')
-      await pruneBackupsToRetention({ backupsDir: getBackupsDir(config.mode) })
+      await pruneBackupsToRetention({
+        backupsDir: getBackupsDir(config.mode),
+        databasePath: config.database.path,
+      })
     }
     res.json({ key, value })
   })
@@ -4239,6 +4244,12 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
         ...(session.projectId ? { projectId: session.projectId } : {}),
         ...(project?.name ? { projectName: project.name } : {}),
       }
+    },
+    queueMessage: (sessionId, content, options) => {
+      const session = sessionManager.getSession(sessionId)
+      if (!session || !content.trim()) return false
+      sessionManager.queueMessage(sessionId, options?.priority ?? 'asap', content, undefined, options?.messageKind)
+      return true
     },
   })
 

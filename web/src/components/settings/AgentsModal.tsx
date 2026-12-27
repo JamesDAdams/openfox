@@ -97,9 +97,17 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir, embedd
 
   const [modelModalAgentId, setModelModalAgentId] = useState<string | null>(null)
 
-  const [availableTools, setAvailableTools] = useState<{ name: string; actions: string[]; topLevelOnly?: boolean }[]>(
-    [],
-  )
+  const [availableTools, setAvailableTools] = useState<
+    {
+      name: string
+      description?: string
+      estimatedTokens?: number
+      actions: string[]
+      topLevelOnly?: boolean
+      isMcp?: boolean
+      mcpServer?: string
+    }[]
+  >([])
   const [alwaysAllowedNames, setAlwaysAllowedNames] = useState<Set<string>>(new Set())
   const { requestDelete, clearConfirm, isConfirming } = useConfirmDialog()
 
@@ -164,8 +172,16 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir, embedd
       authFetch(`/api/tools${projectDir ? `?workdir=${encodeURIComponent(projectDir)}` : ''}`)
         .then((r) => r.json())
         .then((d) => {
-          const tools: { name: string; actions: string[]; alwaysAllowed?: boolean; topLevelOnly?: boolean }[] =
-            d.tools || []
+          const tools: {
+            name: string
+            description?: string
+            estimatedTokens?: number
+            actions: string[]
+            alwaysAllowed?: boolean
+            topLevelOnly?: boolean
+            isMcp?: boolean
+            mcpServer?: string
+          }[] = d.tools || []
           setAlwaysAllowedNames(new Set(tools.filter((t) => t.alwaysAllowed).map((t) => t.name)))
           setAvailableTools(tools.filter((t) => !t.alwaysAllowed))
         })
@@ -276,7 +292,9 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir, embedd
         description: formDescription,
         subagent: formSubagent,
         allowedTools: formTools.filter((t) => !alwaysAllowedNames.has(t)),
-        ...(formSkills.length > 0 ? { autoSkills: formSkills } : {}),
+        // Always include autoSkills (even empty []) so the server's shallow
+        // metadata merge clears previously enabled skills when toggled off.
+        autoSkills: formSkills,
         color: formColor,
         ...(formType ? { type: formType } : {}),
         ...(formType && Object.keys(formConfig).length > 0 ? { config: formConfig } : {}),

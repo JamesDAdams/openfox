@@ -17,7 +17,7 @@ export function Toggle({
       aria-label={label}
       onClick={disabled ? undefined : onClick}
       className={`relative inline-flex shrink-0 h-6 w-11 items-center rounded-full transition-colors ${
-        enabled ? 'bg-accent-primary' : 'bg-bg-tertiary'
+        enabled ? 'bg-accent-primary' : 'bg-text-muted/30 ring-1 ring-inset ring-border'
       } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
     >
       <span

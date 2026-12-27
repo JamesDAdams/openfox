@@ -1,6 +1,14 @@
 import { Router } from 'express'
 import type { Request, Response } from 'express'
-import { createBackup, listBackups, restoreBackup, deleteBackup } from '../backup/index.js'
+import {
+  createBackup,
+  listBackups,
+  restoreBackup,
+  deleteBackup,
+  pruneBackupsToRetention,
+  retentionLimit,
+  getBackupsDir,
+} from '../backup/index.js'
 import { measureStorageUsage, pruneOldSessions } from '../backup/storage.js'
 import {
   PRUNE_CONFIRMATION_HEADER,
@@ -94,7 +102,15 @@ export function createBackupRoutes(options: BackupRoutesOptions = {}): Router {
   router.get('/', async (req, res) => {
     if (!(await requireAuth(req, res, options))) return
     try {
-      const backups = await listBackups({ mode: options.mode, backupsDir: options.backupsDir })
+      const limit = retentionLimit(options.databasePath)
+      let backups = await listBackups({ mode: options.mode, backupsDir: options.backupsDir })
+      if (backups.length > limit) {
+        await pruneBackupsToRetention({
+          backupsDir: options.backupsDir ?? getBackupsDir(options.mode ?? 'production'),
+          databasePath: options.databasePath,
+        })
+        backups = await listBackups({ mode: options.mode, backupsDir: options.backupsDir })
+      }
       res.json({ backups })
     } catch (err) {
       logger.error('Failed to list backups', { error: err instanceof Error ? err.message : String(err) })

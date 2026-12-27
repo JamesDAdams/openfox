@@ -157,6 +157,7 @@ export type ServerMessageType =
   | 'plugin.notification_read' // Notification read state changed (unread count refresh)
   | 'plugin.notification_deleted' // Notification deleted (single or all)
   | 'plugin.ui_state' // Plugin published state for a declarative panel
+  | 'plugin.ui_panel' // Plugin requested opening or closing a UI panel
   // Other
   | 'lsp.diagnostics'
   | 'error'

@@ -271,9 +271,10 @@ export async function saveAgentToProject(projectDir: string, agent: AgentDefinit
   await saveItemToDir(getProjectAgentsDir(projectDir), agent, AGENT_EXTENSION, serializeAgent)
 }
 
-/** Serialize agent frontmatter without the derived `apm` flag (set on load only). */
+/** Serialize agent frontmatter without the derived `apm` flag (set on load only) or empty `autoSkills`. */
 function serializeAgent(a: AgentDefinition): string {
-  const { apm: _apm, ...metadata } = a.metadata
+  const { apm: _apm, autoSkills, ...rest } = a.metadata
+  const metadata = autoSkills && autoSkills.length > 0 ? { ...rest, autoSkills } : rest
   return matter.stringify(a.prompt, metadata)
 }
 

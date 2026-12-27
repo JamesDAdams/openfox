@@ -1,4 +1,4 @@
-import type { WorkflowParameter, WorkflowScope } from '@shared/types.js'
+import type { CommandParameter, WorkflowParameter, WorkflowScope } from '@shared/types.js'
 
 export interface WorkflowInfo {
   id: string
@@ -12,6 +12,7 @@ export interface CommandInfo {
   id: string
   name: string
   paramNames?: string[]
+  parameters?: CommandParameter[]
 }
 
 export interface SlashCommandResult {

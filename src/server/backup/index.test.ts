@@ -121,6 +121,27 @@ describe('backup system', () => {
     closeDatabase()
   })
 
+  it('reads keep-last-three directly from the database file when no live DB is open (CLI path)', async () => {
+    closeDatabase()
+    const db = new Database(dbPath)
+    db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)')
+    db.prepare('INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, ?)').run(
+      SETTINGS_KEYS.BACKUPS_KEEP_LAST_THREE,
+      'true',
+      new Date().toISOString(),
+    )
+    db.close()
+
+    for (let i = 0; i < 4; i++) {
+      await createBackup({ backupsDir, configPath, databasePath: dbPath, reason: `cli-${i}` })
+      await new Promise((r) => setTimeout(r, 10))
+    }
+
+    const list = await listBackups({ backupsDir })
+    expect(list).toHaveLength(3)
+    expect(list[0]?.reason).toBe('cli-3')
+  })
+
   it('restores config and database from a backup', async () => {
     const manifest = await createBackup({
       backupsDir,

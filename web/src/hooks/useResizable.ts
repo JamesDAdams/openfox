@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, type Dispatch, type SetStateAction } from 'react'
 
 export interface UseResizableOptions {
   initialWidth: number
@@ -11,6 +11,7 @@ export interface UseResizableOptions {
 export interface UseResizableResult {
   width: number
   isResizing: boolean
+  setWidth: Dispatch<SetStateAction<number>>
   handleMouseDown: (e: React.MouseEvent) => void
 }
 
@@ -65,5 +66,5 @@ export function useResizable({ initialWidth, minWidth, maxWidth, direction }: Us
     }
   }, [isResizing, direction, minWidth, maxWidth])
 
-  return { width, isResizing, handleMouseDown }
+  return { width, isResizing, setWidth, handleMouseDown }
 }

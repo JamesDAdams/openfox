@@ -199,6 +199,19 @@ describe('buildAgentReminder', () => {
     expect(reminder).toContain('Build mode ACTIVE')
   })
 
+  it('appends extra default plugin tools to AVAILABLE TOOLS unless __mcp_none__ is set', () => {
+    const reminder = buildAgentReminder(mockBuilder, undefined, ['plugin_alpha', 'plugin_beta'])
+    expect(reminder).toContain('plugin_alpha')
+    expect(reminder).toContain('plugin_beta')
+
+    const noMcpBuilder: AgentDefinition = {
+      ...mockBuilder,
+      metadata: { ...mockBuilder.metadata, allowedTools: [...mockBuilder.metadata.allowedTools, '__mcp_none__'] },
+    }
+    const optedOut = buildAgentReminder(noMcpBuilder, undefined, ['plugin_alpha'])
+    expect(optedOut).not.toContain('plugin_alpha')
+  })
+
   it('shows only tools actually available to top-level agent (excludes return_value)', () => {
     const agentWithReturnValue: AgentDefinition = {
       metadata: {

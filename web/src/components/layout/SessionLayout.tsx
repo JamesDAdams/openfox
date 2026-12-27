@@ -1,6 +1,7 @@
 import { ScrollArea } from '../shared/ScrollArea'
 import { ResizeHandle } from '../shared/ResizeHandle'
 import { PluginZone, usePrewarmZoneContent } from '../plugins/PluginZone'
+import { PluginSidePanel } from '../plugins/PluginSidePanel'
 import { usePlugins } from '../../hooks/usePlugins'
 import type { ReactNode } from 'react'
 import { useEffect } from 'react'
@@ -8,6 +9,8 @@ import { useScopedPaneState } from '../../stores/session/session-scope'
 import { useResizable } from '../../hooks/useResizable'
 import { useSidebarStore } from '../../stores/sidebar'
 import { useEdgePeek } from '../../hooks/useEdgePeek'
+import { useSetting } from '../../hooks/useSetting'
+import { SETTINGS_KEYS } from '../../lib/resources'
 import { SessionSidebar } from '../plan/SessionSidebar'
 
 interface SessionLayoutProps {
@@ -45,7 +48,10 @@ export function SessionLayout({
     useSidebarStore.getState().setRightWidth(rightSidebarWidth)
   }, [rightSidebarWidth])
 
-  const edgePeek = useEdgePeek('right', !criteriaSidebarOpen && !criteriaSidebarOverlay)
+  const moveRightToLeft = useSetting(SETTINGS_KEYS.DISPLAY_MOVE_RIGHT_SIDEBAR_TO_LEFT, 'true').value === 'true'
+  const effectiveCriteriaOpen = !moveRightToLeft && criteriaSidebarOpen
+
+  const edgePeek = useEdgePeek('right', !moveRightToLeft && !criteriaSidebarOpen && !criteriaSidebarOverlay)
 
   const { contributions: pluginContributions } = usePlugins()
   const sidebarWorkdir = session?.workspace ?? session?.workdir
@@ -61,7 +67,7 @@ export function SessionLayout({
   return (
     <div className="relative h-full overflow-hidden">
       {/* Backdrop - overlay mode only, when sidebar is open */}
-      {criteriaSidebarOpen && criteriaSidebarOverlay && (
+      {effectiveCriteriaOpen && criteriaSidebarOverlay && (
         <div className="absolute inset-0 bg-secondary/50 z-40" onClick={onCriteriaSidebarToggle} />
       )}
 
@@ -81,11 +87,13 @@ export function SessionLayout({
           </PluginZone>
         </div>
 
-        {criteriaSidebarOverlay ? (
+        <PluginSidePanel sessionId={session?.id} workdir={sidebarWorkdir} projectId={session?.projectId} />
+
+        {moveRightToLeft ? null : criteriaSidebarOverlay ? (
           /* Overlay sidebar - floats over the feed so it keeps its full width */
           <aside
             className={`bg-secondary transition-all duration-300 ease-in-out absolute right-0 top-0 h-full z-50 ${
-              criteriaSidebarOpen ? 'w-[320px] translate-x-0 border-l border-border' : 'w-[320px] translate-x-full'
+              effectiveCriteriaOpen ? 'w-[320px] translate-x-0 border-l border-border' : 'w-[320px] translate-x-full'
             }`}
           >
             <div className="h-full p-4">
@@ -94,7 +102,7 @@ export function SessionLayout({
               </ScrollArea>
             </div>
           </aside>
-        ) : criteriaSidebarOpen ? (
+        ) : effectiveCriteriaOpen ? (
           /* Inline sidebar - flex item sharing the row with the feed */
           <aside className="shrink-0 border-l border-border bg-secondary relative" style={{ width: rightSidebarWidth }}>
             <ResizeHandle side="left" onMouseDown={handleResizeMouseDown} />

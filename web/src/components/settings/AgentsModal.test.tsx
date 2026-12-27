@@ -153,4 +153,27 @@ describe('AgentsModal — auto-loaded skills', () => {
       undefined,
     )
   })
+
+  it('sends an empty autoSkills array when all skills are toggled off so the server clears them', async () => {
+    mockCreateAgent.mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    render(<AgentsModal isOpen onClose={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: /New/i }))
+    await user.type(screen.getByPlaceholderText('My Agent'), 'Helper')
+    await user.type(screen.getByPlaceholderText('Instructions for this agent...'), 'Helps.')
+    await user.click(screen.getByRole('tab', { name: 'Skills' }))
+    const toggle = screen.getByRole('switch', { name: 'Auto-load Ponytail' })
+    await user.click(toggle)
+    await user.click(toggle)
+    await user.click(screen.getByRole('button', { name: /Save/i }))
+
+    expect(mockCreateAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ autoSkills: [] }),
+      }),
+      'user',
+      undefined,
+    )
+  })
 })

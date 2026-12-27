@@ -36,6 +36,8 @@ export interface Tool {
   mcpServer?: string
   /** Runtime availability gate (plugin tools). Hides the tool when it returns false. */
   available?: (context: PluginToolAvailabilityContext) => boolean
+  /** Optional agent IDs that receive this plugin tool automatically while enabled. */
+  defaultAgents?: string[]
 }
 
 export interface ToolRegistry {

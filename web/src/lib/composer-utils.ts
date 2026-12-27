@@ -56,5 +56,5 @@ export function resolveSlashParamIds(
   const cmd = data
     ? dedupById(dedupById(data.defaults, data.userItems), data.projectItems).find((c) => c.id === suggestion.id)
     : undefined
-  return cmd?.paramNames ?? []
+  return cmd?.parameters?.length ? cmd.parameters.map((p) => p.name) : (cmd?.paramNames ?? [])
 }

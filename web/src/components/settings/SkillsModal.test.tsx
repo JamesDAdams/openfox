@@ -252,4 +252,43 @@ describe('SkillsContent', () => {
     expect(mockToggleSkill).toHaveBeenCalledWith('nested-1', undefined)
     expect(mockToggleSkill).toHaveBeenCalledWith('nested-2', undefined)
   })
+
+  it('renders plugin-provided skills under a read-only Plugins section', async () => {
+    const pluginSkill: SkillInfo = {
+      id: 'demo-plugin-skill',
+      name: 'Demo Plugin Skill',
+      description: 'Contributed by a plugin',
+      version: '1.0.0',
+      enabled: true,
+      estimatedTokens: 42,
+      source: 'plugin',
+      path: null,
+      legacy: false,
+      readOnly: true,
+      warnings: [],
+    }
+    vi.mocked(authFetch).mockImplementation(
+      async () =>
+        ({
+          ok: true,
+          json: async () => ({
+            defaults: [],
+            userItems: [],
+            projectItems: [],
+            items: [pluginSkill],
+            selectedDirectory: null,
+            diagnostics: [],
+            projectGroups: [],
+          }),
+        }) as unknown as Response,
+    )
+    await skillsResource.refresh()
+
+    render(<SkillsContent isOpen={false} />)
+
+    await waitFor(() => expect(screen.getByText('Demo Plugin Skill')).toBeTruthy())
+    expect(screen.getByText(/plugins/i)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Edit Demo Plugin Skill/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Delete Demo Plugin Skill/i })).toBeNull()
+  })
 })

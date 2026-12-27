@@ -1,4 +1,5 @@
 import { FormField } from './CRUDModal'
+import { useT } from '../../hooks/useT'
 
 interface NameIdFieldsProps {
   name: string
@@ -40,5 +41,61 @@ export function NameIdFields({
         mono
       />
     </div>
+  )
+}
+
+interface SkillMetaFieldsProps {
+  name: string
+  id: string
+  description: string
+  version: string
+  readOnly?: boolean
+  onNameChange: (name: string) => void
+  onDescriptionChange: (description: string) => void
+  onVersionChange: (version: string) => void
+}
+
+/** Skill identity + description/version block shared by the New/Edit skill forms. */
+export function SkillMetaFields({
+  name,
+  id,
+  description,
+  version,
+  readOnly = false,
+  onNameChange,
+  onDescriptionChange,
+  onVersionChange,
+}: SkillMetaFieldsProps) {
+  const t = useT()
+  return (
+    <>
+      <NameIdFields
+        name={name}
+        id={id}
+        nameLabel={t({ en: 'Name', fr: 'Nom' })}
+        idLabel={t({ en: 'ID', fr: 'ID' })}
+        namePlaceholder={t({ en: 'My Skill', fr: 'Ma compétence' })}
+        idPlaceholder="my-skill"
+        readOnlyId={true}
+        onNameChange={onNameChange}
+        onIdChange={() => {}}
+      />
+      <div className="grid grid-cols-2 gap-3">
+        <FormField
+          label={t({ en: 'Description', fr: 'Description' })}
+          value={description}
+          onChange={onDescriptionChange}
+          placeholder={t({ en: 'What this skill does...', fr: 'Ce que fait cette compétence...' })}
+          readOnly={readOnly}
+        />
+        <FormField
+          label={t({ en: 'Version', fr: 'Version' })}
+          value={version}
+          onChange={onVersionChange}
+          placeholder="1.0.0"
+          readOnly={readOnly}
+        />
+      </div>
+    </>
   )
 }

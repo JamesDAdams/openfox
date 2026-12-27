@@ -7,8 +7,6 @@ import {
   FullscreenIcon,
   FullscreenExitIcon,
   FolderIcon,
-  ColumnsIcon,
-  XCloseIcon,
   ChevronDownIcon,
   ReloadIcon,
 } from '../shared/icons'
@@ -36,7 +34,7 @@ import { PluginZone } from '../plugins/PluginZone'
 import { PluginMenu, usePluginMenuItems } from '../plugins/PluginMenu'
 import { NotificationBell } from '../notifications/NotificationBell'
 import { useNotificationMenuItems } from '../notifications/NotificationCenter'
-import { useIsSplit, HOME_ROUTE } from '../../lib/splitPersistence'
+import { useIsSplit } from '../../lib/splitPersistence'
 import { DropdownMenu, type DropdownMenuItem } from '../shared/DropdownMenu'
 import { ProjectOpenMenu } from './ProjectOpenMenu'
 
@@ -64,7 +62,6 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
   const isProjectPage = location.startsWith('/p/')
   const isSessionPage = /^\/p\/[^/]+\/s\/[^/]+$/.test(location)
   const isSplit = useIsSplit()
-  const openSessionCount = useSessionStore((state) => state.openSessionIds.length)
   const session = useSessionStore((state) => state.currentSession)
   const sessions = useSessionStore((state) => state.sessions)
   const project = useCurrentProject()
@@ -290,30 +287,6 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
               ...(session?.workdir ? { workdir: session.workdir } : {}),
             }}
           >
-            {isSplit && (
-              <>
-                <span
-                  className="flex items-center gap-1 text-xs text-text-muted px-1.5"
-                  title={t({ en: 'Split view active', fr: 'Vue divisée active' })}
-                  data-testid="split-indicator"
-                >
-                  <ColumnsIcon className="w-3.5 h-3.5" />
-                  {openSessionCount}
-                </span>
-                <button
-                  onClick={() => {
-                    useSessionStore.getState().exitSplitView()
-                    setLocation(HOME_ROUTE)
-                  }}
-                  className="p-2.5 rounded hover:bg-bg-tertiary transition-colors text-text-muted hover:text-text-primary"
-                  title={t({ en: 'Exit split view', fr: 'Quitter la vue divisée' })}
-                  aria-label={t({ en: 'Exit split view', fr: 'Quitter la vue divisée' })}
-                >
-                  <XCloseIcon className="w-4 h-4" />
-                </button>
-              </>
-            )}
-
             {isProjectPage && (
               <button
                 onClick={() => setTasksModalOpen(true)}

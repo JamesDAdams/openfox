@@ -1,6 +1,7 @@
 import { readdir, readFile, writeFile, mkdir, copyFile, stat, rm, unlink } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
+import DatabaseConstructor from 'better-sqlite3'
 import type Database from 'better-sqlite3'
 import { VERSION } from '../../constants.js'
 import { getSetting, SETTINGS_KEYS } from '../db/settings.js'
@@ -115,7 +116,7 @@ export async function createBackup(options: BackupOptions = {}): Promise<BackupM
 
   await writeFile(join(backupDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf-8')
 
-  await pruneBackups(rootDir, options.maxBackups ?? retentionLimit())
+  await pruneBackups(rootDir, options.maxBackups ?? retentionLimit(options.databasePath ?? getDatabasePath(mode)))
 
   return manifest
 }
@@ -123,15 +124,40 @@ export async function createBackup(options: BackupOptions = {}): Promise<BackupM
 /** Default retention: 10, or 3 when the user opted into "keep only the last 3". */
 export const DEFAULT_BACKUP_RETENTION = 10
 export const KEEP_LAST_THREE_RETENTION = 3
-export function retentionLimit(): number {
-  return getSetting(SETTINGS_KEYS.BACKUPS_KEEP_LAST_THREE) === 'true'
-    ? KEEP_LAST_THREE_RETENTION
-    : DEFAULT_BACKUP_RETENTION
+
+/**
+ * Read the retention setting from the open DB (server) or directly from the
+ * SQLite file in read-only mode (CLI `openfox update` / `openfox backup`, which
+ * do not call `initDatabase()`).
+ */
+export function retentionLimit(databasePath?: string): number {
+  const inMemory = getSetting(SETTINGS_KEYS.BACKUPS_KEEP_LAST_THREE)
+  if (inMemory !== null) {
+    return inMemory === 'true' ? KEEP_LAST_THREE_RETENTION : DEFAULT_BACKUP_RETENTION
+  }
+  if (databasePath && existsSync(databasePath)) {
+    let roDb: Database.Database | undefined
+    try {
+      roDb = new DatabaseConstructor(databasePath, { readonly: true, fileMustExist: true })
+      const row = roDb
+        .prepare('SELECT value FROM settings WHERE key = ?')
+        .get(SETTINGS_KEYS.BACKUPS_KEEP_LAST_THREE) as { value: string } | undefined
+      if (row?.value === 'true') return KEEP_LAST_THREE_RETENTION
+      return DEFAULT_BACKUP_RETENTION
+    } catch {
+      return DEFAULT_BACKUP_RETENTION
+    } finally {
+      roDb?.close()
+    }
+  }
+  return DEFAULT_BACKUP_RETENTION
 }
 
 /** Delete the oldest backups beyond the current retention limit, right now. */
-export async function pruneBackupsToRetention(options: { backupsDir?: string | undefined } = {}): Promise<void> {
-  await pruneBackups(options.backupsDir ?? getBackupsDir('production'), retentionLimit())
+export async function pruneBackupsToRetention(
+  options: { backupsDir?: string | undefined; databasePath?: string | undefined } = {},
+): Promise<void> {
+  await pruneBackups(options.backupsDir ?? getBackupsDir('production'), retentionLimit(options.databasePath))
 }
 
 async function pruneBackups(backupsDir: string, maxBackups: number): Promise<void> {
@@ -144,7 +170,7 @@ async function pruneBackups(backupsDir: string, maxBackups: number): Promise<voi
       }
     }
   } catch (err) {
-    void err
+    console.warn('Failed to prune backups:', err instanceof Error ? err.message : String(err))
   }
 }
 

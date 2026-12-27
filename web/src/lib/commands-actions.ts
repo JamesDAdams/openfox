@@ -1,3 +1,4 @@
+import type { CommandParameter } from '@shared/types.js'
 import { authFetch } from './api'
 import { saveEntity, duplicateEntity } from './entity-mutations'
 import { commandsResource, commandResource, scopedUrl } from './resources'
@@ -7,12 +8,13 @@ export interface CommandInfo {
   name: string
   agentMode?: string
   paramNames?: string[]
+  parameters?: CommandParameter[]
   /** Set when the command is contributed by a plugin (its package name). */
   pluginId?: string
 }
 
 export interface CommandFull {
-  metadata: { id: string; name: string; agentMode?: string }
+  metadata: { id: string; name: string; agentMode?: string; parameters?: CommandParameter[] }
   prompt: string
 }
 

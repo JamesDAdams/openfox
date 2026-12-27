@@ -122,7 +122,7 @@ export function SplitNewSessionModal({ isOpen, onClose }: SplitNewSessionModalPr
       isOpen={isOpen}
       onClose={onClose}
       title={t({ en: 'New session', fr: 'Nouvelle session' })}
-      size="sm"
+      size="lg"
       scrollable={false}
       footer={
         <div className="flex items-center justify-between gap-3">
@@ -208,9 +208,9 @@ export function SplitNewSessionModal({ isOpen, onClose }: SplitNewSessionModalPr
                       ) : (
                         <FolderIcon className="w-4 h-4 text-accent-primary shrink-0" />
                       )}
-                      <span className="font-medium truncate text-sm">{project.name}</span>
-                      <span className="text-xs text-text-muted truncate ml-auto">
-                        {truncateMiddle(project.workdir, 24)}
+                      <span className="font-medium text-sm shrink-0">{project.name}</span>
+                      <span className="text-xs text-text-muted truncate ml-auto min-w-0">
+                        {truncateMiddle(project.workdir, 48)}
                       </span>
                     </button>
                   )

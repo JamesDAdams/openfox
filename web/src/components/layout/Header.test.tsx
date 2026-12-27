@@ -556,7 +556,7 @@ describe('Header', () => {
     expect(container.querySelector('[aria-label="Toggle split view control panel"]')).toBeTruthy()
   })
 
-  it('shows the split indicator and exits back home from the split route', async () => {
+  it('hides the split indicator and exit button from the top header on the split route', async () => {
     const { useSessionStore } = await import('../../stores/session')
     ;(useSessionStore as unknown as MockStore).setState({ openSessionIds: ['s1', 's2'] })
 
@@ -566,16 +566,8 @@ describe('Header', () => {
 
     const { Header } = await import('./Header')
     const container = render(<Header />)
-    expect(container.querySelector('[data-testid="split-indicator"]')?.textContent).toContain('2')
-
-    const exitBtn = container.querySelector('[aria-label="Exit split view"]')
-    expect(exitBtn).toBeTruthy()
-    act(() => {
-      exitBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    })
-    expect(setLocation).toHaveBeenCalledWith('/home')
-    const { exitSplitView } = useSessionStore.getState()
-    expect(exitSplitView).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('[data-testid="split-indicator"]')).toBeNull()
+    expect(container.querySelector('[aria-label="Exit split view"]')).toBeNull()
   })
 })
 

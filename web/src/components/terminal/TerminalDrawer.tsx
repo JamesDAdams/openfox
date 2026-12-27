@@ -26,40 +26,47 @@ export function TerminalDrawer({ isOpen, onClose }: TerminalDrawerProps) {
   const killSession = useTerminalStore((state) => state.killSession)
   const sessions = useTerminalStore((state) => state.sessions)
   const setWorkdir = useTerminalStore((state) => state.setWorkdir)
+  const storeWorkdir = useTerminalStore((state) => state.workdir)
+  const targetProjectId = useTerminalStore((state) => state.targetProjectId)
   const fetchSessions = useTerminalStore((state) => state.fetchSessions)
   const currentProject = useCurrentProject()
   const currentSession = useSessionStore((state) => state.currentSession)
   const [isLoading, setIsLoading] = useState(true)
   const terminalRef = useRef<HTMLDivElement>(null)
   const justOpenedRef = useRef(false)
-  const hasAutoCreatedForOpenCycleRef = useRef(false)
+  const autoCreatedForProjectRef = useRef<string | null>(null)
+
+  const effectiveProjectId = targetProjectId ?? currentSession?.projectId ?? currentProject?.id
+  const createWorkdirArg = targetProjectId ? (storeWorkdir ?? undefined) : undefined
 
   const handleClose = useCallback(() => {
     onClose()
   }, [onClose])
 
   useEffect(() => {
+    if (targetProjectId) return
     const workdir = currentSession?.workspace ?? currentProject?.workdir
     if (workdir) {
       setWorkdir(workdir)
     }
-  }, [currentSession?.workspace, currentProject?.workdir, setWorkdir])
+  }, [targetProjectId, currentSession?.workspace, currentProject?.workdir, setWorkdir])
 
   useEffect(() => {
     if (isOpen) {
       setIsLoading(true)
-      fetchSessions(currentProject?.id).finally(() => setIsLoading(false))
+      fetchSessions(effectiveProjectId).finally(() => setIsLoading(false))
     } else {
       focusChatTextarea()
     }
-  }, [isOpen, fetchSessions, currentProject?.id])
+  }, [isOpen, fetchSessions, effectiveProjectId])
 
   useEffect(() => {
-    if (isOpen && sessions.length === 0 && !isLoading && !hasAutoCreatedForOpenCycleRef.current) {
-      hasAutoCreatedForOpenCycleRef.current = true
-      createSession(undefined, currentSession?.projectId ?? currentProject?.id)
+    const cycleKey = effectiveProjectId ?? '__default__'
+    if (isOpen && sessions.length === 0 && !isLoading && autoCreatedForProjectRef.current !== cycleKey) {
+      autoCreatedForProjectRef.current = cycleKey
+      createSession(createWorkdirArg, effectiveProjectId)
     }
-  }, [isOpen, sessions.length, isLoading, createSession, currentSession?.projectId, currentProject?.id])
+  }, [isOpen, sessions.length, isLoading, createSession, createWorkdirArg, effectiveProjectId])
 
   useEffect(() => {
     if (isOpen) {
@@ -71,7 +78,7 @@ export function TerminalDrawer({ isOpen, onClose }: TerminalDrawerProps) {
         }, 200)
       }, 100)
     } else {
-      hasAutoCreatedForOpenCycleRef.current = false
+      autoCreatedForProjectRef.current = null
     }
   }, [isOpen])
 
@@ -114,7 +121,7 @@ export function TerminalDrawer({ isOpen, onClose }: TerminalDrawerProps) {
           <h3 className="text-sm font-semibold text-text-primary">{t({ en: 'Terminal', fr: 'Terminal' })}</h3>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => createSession(undefined, currentSession?.projectId ?? currentProject?.id)}
+              onClick={() => createSession(createWorkdirArg, effectiveProjectId)}
               className="p-2 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors"
               title={t({ en: 'New terminal', fr: 'Nouveau terminal' })}
             >
@@ -140,7 +147,7 @@ export function TerminalDrawer({ isOpen, onClose }: TerminalDrawerProps) {
               <div className="text-center">
                 <p className="mb-4">{t({ en: 'No terminal sessions', fr: 'Aucune session de terminal' })}</p>
                 <button
-                  onClick={() => createSession(undefined, currentSession?.projectId ?? currentProject?.id)}
+                  onClick={() => createSession(createWorkdirArg, effectiveProjectId)}
                   className="px-4 py-2 bg-accent-primary/25 text-text-primary rounded hover:bg-accent-primary/40 transition-colors"
                 >
                   {t({ en: 'Create Terminal', fr: 'Créer un terminal' })}
