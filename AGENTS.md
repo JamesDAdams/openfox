@@ -314,6 +314,7 @@ NEVER modify production configuration files (e.g., `~/.config/openfox/`). These 
 ## Known Gotchas
 
 - `dist/` is the entry point loaded by plugins, not `src/`. Always build after modifying.
+- Update restarts (UI → `POST /api/auto-update/restart`, or right after a successful `POST /api/auto-update`): `src/server/utils/self-restart.ts` — `OPENFOX_SERVICE=true` (systemd) delegates to `openfox service restart`, every other install (macOS, Windows, bare `openfox`) respawns a detached copy of the same CLI after a clean shutdown. Never re-implement that as `openfox service restart` alone: it is a no-op off systemd.
 - `e2e-playwright/` is heavy, read only for e2e tests.
 - Dev server may already be running. Do not kill it.
 - `.test.ts` files are co-located in `src/`, not in a separate `tests/` directory.

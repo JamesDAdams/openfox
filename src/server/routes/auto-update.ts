@@ -7,6 +7,7 @@ import { serverT } from '../i18n.js'
 import { getSetting, SETTINGS_KEYS } from '../db/settings.js'
 import { buildProxyEnv } from '../utils/shell.js'
 import type { DatabaseRouteOptions } from '../types/route-options.js'
+import { isServiceMode, triggerRestart } from '../utils/self-restart.js'
 import {
   getBranchForChannel,
   getNpmVersionTarget,
@@ -40,10 +41,6 @@ export function resetUpdateInProgress(): void {
 export function resetVersionCache(): void {
   versionCache.data = null
   versionCache.timestamp = 0
-}
-
-function isRunningAsService(): boolean {
-  return process.env['OPENFOX_SERVICE'] === 'true'
 }
 
 const UPDATE_TIMEOUT = 120_000
@@ -256,7 +253,7 @@ export async function checkForUpdateVersion(channelInput?: string, forceRefresh 
     current,
     latest: latestVersion,
     isUpdateAvailable,
-    isService: isRunningAsService(),
+    isService: isServiceMode(),
     channel,
   }
   versionCache.timestamp = Date.now()
@@ -268,7 +265,7 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
   const router = Router()
 
   router.get('/check', async (req, res) => {
-    const isService = isRunningAsService()
+    const isService = isServiceMode()
     const forceRefresh = req.query['force'] === 'true'
     const result = await checkForUpdateVersion(
       typeof req.query['channel'] === 'string' ? req.query['channel'] : undefined,
@@ -292,7 +289,7 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
     try {
       const channel = getEffectiveChannel(typeof req.body?.channel === 'string' ? req.body.channel : undefined)
 
-      const isService = isRunningAsService()
+      const isService = isServiceMode()
       // The CLI creates the pre-update backup itself; creating one here too
       // would double the backup history for every UI update.
       const updateCommand = channel && channel !== 'stable' ? `openfox update --channel ${channel}` : 'openfox update'
@@ -326,6 +323,10 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
       if (exitCode === 0) {
         const versionMatch = stdout.match(/(?:Updated|Mis à jour) ?: ([\d.]+)/)
         const version = versionMatch?.[1] ?? VERSION
+        // The new build only loads on restart; the server restarts itself once
+        // the response is out (systemd service or a detached respawn), and the
+        // UI's /check poll reloads the page when the new version answers.
+        res.once('finish', () => setTimeout(triggerRestart, 300))
         res.json({ success: true, version, isService, channel })
       } else {
         const error =
@@ -350,13 +351,7 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
     if (!(await requireAuth(req, res, options))) return
 
     try {
-      const child = spawn('openfox service restart', {
-        detached: true,
-        stdio: 'ignore',
-        shell: true,
-        windowsHide: true,
-      })
-      child.unref()
+      triggerRestart()
       res.json({ success: true })
     } catch (err) {
       res.status(500).json({

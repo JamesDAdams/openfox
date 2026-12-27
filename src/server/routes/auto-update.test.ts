@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events'
 import express from 'express'
 import { SETTINGS_KEYS } from '../db/settings.js'
 import { createAutoUpdateRoutes, resetUpdateInProgress, resetVersionCache } from './auto-update.js'
+import { setRestartHandler } from '../utils/self-restart.js'
 
 function makeMockChild(opts: { stdout?: string; stderr?: string; exitCode?: number }) {
   const child = new EventEmitter() as any
@@ -424,5 +425,35 @@ describe('Auto Update Routes (auth required)', () => {
       const res = await fetch(`${baseUrl}/api/auto-update/restart`, { method: 'POST' })
       expect(res.status).toBe(401)
     })
+  })
+})
+
+describe('POST /api/auto-update/restart (no auth)', () => {
+  it('outside service mode: asks the server to restart itself instead of shelling out to systemd', async () => {
+    mockGetSetting.mockImplementation(() => null)
+    mockSpawn.mockImplementation(() => makeMockChild({ stdout: '' }))
+
+    const shutdown = vi.fn()
+    setRestartHandler(shutdown)
+
+    const app = express()
+    app.use(express.json())
+    app.use('/api/auto-update', createAutoUpdateRoutes())
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, () => resolve(s))
+    })
+    const url = `http://localhost:${(server.address() as any).port}/api/auto-update/restart`
+
+    try {
+      const res = await fetch(url, { method: 'POST' })
+      expect(res.status).toBe(200)
+      await new Promise((r) => setTimeout(r, 300))
+      // No `openfox service restart` shell-out: the process restarted itself.
+      expect(mockSpawn.mock.calls.map((c) => c[0])).not.toContain('openfox service restart')
+      expect(shutdown).toHaveBeenCalledWith(true)
+    } finally {
+      server.close()
+      setRestartHandler(null)
+    }
   })
 })

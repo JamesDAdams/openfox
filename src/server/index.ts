@@ -8,6 +8,7 @@ import { createServer as createViteServer, type ViteDevServer } from 'vite'
 
 import type { Config, ModelConfig, ProviderBackend } from '../shared/types.js'
 import type { ServerHandle } from './context.js'
+import { respawnSelf, setRestartHandler } from './utils/self-restart.js'
 import type { VisionBackend } from './llm/vision-fallback.js'
 import { initDatabase, getDatabase } from './db/index.js'
 import { getProject, getProjectByWorkdir, deleteProject } from './db/projects.js'
@@ -4457,17 +4458,27 @@ export async function createServer(config: Config): Promise<void> {
   const handle = await createServerHandle(config)
   await handle.start()
 
-  // Graceful shutdown with force exit timeout
-  const shutdown = () => {
+  // Graceful shutdown with force exit timeout. `restart` (set by the
+  // UI-triggered update restart) hands the port over to a detached copy of
+  // this same CLI instead of exiting, which is how restarts work without
+  // systemd (macOS, Windows, bare `openfox`).
+  const shutdown = (restart = false) => {
     // Force exit after 3 seconds if graceful shutdown hangs
     const forceExitTimer = setTimeout(() => {
+      // No respawn here: the old process still holds the port, so a fresh copy
+      // would fail to bind. The UI poll then reports the failed restart.
       logger.warn('Forcing exit after timeout')
       process.exit(1)
     }, 3000)
     forceExitTimer.unref() // Don't keep process alive just for this timer
 
-    handle.close().then(() => process.exit(0))
+    handle.close().then(() => {
+      if (restart) respawnSelf()
+      process.exit(0)
+    })
   }
+
+  setRestartHandler(shutdown)
 
   // Prevent crash on unhandled promise rejections — log and continue
   process.on('unhandledRejection', (reason) => {
@@ -4476,6 +4487,6 @@ export async function createServer(config: Config): Promise<void> {
     logger.error('Unhandled promise rejection', errorInfo)
   })
 
-  process.on('SIGINT', shutdown)
-  process.on('SIGTERM', shutdown)
+  process.on('SIGINT', () => shutdown())
+  process.on('SIGTERM', () => shutdown())
 }

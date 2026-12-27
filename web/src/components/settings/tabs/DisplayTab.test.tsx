@@ -156,6 +156,7 @@ describe('DisplayTab Model Selector', () => {
     expect(screen.getByText('Dropdown size')).toBeTruthy()
     expect(screen.getByText('Collapse providers by default')).toBeTruthy()
     expect(screen.getByText('Collapse favorites by default')).toBeTruthy()
+    expect(screen.getByText('Show provider name next to the model')).toBeTruthy()
 
     const select = screen.getByDisplayValue('Default') as HTMLSelectElement
     expect(select.value).toBe('default')
@@ -168,6 +169,20 @@ describe('DisplayTab Model Selector', () => {
     )
     expect(modelCheckboxes.length).toBe(2)
     modelCheckboxes.forEach((checkbox) => expect(checkbox.checked).toBe(false))
+  })
+
+  it('keeps the provider name hidden by default and persists turning it on', async () => {
+    const user = userEvent.setup()
+    render(<DisplayTab />)
+
+    const checkboxes = screen.getAllByRole('checkbox') as HTMLInputElement[]
+    const showProviderName = checkboxes.find((c) =>
+      c.closest('label')?.textContent?.includes('Show provider name next to the model'),
+    )!
+    expect(showProviderName.checked).toBe(false)
+
+    await user.click(showProviderName)
+    expect(mockSetSetting).toHaveBeenCalledWith(SETTINGS_KEYS.DISPLAY_SHOW_PROVIDER_NAME, 'true')
   })
 
   it('updates the dropdown size setting when changed', async () => {

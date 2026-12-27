@@ -34,6 +34,8 @@ import { PluginLogo, findPluginLogoForProvider } from '../shared/PluginLogo'
 type ProviderLabelProps = {
   activeProvider: { name: string; isLocal?: boolean } | undefined
   shortModelName: string
+  /** Show `<provider> • ` before the model name (Settings → Display). */
+  showProviderName?: boolean
   effort?: string
   agentOverrideActive?: boolean
   agentColor?: string
@@ -46,6 +48,7 @@ type ProviderLabelProps = {
 function ProviderLabel({
   activeProvider,
   shortModelName,
+  showProviderName = false,
   effort,
   agentOverrideActive,
   agentColor,
@@ -71,7 +74,7 @@ function ProviderLabel({
               })}
             />
           )}
-          {activeProvider ? (
+          {activeProvider && showProviderName ? (
             <>
               <span
                 data-testid="provider-label-provider"
@@ -80,7 +83,7 @@ function ProviderLabel({
               >{`${activeProvider.name} • `}</span>
               <span
                 data-testid="provider-label-model"
-                title={activeProvider ? `${activeProvider.name} • ${shortModelName}` : shortModelName}
+                title={`${activeProvider.name} • ${shortModelName}`}
                 className="truncate min-w-0"
               >
                 {shortModelName}
@@ -103,15 +106,6 @@ function ProviderLabel({
               <PinIcon className="w-3 h-3" />
             </span>
           )}
-        </span>
-        <span
-          className={`text-xs px-1.5 py-0.5 rounded-full shrink-0 flex-shrink-0 ${
-            activeProvider?.isLocal
-              ? 'text-accent-success bg-accent-success/10'
-              : 'text-accent-warning bg-accent-warning/10'
-          }`}
-        >
-          {activeProvider?.isLocal ? t({ en: 'local', fr: 'local' }) : t({ en: 'api', fr: 'api' })}
         </span>
       </div>
       {subline && subline.length > 0 && (
@@ -193,6 +187,7 @@ export function ProviderSelector() {
   const collapseFavoritesByDefault =
     useSetting(SETTINGS_KEYS.DISPLAY_COLLAPSE_FAVORITES_BY_DEFAULT, 'false').value === 'true'
   const favoriteModelsSetting = useSetting(SETTINGS_KEYS.DISPLAY_MODEL_FAVORITES, '[]').value
+  const showProviderName = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_PROVIDER_NAME, 'false').value === 'true'
 
   const favoriteKeys = useMemo(() => {
     try {
@@ -759,6 +754,7 @@ export function ProviderSelector() {
         ) : (
           <ProviderLabel
             activeProvider={activeProvider}
+            showProviderName={showProviderName}
             shortModelName={shortModelName}
             effort={displayEffort}
             agentOverrideActive={isAgentOverrideActive}
@@ -786,6 +782,7 @@ export function ProviderSelector() {
         ) : (
           <ProviderLabel
             activeProvider={activeProvider}
+            showProviderName={showProviderName}
             shortModelName={shortModelName}
             effort={displayEffort}
             agentOverrideActive={isAgentOverrideActive}

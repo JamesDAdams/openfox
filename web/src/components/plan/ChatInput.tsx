@@ -38,6 +38,7 @@ import { PluginSlot } from '../plugins/PluginSlot'
 import { PluginZone } from '../plugins/PluginZone'
 import { useCurrentProject } from '../../hooks/useCurrentProject'
 import { SETTINGS_KEYS } from '../../lib/resources'
+import { loadDraftAttachments, loadDraftText, saveDraftAttachments, saveDraftText } from '../../lib/draft-storage'
 import { useSetting } from '../../hooks/useSetting'
 import {
   AtMentionAutocomplete,
@@ -242,14 +243,21 @@ export function ChatInput({
     resizeTextareaRef.current = resizeTextarea
   }, [resizeTextarea])
 
+  // The session whose draft was read this mount. Writing before the read has
+  // landed would overwrite the stored draft with the empty starting state.
+  const draftRestoredRef = useRef<string | null>(null)
   useEffect(() => {
     if (!sessionId) return
-    const draftKey = `openfox:draft:${sessionId}`
-    const savedDraft = localStorage.getItem(draftKey)
+    const savedDraft = loadDraftText(sessionId)
     if (savedDraft !== null) {
       setInput(savedDraft)
     }
-  }, [sessionId, setInput])
+    const savedAttachments = loadDraftAttachments(sessionId)
+    if (savedAttachments.length > 0) {
+      setAttachments(savedAttachments)
+    }
+    draftRestoredRef.current = sessionId
+  }, [sessionId, setInput, setAttachments])
 
   useEffect(() => {
     if (shouldAutofocus()) textareaRef.current?.focus()
@@ -257,17 +265,13 @@ export function ChatInput({
   }, [sessionId, resizeTextarea])
 
   useEffect(() => {
-    if (!sessionId) return
-    const draftKey = `openfox:draft:${sessionId}`
+    if (!sessionId || draftRestoredRef.current !== sessionId) return
     const timeoutId = setTimeout(() => {
-      if (input) {
-        localStorage.setItem(draftKey, input)
-      } else {
-        localStorage.removeItem(draftKey)
-      }
+      saveDraftText(sessionId, input)
+      saveDraftAttachments(sessionId, attachments)
     }, 500)
     return () => clearTimeout(timeoutId)
-  }, [sessionId, input])
+  }, [sessionId, input, attachments])
 
   useEffect(() => {
     resizeTextarea()

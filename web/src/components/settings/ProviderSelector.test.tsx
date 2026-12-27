@@ -280,7 +280,31 @@ describe('ProviderSelector', () => {
     expect(button.textContent).not.toContain('•')
   })
 
-  it('[AUTOMATED] Criterion 0 - shows provider name • modelName when a provider is active with a default model', async () => {
+  it('hides the provider name by default (setting off)', async () => {
+    await setConfigState({
+      providers: [
+        {
+          id: 'provider-1',
+          name: 'OpenCode Go',
+          url: 'https://api.opencode.ai/v1',
+          backend: 'openai',
+          isLocal: false,
+          models: [{ id: 'deepseek-v4.1-flash', name: 'DeepSeek v4.1 Flash', contextWindow: 256000, selected: true }],
+          isActive: true,
+        },
+      ],
+      activeProviderId: 'provider-1',
+      defaultModelSelection: 'provider-1/deepseek-v4.1-flash',
+    })
+    renderProviderSelector()
+    const button = screen.getByRole('button')
+    expect(button.textContent).toContain('deepseek v4.1 flash')
+    expect(button.textContent).not.toContain('OpenCode Go')
+    expect(button.textContent).not.toContain('•')
+  })
+
+  it('[AUTOMATED] Criterion 0 - shows provider name • modelName when the setting is on', async () => {
+    await setSettingsState({ settings: { 'display.showProviderName': 'true' } })
     await setConfigState({
       providers: [
         {
@@ -304,6 +328,7 @@ describe('ProviderSelector', () => {
   })
 
   it('[AUTOMATED] Criterion 0 - gives the model name truncation priority over the provider name', async () => {
+    await setSettingsState({ settings: { 'display.showProviderName': 'true' } })
     await setConfigState({
       providers: [
         {
@@ -341,8 +366,8 @@ describe('ProviderSelector', () => {
     ) as HTMLElement
     expect(effortSpan.className).toContain('truncate')
     expect(effortSpan.className).toContain('shrink-[100]')
-    const badge = label.nextElementSibling as HTMLElement
-    expect(badge.className).toContain('flex-shrink-0')
+    // The local/api badge next to the label is gone.
+    expect(label.nextElementSibling).toBeNull()
   })
 
   it('[AUTOMATED] Criterion 1 - falls back to model-only display when activeProvider is not found (no prefix)', async () => {
@@ -367,7 +392,7 @@ describe('ProviderSelector', () => {
     expect(button.textContent).toContain('gpt 4')
   })
 
-  it('[AUTOMATED] Criterion 2 - local/api badge is still rendered when providers exist', async () => {
+  it('does not render the local/api badge', async () => {
     await setConfigState({
       providers: [
         {
@@ -384,20 +409,21 @@ describe('ProviderSelector', () => {
       defaultModelSelection: 'provider-1/llama3',
     })
     renderProviderSelector()
-    expect(document.body.textContent).toMatch(/local|api/)
+    expect(document.body.textContent).not.toMatch(/\b(local|api)\b/)
   })
 
-  it('[AUTOMATED] Criterion 2 - local/api badge is still rendered when providers list is empty', async () => {
+  it('does not render the local/api badge when providers list is empty', async () => {
     await setConfigState({
       providers: [],
       activeProviderId: null,
       defaultModelSelection: null,
     })
     renderProviderSelector()
-    expect(document.body.textContent).toMatch(/local|api/)
+    expect(document.body.textContent).not.toMatch(/\b(local|api)\b/)
   })
 
   it('[AUTOMATED] Criterion 0 - shows provider name • modelName with session-scoped model', async () => {
+    await setSettingsState({ settings: { 'display.showProviderName': 'true' } })
     await setConfigState({
       providers: [
         {
@@ -967,8 +993,8 @@ describe('ProviderSelector search mode (AC 0-5)', () => {
     })
     renderProviderSelector()
 
-    // Click the trigger button to open
-    const triggerBtn = screen.getAllByRole('button').find((b) => b.textContent?.includes('OpenAI'))
+    // Click the trigger button to open (the provider name is hidden by default)
+    const triggerBtn = screen.getAllByRole('button')[0]
     expect(triggerBtn).toBeTruthy()
     await user.click(triggerBtn!)
     expect(screen.queryByPlaceholderText('Search models...')).toBeTruthy()

@@ -29,6 +29,7 @@ import { shouldCaptureMessageSearchShortcut } from './message-search-shortcut'
 
 import { groupMessages, type DisplayItem } from './groupMessages.js'
 import { FEED_REVEAL_EVENT, AUTOSCROLL_REARM_EVENT } from './feed-window'
+import { clearDraft } from '../../lib/draft-storage'
 import { usePromptHistory } from '../../hooks/usePromptHistory.js'
 import { useAutoScroll } from '@/hooks/useAutoScroll.ts'
 import { useViewport } from '../../hooks/useViewport'
@@ -301,7 +302,7 @@ export function PlanPanel({
     setInput('')
     setAttachments([])
     if (session?.id) {
-      localStorage.removeItem(`openfox:draft:${session.id}`)
+      clearDraft(session.id)
     }
   }
 

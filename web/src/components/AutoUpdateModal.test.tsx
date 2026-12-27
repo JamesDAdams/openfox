@@ -17,39 +17,25 @@ vi.stubGlobal('fetch', mockFetch)
 import { AutoUpdateModal } from './AutoUpdateModal'
 
 const VERSION_INFO = { current: '2.0.110', latest: '2.0.111' } as const
-const STALE_CHECK = {
-  current: '2.0.110',
-  latest: '2.0.111',
-  isUpdateAvailable: true,
-  isService: true,
-}
 
-function mockUpdateSuccess(isService: boolean, version = '2.0.111'): void {
+function mockUpdateSuccess(version = '2.0.111'): void {
   mockAuthFetch.mockResolvedValueOnce({
     ok: true,
-    json: () => Promise.resolve({ success: true, version, isService }),
+    json: () => Promise.resolve({ success: true, version }),
   })
 }
 
-function mockRestartSuccess(): void {
+function mockUpdateFailure(error = 'npm install failed'): void {
   mockAuthFetch.mockResolvedValueOnce({
     ok: true,
-    json: () => Promise.resolve({ success: true }),
-  })
-}
-
-function mockRestartHttpError(status = 500): void {
-  mockAuthFetch.mockResolvedValueOnce({
-    ok: false,
-    status,
-    json: () => Promise.resolve({ error: 'restart failed' }),
+    json: () => Promise.resolve({ success: false, error }),
   })
 }
 
 function mockCheckCurrent(current: string, latest = '2.0.111'): void {
   mockFetch.mockResolvedValueOnce({
     ok: true,
-    json: () => Promise.resolve({ current, latest, isUpdateAvailable: current !== latest, isService: true }),
+    json: () => Promise.resolve({ current, latest, isUpdateAvailable: current !== latest }),
   })
 }
 
@@ -60,26 +46,15 @@ function mockCheckRejected(): void {
 function mockCheckAlways(current: string): void {
   mockFetch.mockResolvedValue({
     ok: true,
-    json: () => Promise.resolve({ ...STALE_CHECK, current }),
+    json: () => Promise.resolve({ current, latest: '2.0.111', isUpdateAvailable: current !== '2.0.111' }),
   })
 }
 
-function mockCheckService(isService: boolean): void {
+function mockCheckAvailable(): void {
   mockFetch.mockResolvedValueOnce({
     ok: true,
-    json: () => Promise.resolve({ current: '2.0.110', latest: '2.0.111', isUpdateAvailable: true, isService }),
+    json: () => Promise.resolve({ current: '2.0.110', latest: '2.0.111', isUpdateAvailable: true }),
   })
-}
-
-// Deferred variant of the update POST so tests can toggle the checkbox while
-// the update is still downloading, then resolve it.
-function mockUpdateDeferred(isService = true, version = '2.0.111'): { resolve: () => void } {
-  let resolve!: () => void
-  const promise = new Promise<unknown>((res) => {
-    resolve = () => res({ ok: true, json: () => Promise.resolve({ success: true, version, isService }) })
-  })
-  mockAuthFetch.mockImplementationOnce(() => promise)
-  return { resolve }
 }
 
 type ModalProps = {
@@ -94,9 +69,8 @@ type ModalProps = {
 const mountedRoots: Array<ReturnType<typeof createRoot>> = []
 
 // Drain the microtask queue so promise chains inside the component (the
-// open-time /check fetch, deferred update POSTs) settle deterministically
-// inside act(). Bounded — generous enough that a mount path with a few more
-// awaits still converges — and timer-mode agnostic (microtasks always run).
+// open-time /check fetch) settle deterministically inside act(). Bounded and
+// timer-mode agnostic (microtasks always run).
 async function drainMicrotasks(): Promise<void> {
   for (let i = 0; i < 25; i++) {
     await Promise.resolve()
@@ -110,9 +84,6 @@ function renderModal(
   document.body.appendChild(container)
   const root = createRoot(container)
   mountedRoots.push(root)
-  // Rendering is async so the open-time /check fetch (which drives the
-  // service-mode checkbox) settles inside act(), under both real and fake
-  // timers.
   return act(async () => {
     root.render(
       <AutoUpdateModal
@@ -142,18 +113,6 @@ function clickButton(_container: HTMLElement, label: string): void {
   })
 }
 
-function findCheckbox(): HTMLInputElement | null {
-  return document.querySelector('input[type="checkbox"]')
-}
-
-function clickCheckbox(): void {
-  const cb = findCheckbox()
-  if (!cb) throw new Error('Checkbox not found')
-  act(() => {
-    cb.click()
-  })
-}
-
 function bodyText(): string {
   return document.body.textContent ?? ''
 }
@@ -177,47 +136,10 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-describe('AutoUpdateModal — restart-after-update flow', () => {
-  it('service mode: update succeeds without auto-restart and shows Restart OpenFox now + Later', async () => {
-    mockCheckService(true)
-    mockUpdateSuccess(true)
-    const onClose = vi.fn()
-    const { container } = await renderModal({ onClose })
-
-    clickButton(container, 'Update OpenFox')
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-
-    expect(mockAuthFetch.mock.calls.map((c) => c[0])).toEqual(['/api/auto-update'])
-    expect(mockAuthFetch).toHaveBeenCalledTimes(1)
-    expect(bodyText()).toContain('Restart OpenFox now')
-    expect(bodyText()).toContain('Later')
-  })
-
-  it('non-service mode: no restart button, manual instruction + Close preserved', async () => {
-    mockCheckService(false)
-    mockUpdateSuccess(false)
-    const onClose = vi.fn()
-    const { container } = await renderModal({ onClose })
-
-    clickButton(container, 'Update OpenFox')
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-
-    expect(bodyText()).not.toContain('Restart OpenFox now')
-    expect(bodyText()).toContain('Please restart OpenFox')
-    expect(bodyText()).toContain('Close')
-
-    clickButton(container, 'Close')
-    expect(onClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('clicking Restart OpenFox now: calls /restart, polls /check, triggers reload when current matches installed version', async () => {
+describe('AutoUpdateModal — update restarts the server by itself', () => {
+  it('after a successful update: waits for the new version to answer and reloads, never posting /restart', async () => {
     vi.useFakeTimers()
-    mockUpdateSuccess(true)
-    mockRestartSuccess()
+    mockUpdateSuccess()
     mockCheckCurrent('2.0.110')
     mockCheckRejected()
     mockCheckCurrent('2.0.111', '2.0.111')
@@ -230,13 +152,38 @@ describe('AutoUpdateModal — restart-after-update flow', () => {
       await vi.advanceTimersByTimeAsync(0)
     })
 
-    clickButton(container, 'Restart OpenFox now')
+    expect(bodyText()).toContain('Restarting')
+    expect(mockAuthFetch.mock.calls.map((c) => c[0])).toEqual(['/api/auto-update'])
+
+    for (let i = 0; i < 3; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000)
+      })
+    }
+
+    expect(reloadMock).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem('update_pending')).toBe('true')
+    expect(localStorage.getItem('openfox_updated_to')).toBe('2.0.111')
+
+    vi.useRealTimers()
+  })
+
+  it('keeps polling through the down window and reloads once the new version is live', async () => {
+    vi.useFakeTimers()
+    mockUpdateSuccess()
+    mockCheckRejected()
+    mockCheckRejected()
+    mockCheckCurrent('2.0.111', '2.0.111')
+
+    const reloadMock = (window.location as unknown as { reload: () => void }).reload
+    const { container } = await renderModal()
+
+    clickButton(container, 'Update OpenFox')
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0)
     })
 
-    expect(mockAuthFetch.mock.calls.map((c) => c[0])).toContain('/api/auto-update/restart')
-    expect(mockAuthFetch.mock.calls.filter((c) => c[0] === '/api/auto-update/restart')).toHaveLength(1)
+    expect(reloadMock).not.toHaveBeenCalled()
     expect(bodyText()).toContain('Restarting')
 
     for (let i = 0; i < 3; i++) {
@@ -249,45 +196,15 @@ describe('AutoUpdateModal — restart-after-update flow', () => {
     vi.useRealTimers()
   })
 
-  it('clicking Restart OpenFox now with explicit HTTP error on POST /restart still enters polling state', async () => {
-    vi.useFakeTimers()
-    mockUpdateSuccess(true)
-    mockRestartHttpError()
-    mockCheckAlways('2.0.110')
-
-    const reloadMock = (window.location as unknown as { reload: () => void }).reload
-    const { container } = await renderModal()
-
-    clickButton(container, 'Update OpenFox')
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0)
-    })
-
-    clickButton(container, 'Restart OpenFox now')
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000)
-    })
-
-    expect(mockFetch.mock.calls.length).toBeGreaterThan(0)
-    expect(reloadMock).not.toHaveBeenCalled()
-    vi.useRealTimers()
-  })
-
   it('timeout (30s) on polling: no reload, fallback message and Close visible', async () => {
     vi.useFakeTimers()
-    mockUpdateSuccess(true)
-    mockRestartSuccess()
+    mockUpdateSuccess()
     mockCheckAlways('2.0.110')
 
     const reloadMock = (window.location as unknown as { reload: () => void }).reload
-    const { container, root } = await renderModal({ onClose: vi.fn() })
+    const { container } = await renderModal({ onClose: vi.fn() })
 
     clickButton(container, 'Update OpenFox')
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0)
-    })
-
-    clickButton(container, 'Restart OpenFox now')
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0)
     })
@@ -300,27 +217,17 @@ describe('AutoUpdateModal — restart-after-update flow', () => {
     expect(bodyText().toLowerCase()).toContain('could not')
     expect(bodyText()).toContain('Close')
 
-    await act(async () => {
-      root.unmount()
-    })
-
     vi.useRealTimers()
   })
 
   it('polling and timers are cleaned up on unmount', async () => {
     vi.useFakeTimers()
-    mockUpdateSuccess(true)
-    mockRestartSuccess()
+    mockUpdateSuccess()
     mockCheckAlways('2.0.110')
 
     const { container, root } = await renderModal()
 
     clickButton(container, 'Update OpenFox')
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0)
-    })
-
-    clickButton(container, 'Restart OpenFox now')
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0)
     })
@@ -340,143 +247,23 @@ describe('AutoUpdateModal — restart-after-update flow', () => {
     vi.useRealTimers()
   })
 
-  it('service mode: renders the auto-restart checkbox, default unchecked', async () => {
-    mockCheckService(true)
-    await renderModal()
-
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-
-    const cb = findCheckbox()
-    expect(cb).toBeTruthy()
-    expect(cb!.checked).toBe(false)
-    expect(bodyText()).toContain('Auto-restart once update is done')
-  })
-
-  it('non-service mode: renders no auto-restart checkbox', async () => {
-    mockCheckService(false)
-    await renderModal()
-
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-
-    expect(findCheckbox()).toBeNull()
-    expect(bodyText()).not.toContain('Auto-restart once update is done')
-  })
-
-  it('checked before update: auto-restarts after the update finishes, no click needed, and marks the update applied before reload', async () => {
-    vi.useFakeTimers()
-    mockCheckService(true)
-    mockUpdateSuccess(true)
-    mockRestartSuccess()
-    mockCheckCurrent('2.0.110')
-    mockCheckRejected()
-    mockCheckCurrent('2.0.111', '2.0.111')
-    localStorage.setItem('openfox_last_version', '2.0.110')
-
-    const reloadMock = (window.location as unknown as { reload: () => void }).reload
+  it('a failed update shows the error and the manual command, no restart polling', async () => {
+    mockCheckAvailable()
+    mockUpdateFailure('npm install failed')
     const { container } = await renderModal()
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0)
-    })
-
-    clickCheckbox()
-    clickButton(container, 'Update OpenFox')
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0)
-    })
-
-    // Went straight to restarting — no "Restart OpenFox now" click required.
-    expect(bodyText()).toContain('Restarting')
-    expect(bodyText()).not.toContain('Restart OpenFox now')
-    expect(mockAuthFetch.mock.calls.map((c) => c[0])).toContain('/api/auto-update/restart')
-
-    for (let i = 0; i < 3; i++) {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_000)
-      })
-    }
-
-    expect(reloadMock).toHaveBeenCalledTimes(1)
-    // Truthful announcement: the applied-version flags are set only at reload.
-    expect(localStorage.getItem('update_pending')).toBe('true')
-    expect(localStorage.getItem('openfox_updated_to')).toBe('2.0.111')
-    // The pre-update version is pinned as the changelog trim boundary.
-    expect(localStorage.getItem('openfox_previous_version')).toBe('2.0.110')
-
-    vi.useRealTimers()
-  })
-
-  it('checkbox stays visible while updating and a mid-update toggle is honored (live read)', async () => {
-    vi.useFakeTimers()
-    mockCheckService(true)
-    const deferred = mockUpdateDeferred()
-    mockRestartSuccess()
-    mockCheckCurrent('2.0.110')
-    mockCheckRejected()
-    mockCheckCurrent('2.0.111', '2.0.111')
-
-    const reloadMock = (window.location as unknown as { reload: () => void }).reload
-    const { container } = await renderModal()
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0)
-    })
-
-    clickButton(container, 'Update OpenFox')
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0)
-    })
-
-    // The download is in flight; the checkbox must still be there and live.
-    expect(bodyText()).toContain('Updating')
-    expect(findCheckbox()).toBeTruthy()
-
-    clickCheckbox()
-    await act(async () => {
-      deferred.resolve()
-    })
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0)
-    })
-
-    expect(mockAuthFetch.mock.calls.map((c) => c[0])).toContain('/api/auto-update/restart')
-    expect(bodyText()).toContain('Restarting')
-
-    for (let i = 0; i < 3; i++) {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_000)
-      })
-    }
-
-    expect(reloadMock).toHaveBeenCalledTimes(1)
-    expect(localStorage.getItem('openfox_updated_to')).toBe('2.0.111')
-
-    vi.useRealTimers()
-  })
-
-  it('choosing Later leaves the update unmarked (no false success banner)', async () => {
-    mockCheckService(true)
-    mockUpdateSuccess(true)
-    const { container } = await renderModal({ onClose: vi.fn() })
-
     clickButton(container, 'Update OpenFox')
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
 
-    expect(bodyText()).toContain('Restart OpenFox now')
-    clickButton(container, 'Later')
-
-    expect(localStorage.getItem('update_pending')).toBeNull()
-    expect(localStorage.getItem('openfox_updated_to')).toBeNull()
+    expect(bodyText()).toContain('npm install failed')
+    expect(bodyText()).toContain('openfox update')
+    expect(bodyText()).not.toContain('Restarting')
   })
 
   it('re-checks with force=true on open so a stale prop never wins over a fresh answer', async () => {
-    mockCheckService(false)
+    mockCheckAvailable()
     await renderModal()
 
     const urls = mockFetch.mock.calls.map((c) => String(c[0]))
@@ -486,8 +273,7 @@ describe('AutoUpdateModal — restart-after-update flow', () => {
   it('fresh check reporting current == latest: states up to date and hides the update button', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
-      json: () =>
-        Promise.resolve({ current: '2.0.111', latest: '2.0.111', isUpdateAvailable: false, isService: false }),
+      json: () => Promise.resolve({ current: '2.0.111', latest: '2.0.111', isUpdateAvailable: false }),
     })
     await renderModal({ versionInfo: { current: '2.0.110', latest: '2.0.111' } })
 
@@ -503,8 +289,7 @@ describe('AutoUpdateModal — restart-after-update flow', () => {
   it('shows a "could not check" label instead of the running version when latest is unknown', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
-      json: () =>
-        Promise.resolve({ current: '2.0.110', latest: 'unknown', isUpdateAvailable: false, isService: false }),
+      json: () => Promise.resolve({ current: '2.0.110', latest: 'unknown', isUpdateAvailable: false }),
     })
     await renderModal()
 
@@ -517,7 +302,7 @@ describe('AutoUpdateModal — restart-after-update flow', () => {
   })
 
   it('renders pre-release warning and backup notice when channel is pre-release', async () => {
-    mockCheckService(false)
+    mockCheckAvailable()
     await renderModal({ channel: 'pre-release' })
 
     expect(bodyText()).toContain('Pre-release channel')

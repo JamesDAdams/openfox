@@ -373,23 +373,40 @@ export function DisplayTab() {
 
 const FONT_PREVIEW_TEXT = '~/project \ue0b0 git status \u2713 \u2717 \u2192 0123 iIlL1 |\u2500\u2524'
 
+function SettingCheckbox({
+  label,
+  description,
+  checked,
+  onChange,
+}: {
+  label: Translation
+  description: Translation
+  checked: boolean
+  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void
+}) {
+  const t = useT()
+  return (
+    <label className="flex items-start justify-between gap-3 cursor-pointer">
+      <span className="flex-1 min-w-0">
+        <span className="block text-sm text-text-primary font-medium">{t(label)}</span>
+        <span className="block text-xs text-text-muted mt-0.5">{t(description)}</span>
+      </span>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={onChange}
+        className="mt-1 h-4 w-4 rounded border-border text-accent-primary focus:ring-accent-primary"
+      />
+    </label>
+  )
+}
+
 function ModelSelectorEditor() {
   const t = useT()
   const savedHeight = useSetting(SETTINGS_KEYS.DISPLAY_MODEL_SELECTOR_HEIGHT, 'default')
   const savedCollapse = useSetting(SETTINGS_KEYS.DISPLAY_COLLAPSE_PROVIDERS_BY_DEFAULT, 'false')
   const savedCollapseFavorites = useSetting(SETTINGS_KEYS.DISPLAY_COLLAPSE_FAVORITES_BY_DEFAULT, 'false')
-
-  const handleHeightChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    setSetting(SETTINGS_KEYS.DISPLAY_MODEL_SELECTOR_HEIGHT, e.target.value)
-  }
-
-  const handleCollapseChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSetting(SETTINGS_KEYS.DISPLAY_COLLAPSE_PROVIDERS_BY_DEFAULT, String(e.target.checked))
-  }
-
-  const handleCollapseFavoritesChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSetting(SETTINGS_KEYS.DISPLAY_COLLAPSE_FAVORITES_BY_DEFAULT, String(e.target.checked))
-  }
+  const savedShowProviderName = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_PROVIDER_NAME, 'false')
 
   return (
     <div className="space-y-4">
@@ -407,7 +424,7 @@ function ModelSelectorEditor() {
         </div>
         <select
           value={savedHeight.value}
-          onChange={handleHeightChange}
+          onChange={(e) => setSetting(SETTINGS_KEYS.DISPLAY_MODEL_SELECTOR_HEIGHT, e.target.value)}
           className="px-2 py-1 text-sm text-text-primary bg-bg-tertiary border border-border rounded focus:outline-none focus:ring-2 focus:ring-accent-primary/50 focus:border-accent-primary"
         >
           <option value="default">{t({ en: 'Default', fr: 'Par défaut' })}</option>
@@ -415,45 +432,38 @@ function ModelSelectorEditor() {
         </select>
       </label>
 
-      <label className="flex items-start justify-between gap-3 cursor-pointer">
-        <div className="flex-1 min-w-0">
-          <div className="text-sm text-text-primary font-medium">
-            {t({ en: 'Collapse favorites by default', fr: 'Replier les favoris par défaut' })}
-          </div>
-          <div className="text-xs text-text-muted mt-0.5">
-            {t({
-              en: 'Start with the favorites section collapsed when opening the model selector.',
-              fr: 'Démarrez avec la section des favoris repliée à l’ouverture du sélecteur de modèles.',
-            })}
-          </div>
-        </div>
-        <input
-          type="checkbox"
-          checked={savedCollapseFavorites.value === 'true'}
-          onChange={handleCollapseFavoritesChange}
-          className="mt-1 h-4 w-4 rounded border-border text-accent-primary focus:ring-accent-primary"
-        />
-      </label>
+      <SettingCheckbox
+        label={{
+          en: 'Show provider name next to the model',
+          fr: 'Afficher le nom du fournisseur à côté du modèle',
+        }}
+        description={{
+          en: 'Prefix the model name with the provider in the chat composer, e.g. "OpenCode Go • deepseek v4.1".',
+          fr: 'Préfixe le nom du modèle avec le fournisseur dans la zone de saisie, ex. « OpenCode Go • deepseek v4.1 ».',
+        }}
+        checked={savedShowProviderName.value === 'true'}
+        onChange={(e) => setSetting(SETTINGS_KEYS.DISPLAY_SHOW_PROVIDER_NAME, String(e.target.checked))}
+      />
 
-      <label className="flex items-start justify-between gap-3 cursor-pointer">
-        <div className="flex-1 min-w-0">
-          <div className="text-sm text-text-primary font-medium">
-            {t({ en: 'Collapse providers by default', fr: 'Replier les fournisseurs par défaut' })}
-          </div>
-          <div className="text-xs text-text-muted mt-0.5">
-            {t({
-              en: 'Start with provider lists collapsed when opening the model selector.',
-              fr: 'Démarrez avec les listes de fournisseurs repliées à l’ouverture du sélecteur de modèles.',
-            })}
-          </div>
-        </div>
-        <input
-          type="checkbox"
-          checked={savedCollapse.value === 'true'}
-          onChange={handleCollapseChange}
-          className="mt-1 h-4 w-4 rounded border-border text-accent-primary focus:ring-accent-primary"
-        />
-      </label>
+      <SettingCheckbox
+        label={{ en: 'Collapse favorites by default', fr: 'Replier les favoris par défaut' }}
+        description={{
+          en: 'Start with the favorites section collapsed when opening the model selector.',
+          fr: 'Démarrez avec la section des favoris repliée à l’ouverture du sélecteur de modèles.',
+        }}
+        checked={savedCollapseFavorites.value === 'true'}
+        onChange={(e) => setSetting(SETTINGS_KEYS.DISPLAY_COLLAPSE_FAVORITES_BY_DEFAULT, String(e.target.checked))}
+      />
+
+      <SettingCheckbox
+        label={{ en: 'Collapse providers by default', fr: 'Replier les fournisseurs par défaut' }}
+        description={{
+          en: 'Start with provider lists collapsed when opening the model selector.',
+          fr: 'Démarrez avec les listes de fournisseurs repliées à l’ouverture du sélecteur de modèles.',
+        }}
+        checked={savedCollapse.value === 'true'}
+        onChange={(e) => setSetting(SETTINGS_KEYS.DISPLAY_COLLAPSE_PROVIDERS_BY_DEFAULT, String(e.target.checked))}
+      />
     </div>
   )
 }
