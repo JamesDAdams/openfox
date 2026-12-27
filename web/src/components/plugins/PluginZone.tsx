@@ -32,14 +32,103 @@ function contentFromResult(result: unknown): DeclarativeNode | undefined {
  * context so the plugin can render per-context (e.g. per provider) content. The
  * RPC is re-called on `refreshMs` while the contribution stays mounted; a
  * failing call keeps the last rendered content.
+ *
+ * Results are cached by plugin + method + item + context key, so a remount (the
+ * edge-peek sidebar collapsing/unmounting between hovers) renders its first
+ * paint synchronously from cache instead of waiting for the RPC round-trip.
  */
+const contentCache = new Map<string, DeclarativeNode>()
+const prewarmInFlight = new Set<string>()
+
+function contentCacheKey(pluginId: string, method: string, itemId: string, context: PluginActionContext): string {
+  const parts = [
+    pluginId,
+    method,
+    itemId,
+    contextString(context, 'workdir') ?? '',
+    contextString(context, 'sessionId') ?? '',
+    contextString(context, 'projectId') ?? '',
+    contextString(context, 'providerId') ?? '',
+    contextString(context, 'modelId') ?? '',
+    contextString(context, 'tabId') ?? '',
+    contextString(context, 'projectName') ?? '',
+  ]
+  return parts.join('\u0000')
+}
+
+export function clearContentSourceCache(): void {
+  contentCache.clear()
+  prewarmInFlight.clear()
+}
+
+/**
+ * Fetch a zone's contentSource RPCs ahead of mount so a collapsed/unmounted
+ * zone (edge-peek sidebar) renders on its very first paint instead of blanking
+ * while the RPC resolves.
+ */
+export function prewarmZoneContent(
+  zoneId: PluginZoneId,
+  context: PluginActionContext,
+  contributions: { overrides?: PluginUiOverride[]; components?: PluginUiComponent[] },
+): void {
+  const items = [
+    ...(contributions.overrides ?? []).filter((o) => o.zone === zoneId),
+    ...(contributions.components ?? []).filter((c) => c.zone === zoneId),
+  ]
+  for (const item of items) {
+    if (!item.contentSource || !item.pluginId) continue
+    const { method } = item.contentSource
+    const key = contentCacheKey(item.pluginId, method, item.id, context)
+    if (contentCache.has(key) || prewarmInFlight.has(key)) continue
+    prewarmInFlight.add(key)
+    const params: Record<string, unknown> = { contributionId: item.id }
+    const workdir = contextString(context, 'workdir')
+    const sessionId = contextString(context, 'sessionId')
+    const projectId = contextString(context, 'projectId')
+    if (workdir) params['workdir'] = workdir
+    for (const k of ['providerId', 'modelId', 'tabId', 'projectName'] as const) {
+      const v = contextString(context, k)
+      if (v) params[k] = v
+    }
+    void invokePluginRpc(item.pluginId, method, params, {
+      ...(sessionId ? { sessionId } : {}),
+      ...(workdir ? { workdir } : {}),
+      ...(projectId ? { projectId } : {}),
+    })
+      .then((result) => {
+        const node = contentFromResult(result)
+        if (node !== undefined) contentCache.set(key, node)
+      })
+      .catch(() => undefined)
+      .finally(() => prewarmInFlight.delete(key))
+  }
+}
+
+/**
+ * Prewarm the RPC contentSources of `zones` while they are unmounted (collapsed
+ * sidebar), keyed by the same context the mounted zone will read. The effect
+ * re-fires when the key inputs change, so switching session/workdir warms the
+ * new context instead of reusing the old one.
+ */
+export function usePrewarmZoneContent(
+  zones: PluginZoneId[],
+  context: PluginActionContext,
+  contributions: { overrides?: PluginUiOverride[]; components?: PluginUiComponent[] },
+): void {
+  const contextKey = contentCacheKey('', '', '', context)
+  const zonesKey = zones.join(',')
+  useEffect(() => {
+    for (const zone of zonesKey.split(',') as PluginZoneId[]) prewarmZoneContent(zone, context, contributions)
+    // `contextKey` captures the context identity (workdir/session/project/zone params).
+  }, [zonesKey, contextKey, contributions])
+}
+
 function useContentSource(
   source: PluginUiContentSource | undefined,
   pluginId: string | undefined,
   itemId: string,
   context: PluginActionContext,
 ): DeclarativeNode | undefined {
-  const [content, setContent] = useState<DeclarativeNode | undefined>(undefined)
   const method = source?.method
   const refreshMs = source?.refreshMs
   const providerId = contextString(context, 'providerId')
@@ -49,6 +138,11 @@ function useContentSource(
   const workdir = contextString(context, 'workdir')
   const projectId = contextString(context, 'projectId')
   const projectName = contextString(context, 'projectName')
+  const cacheKey = pluginId && method ? contentCacheKey(pluginId, method, itemId, context) : ''
+
+  const [content, setContent] = useState<DeclarativeNode | undefined>(() =>
+    cacheKey ? contentCache.get(cacheKey) : undefined,
+  )
 
   useEffect(() => {
     if (!pluginId || pluginId === 'unknown' || !method) {
@@ -63,6 +157,11 @@ function useContentSource(
     if (workdir) params['workdir'] = workdir
     if (projectName) params['projectName'] = projectName
 
+    // Adopt the cached node for this exact key; if the key has none, clear any
+    // stale node from the previous workdir so it never leaks across contexts.
+    const cached = contentCache.get(cacheKey)
+    setContent(cached)
+
     const load = async () => {
       try {
         const result = await invokePluginRpc(pluginId, method, params, {
@@ -72,7 +171,10 @@ function useContentSource(
         })
         if (cancelled) return
         const node = contentFromResult(result)
-        if (node !== undefined) setContent(node)
+        if (node !== undefined) {
+          contentCache.set(cacheKey, node)
+          setContent(node)
+        }
       } catch {
         // Keep the last rendered content — a failing source must not blank the zone.
       }
@@ -89,7 +191,20 @@ function useContentSource(
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [pluginId, method, itemId, refreshMs, providerId, modelId, tabId, sessionId, workdir, projectId, projectName])
+  }, [
+    pluginId,
+    method,
+    itemId,
+    refreshMs,
+    providerId,
+    modelId,
+    tabId,
+    sessionId,
+    workdir,
+    projectId,
+    projectName,
+    cacheKey,
+  ])
 
   return content
 }

@@ -1,6 +1,7 @@
 import { ScrollArea } from '../shared/ScrollArea'
 import { ResizeHandle } from '../shared/ResizeHandle'
-import { PluginZone } from '../plugins/PluginZone'
+import { PluginZone, usePrewarmZoneContent } from '../plugins/PluginZone'
+import { usePlugins } from '../../hooks/usePlugins'
 import type { ReactNode } from 'react'
 import { useEffect } from 'react'
 import { useScopedPaneState } from '../../stores/session/session-scope'
@@ -45,6 +46,17 @@ export function SessionLayout({
   }, [rightSidebarWidth])
 
   const edgePeek = useEdgePeek('right', !criteriaSidebarOpen && !criteriaSidebarOverlay)
+
+  const { contributions: pluginContributions } = usePlugins()
+  const sidebarWorkdir = session?.workspace ?? session?.workdir
+  const sidebarContext = {
+    workdir: sidebarWorkdir,
+    sessionId: session?.id,
+    projectId: session?.projectId,
+  }
+  // Warm the sidebar zones' contentSources while the sidebar is collapsed so
+  // the very first edge-peek hover paints the plugin cards, not the fallback.
+  usePrewarmZoneContent(['session.sidebar.git', 'session.sidebar.devserver'], sidebarContext, pluginContributions)
 
   return (
     <div className="relative h-full overflow-hidden">

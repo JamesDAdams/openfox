@@ -318,18 +318,36 @@ export async function ensureWorkspace(
 
   const config = await loadWorkspaceConfig(projectDir)
   if (config?.setup && config.setup.length > 0) {
-    for (const cmd of config.setup) {
-      logger.info('Running workspace setup command', { command: cmd, cwd: wsPath })
-      try {
-        const { resolveProxyEnv } = await import('../utils/proxy-env.js')
-        execSync(cmd, { cwd: wsPath, stdio: 'inherit', env: { ...process.env, ...(await resolveProxyEnv()) } })
-      } catch (err) {
-        logger.warn('Workspace setup command failed', { command: cmd, error: String(err) })
-      }
-    }
+    await runWorkspaceSetup(projectDir, [wsPath])
   }
 
   return { path: wsPath, name }
+}
+
+/**
+ * Run the workspace setup commands in every directory that owns a package
+ * (each sub-repo for a multi-repo workspace, the workspace itself otherwise).
+ * Each dir's own `.openfox/workspace.json` wins, falling back to the project
+ * root recipe. A failing command only logs — one broken repo must not abort
+ * provisioning.
+ */
+export async function runWorkspaceSetup(projectDir: string, dirs: string[]): Promise<void> {
+  if (dirs.length === 0) return
+  const rootConfig = await loadWorkspaceConfig(projectDir)
+  const { resolveProxyEnv } = await import('../utils/proxy-env.js')
+  const env = { ...process.env, ...(await resolveProxyEnv()) }
+  for (const cwd of dirs) {
+    const ownConfig = await loadWorkspaceConfig(cwd)
+    const setup = ownConfig?.setup?.length ? ownConfig.setup : (rootConfig?.setup ?? [])
+    for (const cmd of setup) {
+      logger.info('Running workspace setup command', { command: cmd, cwd })
+      try {
+        execSync(cmd, { cwd, stdio: 'inherit', env })
+      } catch (err) {
+        logger.warn('Workspace setup command failed', { command: cmd, cwd, error: String(err) })
+      }
+    }
+  }
 }
 
 export async function deleteWorkspace(projectName: string, name: string, projectDir: string): Promise<void> {

@@ -459,3 +459,43 @@ describe('deleteWorkspace', () => {
     )
   })
 })
+
+describe('runWorkspaceSetup', () => {
+  it('runs each setup command inside every target sub-repo, ignoring a failure', async () => {
+    const { execSync } = await import('node:child_process')
+    const { runWorkspaceSetup } = await import('./workspace.js')
+    vi.mocked(loadWorkspaceConfig).mockImplementation(async (dir: string) => {
+      if (dir === '/project') return { setup: ['npm install --prefer-offline'] }
+      return null
+    })
+    vi.mocked(execSync).mockReset()
+    vi.mocked(execSync)
+      .mockReturnValueOnce(Buffer.from('') as any)
+      .mockImplementationOnce(() => {
+        throw new Error('boom')
+      })
+
+    await runWorkspaceSetup('/project', ['/ws/backend', '/ws/frontend'])
+    expect(execSync).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(execSync).mock.calls[0]?.[1]).toMatchObject({ cwd: '/ws/backend' })
+    expect(vi.mocked(execSync).mock.calls[1]?.[1]).toMatchObject({ cwd: '/ws/frontend' })
+  })
+
+  it('prefers the sub-repo own recipe over the project root setup', async () => {
+    const { execSync } = await import('node:child_process')
+    const { runWorkspaceSetup } = await import('./workspace.js')
+    vi.mocked(loadWorkspaceConfig).mockImplementation(async (dir: string) => {
+      if (dir === '/project') return { setup: ['root-cmd'] }
+      if (dir === '/ws/backend') return { setup: ['backend-cmd'] }
+      return null
+    })
+    vi.mocked(execSync).mockReset()
+    vi.mocked(execSync).mockReturnValue(Buffer.from('') as any)
+
+    await runWorkspaceSetup('/project', ['/ws/backend', '/ws/frontend'])
+    expect(vi.mocked(execSync).mock.calls.map((c) => [c[0], (c[1] as any)?.cwd])).toEqual([
+      ['backend-cmd', '/ws/backend'],
+      ['root-cmd', '/ws/frontend'],
+    ])
+  })
+})

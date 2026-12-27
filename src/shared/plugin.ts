@@ -654,6 +654,18 @@ export interface PluginVcsProvider {
   getDiffFiles(context: PluginVcsContext): Promise<PluginVcsDiffFile[]>
   getBranch?(context: PluginVcsContext): Promise<string | null>
   formatModifiedFiles?(files: PluginVcsDiffFile[], context: PluginVcsContext): Promise<string> | string
+  /** Optional workspace lifecycle. When provided, the host delegates workspace
+   * provisioning to the provider instead of the mono-repo `--shared` clone. */
+  supportsWorkspaces?(context: PluginVcsContext): Promise<boolean> | boolean
+  workspaceExists?(context: PluginVcsContext, args: { wsPath: string }): Promise<boolean> | boolean
+  createWorkspace?(
+    context: PluginVcsContext,
+    args: { wsPath: string; branch?: string; sourceBranch?: string },
+  ): Promise<{ handled: boolean; setupDirs?: string[] }> | { handled: boolean; setupDirs?: string[] }
+  applyWorkspaceBranch?(
+    context: PluginVcsContext,
+    args: { wsPath: string; branch: string; sourceBranch?: string },
+  ): Promise<void>
 }
 
 export interface PluginContributionSummary {

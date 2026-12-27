@@ -766,12 +766,25 @@ registry.registerVcsProvider({
   formatModifiedFiles: (files, context) => {
     return files.map((f) => `- ${f.path} (${f.status})`).join('\n')
   },
+  // Optional workspace lifecycle — lets a multi-repo provider own workspace
+  // provisioning instead of the core's mono-repo `git clone --shared`.
+  supportsWorkspaces: async (context) => isMultiRepo(context.workdir),
+  workspaceExists: async (context, { wsPath }) => existsSync(join(wsPath, '.openfox/openfox-multi-repo.json')),
+  createWorkspace: async (context, { wsPath, branch, sourceBranch }) => {
+    // clone each configured sub-repo into <wsPath>/<relativePath>; return the
+    // dirs the workspace setup commands should run in
+    return { handled: true, setupDirs: [join(wsPath, 'backend'), join(wsPath, 'frontend')] }
+  },
+  applyWorkspaceBranch: async (context, { wsPath, branch, sourceBranch }) => {
+    // checkout/create `branch` in every sub-repo + the workspace root
+  },
 })
 ```
 
 - VCS providers override or customize the source control layer (Git diffs, file modifications in `{{modifiedFiles}}`, branch resolution in WebSocket and UI).
 - When a registered VCS provider returns `true` from `detect()`, OpenFox delegates `getDiffFiles()`, `getBranch()`, and `formatModifiedFiles()` to it.
 - If no VCS provider matches or if an error occurs, OpenFox automatically falls back to standard mono-repo Git behavior.
+- **Workspace lifecycle**: the host resolves the active provider for the project root (`findActiveVcsProvider({ workdir: projectDir })`). When it exposes `supportsWorkspaces()` → `true`, `workspaceExists()`, `createWorkspace()` and `applyWorkspaceBranch()` replace the core's mono-repo clone/branch logic. `createWorkspace` returns `{ handled, setupDirs? }`; when handled, `.openfox/workspace.json` `setup` commands run in each of `setupDirs` (falling back to the workspace root) instead of only the root. The project root must still be a Git repository.
 
 ### Context API
 

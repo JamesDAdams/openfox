@@ -67,6 +67,7 @@ vi.mock('../settings/ProjectSettingsModal', () => ({
 
 vi.mock('../plugins/PluginZone', () => ({
   PluginZone: ({ children }: { children: ReactNode }) => <>{children}</>,
+  usePrewarmZoneContent: () => {},
 }))
 
 vi.mock('../plugins/PluginBadges', () => ({

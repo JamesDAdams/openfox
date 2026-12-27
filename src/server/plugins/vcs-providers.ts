@@ -66,6 +66,50 @@ export async function findActiveVcsProvider(
   return null
 }
 
+/** True when the active provider owns workspace lifecycle for this project
+ * (multi-repo style). The host then delegates instead of doing a mono-repo clone. */
+export async function providerSupportsWorkspaces(context: PluginVcsContext): Promise<PluginVcsProvider | null> {
+  const provider = await findActiveVcsProvider(context)
+  if (!provider || typeof provider.supportsWorkspaces !== 'function') return null
+  try {
+    return (await provider.supportsWorkspaces(context)) ? provider : null
+  } catch {
+    return null
+  }
+}
+
+export async function delegateWorkspaceExists(
+  context: PluginVcsContext,
+  args: { wsPath: string },
+): Promise<boolean | null> {
+  const provider = await providerSupportsWorkspaces(context)
+  if (!provider || typeof provider.workspaceExists !== 'function') return null
+  try {
+    return await provider.workspaceExists(context, args)
+  } catch {
+    return null
+  }
+}
+
+export async function delegateCreateWorkspace(
+  context: PluginVcsContext,
+  args: { wsPath: string; branch?: string; sourceBranch?: string },
+): Promise<{ handled: boolean; setupDirs?: string[] } | null> {
+  const provider = await providerSupportsWorkspaces(context)
+  if (!provider || typeof provider.createWorkspace !== 'function') return null
+  return provider.createWorkspace(context, args)
+}
+
+export async function delegateApplyWorkspaceBranch(
+  context: PluginVcsContext,
+  args: { wsPath: string; branch: string; sourceBranch?: string },
+): Promise<boolean> {
+  const provider = await providerSupportsWorkspaces(context)
+  if (!provider || typeof provider.applyWorkspaceBranch !== 'function') return false
+  await provider.applyWorkspaceBranch(context, args)
+  return true
+}
+
 export async function resolveVcsDiffFiles(
   context: PluginVcsContext,
   options?: { timeoutMs?: number },

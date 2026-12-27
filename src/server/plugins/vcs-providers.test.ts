@@ -7,6 +7,9 @@ import {
   resolveVcsDiffFiles,
   resolveVcsBranch,
   resolveVcsModifiedFiles,
+  delegateWorkspaceExists,
+  delegateCreateWorkspace,
+  delegateApplyWorkspaceBranch,
 } from './vcs-providers.js'
 import type { PluginVcsProvider } from '../../plugin/index.js'
 
@@ -155,5 +158,57 @@ describe('vcs-providers', () => {
 
     const diff = await resolveVcsDiffFiles({ workdir: '/test' })
     expect(diff).toEqual([{ path: 'fallback.ts', status: 'modified' }])
+  })
+})
+
+describe('vcs-providers workspace delegation', () => {
+  beforeEach(() => {
+    clearPluginVcsProviders()
+  })
+
+  it('delegates workspace lifecycle to the active provider that supports workspaces', async () => {
+    const createWorkspace = vi.fn(async () => ({ handled: true, setupDirs: ['/ws/a', '/ws/b'] }))
+    const workspaceExists = vi.fn(async () => false)
+    const applyWorkspaceBranch = vi.fn(async () => {})
+    const provider: PluginVcsProvider = {
+      id: 'multi',
+      priority: 10,
+      detect: () => true,
+      supportsWorkspaces: () => true,
+      getDiffFiles: async () => [],
+      workspaceExists,
+      createWorkspace,
+      applyWorkspaceBranch,
+    }
+    setPluginVcsProviders([{ pluginId: 'multi', provider }])
+
+    const ctx = { workdir: '/project' }
+    expect(await delegateWorkspaceExists(ctx, { wsPath: '/ws' })).toBe(false)
+    expect(await delegateCreateWorkspace(ctx, { wsPath: '/ws', branch: 'main' })).toEqual({
+      handled: true,
+      setupDirs: ['/ws/a', '/ws/b'],
+    })
+    expect(await delegateApplyWorkspaceBranch(ctx, { wsPath: '/ws', branch: 'main' })).toBe(true)
+    expect(createWorkspace).toHaveBeenCalledWith(ctx, { wsPath: '/ws', branch: 'main' })
+    expect(applyWorkspaceBranch).toHaveBeenCalledWith(ctx, { wsPath: '/ws', branch: 'main' })
+  })
+
+  it('returns null when the provider does not opt into workspaces', async () => {
+    const createWorkspace = vi.fn(async () => ({ handled: true }))
+    setPluginVcsProviders([
+      {
+        pluginId: 'single',
+        provider: {
+          id: 'single',
+          detect: () => true,
+          getDiffFiles: async () => [],
+          createWorkspace,
+        },
+      },
+    ])
+    expect(await delegateWorkspaceExists({ workdir: '/p' }, { wsPath: '/ws' })).toBeNull()
+    expect(await delegateCreateWorkspace({ workdir: '/p' }, { wsPath: '/ws' })).toBeNull()
+    expect(await delegateApplyWorkspaceBranch({ workdir: '/p' }, { wsPath: '/ws', branch: 'main' })).toBe(false)
+    expect(createWorkspace).not.toHaveBeenCalled()
   })
 })

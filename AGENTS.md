@@ -239,6 +239,16 @@ tool at runtime with `available()` (hides it from the model when false), and ret
 `metadata.pluginMetadata` from a tool for a declarative chat card. The web renders plugin
 step parameters and metadata from those declarative schemas — never add plugin-specific code
 to the core or the web.
+**VCS workspace seam:** `PluginVcsProvider` also has optional workspace lifecycle methods
+(`supportsWorkspaces`, `workspaceExists`, `createWorkspace`, `applyWorkspaceBranch`). The host
+delegates to the active provider (`src/server/plugins/vcs-providers.ts` → `delegate*`), and
+`SessionManager.switchWorkspace` uses them instead of the mono-repo clone; `.openfox/workspace.json`
+setup commands run per returned `setupDirs` (`runWorkspaceSetup`). The project root must still
+be a Git repository.
+**Zone content cache:** `contentSource` RPC results in `web/src/components/plugins/PluginZone.tsx`
+are cached by plugin+method+item+zone context so a remounted zone (collapsed/edge-peek sidebar)
+paints its cards on first render; `usePrewarmZoneContent` warms `session.sidebar.*` zones while
+the sidebar is collapsed. Call `clearContentSourceCache()` in tests.
 
 ## APM integration (Agent Package Manager)
 

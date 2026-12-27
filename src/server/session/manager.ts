@@ -66,7 +66,13 @@ import {
   checkoutBranchFromSharedSource,
   deleteWorkspace as deleteWorkspaceDir,
   validateWorkspaceName,
+  runWorkspaceSetup,
 } from '../git/workspace.js'
+import {
+  delegateApplyWorkspaceBranch,
+  delegateCreateWorkspace,
+  delegateWorkspaceExists,
+} from '../plugins/vcs-providers.js'
 import { resolve } from 'node:path'
 import { SessionNotFoundError, WorkspaceInUseError } from '../utils/errors.js'
 import { logger } from '../utils/logger.js'
@@ -2213,15 +2219,37 @@ export class SessionManager {
         if (existingCreateLock) await existingCreateLock
 
         const createLockPromise = (async () => {
-          const exists = await workspaceExists(project.name, target, project.workdir)
+          const providerCtx = { workdir: project.workdir, sessionId, projectId: project.id }
+          const wsPath = resolve(await getWorkspacesDir(project.name, project.workdir), target)
+          const delegated = await delegateWorkspaceExists(providerCtx, { wsPath })
+          const exists = delegated ?? (await workspaceExists(project.name, target, project.workdir))
+          // Inherit the session's current branch so a fresh workspace does
+          // not silently drop it onto the clone's default (main/develop).
+          const inheritedBranch =
+            branch ?? (await getGitBranch(this.getEffectiveWorkdir(sessionId))) ?? session.branch ?? undefined
           if (!exists) {
-            // Inherit the session's current branch so a fresh workspace does
-            // not silently drop it onto the clone's default (main/develop).
-            const inheritedBranch =
-              branch ?? (await getGitBranch(this.getEffectiveWorkdir(sessionId))) ?? session.branch ?? undefined
-            await ensureWorkspace(project.workdir, target, project.name, inheritedBranch, sourceBranch)
+            const created = await delegateCreateWorkspace(providerCtx, {
+              wsPath,
+              ...(inheritedBranch ? { branch: inheritedBranch } : {}),
+              ...(sourceBranch ? { sourceBranch } : {}),
+            })
+            if (created?.handled) {
+              await runWorkspaceSetup(
+                project.workdir,
+                created.setupDirs && created.setupDirs.length > 0 ? created.setupDirs : [wsPath],
+              )
+            } else {
+              await ensureWorkspace(project.workdir, target, project.name, inheritedBranch, sourceBranch)
+            }
           } else if (branch) {
-            await this.applyBranchIfNeeded(project.workdir, project.name, target, branch, sourceBranch)
+            const delegatedBranch = await delegateApplyWorkspaceBranch(providerCtx, {
+              wsPath,
+              branch,
+              ...(sourceBranch ? { sourceBranch } : {}),
+            })
+            if (!delegatedBranch) {
+              await this.applyBranchIfNeeded(project.workdir, project.name, target, branch, sourceBranch)
+            }
           }
         })()
         this.workspaceCreationLocks.set(createLockKey, createLockPromise)
@@ -2235,7 +2263,14 @@ export class SessionManager {
         updateSessionWorkdir(sessionId, project.workdir, wsPath)
       } else {
         // Branch-only change on the current workspace — no dev server stop or db update
-        await this.applyBranchIfNeeded(project.workdir, project.name, target, branch!, sourceBranch)
+        const wsPath = resolve(await getWorkspacesDir(project.name, project.workdir), target)
+        const delegatedBranch = await delegateApplyWorkspaceBranch(
+          { workdir: project.workdir, sessionId, projectId: project.id },
+          { wsPath, branch: branch!, ...(sourceBranch ? { sourceBranch } : {}) },
+        )
+        if (!delegatedBranch) {
+          await this.applyBranchIfNeeded(project.workdir, project.name, target, branch!, sourceBranch)
+        }
       }
 
       try {

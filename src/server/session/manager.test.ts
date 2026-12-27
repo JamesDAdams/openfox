@@ -1548,3 +1548,80 @@ describe('SessionManager', () => {
     })
   })
 })
+
+describe('SessionManager workspace delegation to the active VCS provider', () => {
+  let workdir: string
+  let projectId: string
+  let manager: SessionManager
+
+  beforeEach(async () => {
+    closeDatabase()
+    const config = loadConfig()
+    config.database.path = ':memory:'
+    initDatabase(config)
+    initEventStore(getDatabase())
+    workdir = await mkdtemp(join(tmpdir(), 'openfox-session-manager-ws-'))
+    projectId = createProject('OpenFox', workdir).id
+    manager = new SessionManager(mockProviderManager as any)
+    mockGetGitBranch.mockResolvedValue(null)
+  })
+
+  afterEach(async () => {
+    const { clearPluginVcsProviders } = await import('../plugins/vcs-providers.js')
+    clearPluginVcsProviders()
+    closeDatabase()
+    await rm(workdir, { recursive: true, force: true })
+  })
+
+  it('delegates workspace creation and branch application to a multi-repo provider', async () => {
+    const { setPluginVcsProviders } = await import('../plugins/vcs-providers.js')
+    const { runWorkspaceSetup } = await import('../git/workspace.js')
+    const createWorkspace = vi.fn(async () => ({ handled: true, setupDirs: ['/ws/a', '/ws/b'] }))
+    const applyWorkspaceBranch = vi.fn(async () => {})
+    setPluginVcsProviders([
+      {
+        pluginId: 'multi',
+        provider: {
+          id: 'multi-vcs',
+          priority: 10,
+          detect: () => true,
+          supportsWorkspaces: () => true,
+          workspaceExists: async () => false,
+          createWorkspace,
+          applyWorkspaceBranch,
+          getDiffFiles: async () => [],
+        },
+      },
+    ])
+
+    const session = manager.createSession(projectId)
+    const updated = await manager.switchWorkspace(session.id, 'feature-ws', 'main')
+    expect(createWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({ workdir, sessionId: session.id, projectId }),
+      expect.objectContaining({ branch: 'main' }),
+    )
+    expect(updated.workspace?.endsWith('feature-ws')).toBe(true)
+
+    // Existing workspace + branch request goes through applyWorkspaceBranch.
+    setPluginVcsProviders([
+      {
+        pluginId: 'multi',
+        provider: {
+          id: 'multi-vcs',
+          priority: 10,
+          detect: () => true,
+          supportsWorkspaces: () => true,
+          workspaceExists: async () => true,
+          applyWorkspaceBranch,
+          getDiffFiles: async () => [],
+        },
+      },
+    ])
+    await manager.switchWorkspace(session.id, 'feature-ws', 'develop')
+    expect(applyWorkspaceBranch).toHaveBeenCalledWith(
+      expect.objectContaining({ workdir }),
+      expect.objectContaining({ branch: 'develop' }),
+    )
+    expect(runWorkspaceSetup).toBeDefined()
+  })
+})
