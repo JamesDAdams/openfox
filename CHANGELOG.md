@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.13.8 - 2026-12-27
+
+### Features
+
+- **Split view is now the default page** — opening OpenFox lands on the split view (pane control column + pane area); the previous home page stays available at `/home`, and the header logo, the project dropdown "Home" entry and "Exit split view" all point there.
+- **Edit skills and instructions without leaving the Customizations modal** — an eye button opens the skill viewer (same as Settings → Skills), a pencil edits the prompt on Workspace/User skills; instruction files get the same eye and pencil, backed by a new `PUT /api/instructions` that writes the global setting, the project's instructions, or a discovered `AGENTS.md`/`CLAUDE.md`.
+- **Agents and sub-agents use the shared agent list** — the Customizations page now renders the same list as Settings → Agents: colour dot, id, badges, model override, description, tool chips and the view/edit/duplicate/delete actions.
+
+### Enhancements
+
+- **Tool descriptions in the Customizations tools page** — `GET /api/tools` now returns each tool's description and the page shows it under the name, for MCP servers and built-in tools.
+
+### Bug Fixes
+
+- **Plugin icons no longer show a broken image** — the registry entries for ChatGPT and the two OpenCode plugins pointed at dead URLs and are fixed; `PluginLogo` falls back to a generic icon when a remote icon fails to load.
+- **Pane titles get the full row width** — the split-view control panel renders the pane title at a larger size with the reorder/close buttons overlaid on hover, instead of reserving space for them.
+- **Project name sits under the conversation title** — the split-view session rows stack the project name below the session name so the conversation title is no longer truncated to fit a narrow column.
+
 ## 3.13.7 - 2026-12-27
 
 ### Features

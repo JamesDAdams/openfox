@@ -1,5 +1,23 @@
 # Journal des modifications
 
+## 3.13.8 - 2026-12-27
+
+### Nouveautés
+
+- **La vue divisée devient la page par défaut** — ouvrir OpenFox arrive sur la vue divisée (colonne de contrôle des panneaux + zone de panneaux) ; l’ancienne page d’accueil reste accessible à `/home`, et le logo de l’en-tête, l’entrée « Accueil » du menu de projet et « Quitter la vue divisée » y pointent tous.
+- **Modifier compétences et instructions sans quitter la fenêtre de personnalisations** — un bouton œil ouvre le lecteur de compétence (identique à Paramètres → Compétences), un crayon édite l’invite des compétences Espace de travail/Utilisateur ; les fichiers d’instructions ont les mêmes œil et crayon, via un nouveau `PUT /api/instructions` qui écrit le réglage global, les instructions du projet ou un `AGENTS.md`/`CLAUDE.md` découvert.
+- **Agents et sous-agents reprennent la liste d’agents partagée** — la page de personnalisations affiche désormais la même liste que Paramètres → Agents : point de couleur, id, badges, modèle, description, badges d’outils et les actions voir/modifier/dupliquer/supprimer.
+
+### Améliorations
+
+- **Descriptions des outils dans la page Outils** — `GET /api/tools` renvoie désormais la description de chaque outil et la page l’affiche sous le nom, pour les serveurs MCP et les outils intégrés.
+
+### Corrections de bugs
+
+- **Les icônes de plugins n’affichent plus d’image cassée** — les entrées du registre pour ChatGPT et les deux plugins OpenCode pointaient vers des URL mortes et sont corrigées ; `PluginLogo` retombe sur une icône générique quand une icône distante ne charge pas.
+- **Les titres de panneau prennent toute la largeur** — la colonne de contrôle de la vue divisée affiche le titre du panneau plus grand, avec les boutons réordonner/fermer superposés au survol au lieu de leur réserver de la place.
+- **Le nom du projet passe sous le titre de la conversation** — les lignes de session de la vue divisée empilent le nom du projet sous le nom de la session pour ne plus tronquer le titre de la conversation dans une colonne étroite.
+
 ## 3.13.7 - 2026-12-27
 
 ### Nouveautés
