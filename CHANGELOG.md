@@ -1,5 +1,33 @@
 # Changelog
 
+## 3.15.0 - 2026-12-28
+
+### Features
+
+- **MCP editing from Customizations** — add, edit and remove MCP servers straight from Customizations → MCP Servers, with the same form as the settings tabs.
+- **APM MCP servers stay editable** — an APM-provided server only lets you change env/header values, saved as an APM override instead of rewriting the package config.
+- **MCP sign-in without touching the config** — the OAuth panel is offered on any HTTP server, with an optional client name for servers that allowlist it (Figma).
+- **Reload one MCP server** — a reload button reconnects a single server and re-lists its tools, without touching the others.
+- **Toggle all tools of an MCP server** — an "All tools" switch flips every tool of a server in one click.
+- **Customizations follows the project** — the header shows the project name and the sidebar gains Workspace, Default Danger Level, APM and each project plugin tab (Multi-Repo).
+- **Default Danger Level in Customizations** — the same selector as project settings, including whitelisted paths and the rejection message for the whitelist levels.
+- **Skills grouped in Customizations** — skills sharing a group collapse into one folder with its count and token total, like the agent skill picker.
+- **Full registry descriptions** — plugin descriptions in Browse are no longer truncated with an ellipsis.
+
+### Enhancements
+
+- **Tools page reads top-down** — Built-in tools come first and are open by default; MCP server groups start collapsed and open while searching.
+- **Instant MCP toggles** — server, tool and all-tools switches move immediately and roll back if the request fails.
+- **Proxy reachability is cached** — a reachable verdict holds 5 minutes and an unreachable one 30 seconds, instead of a handshake per request.
+- **Proxy test always probes** — the Test button and any proxy setting change bypass the cache.
+
+### Bug Fixes
+
+- **Concurrent conversations stopping with "fetch failed"** — retiring the shared proxy agent aborted every other in-flight LLM stream; it now closes gracefully and lets them finish.
+- **MCP server vanishing when toggled off** — an APM-provided server lost its origin on update and the project sync then deleted it.
+- **Update needed a manual F5** — the post-update reload now clears the service worker and caches so the new interface shows immediately.
+- **"What's New" missing after an update** — the update banner no longer clears the pending flag the changelog depends on.
+
 ## 3.14.2 - 2026-12-28
 
 ### Bug Fixes

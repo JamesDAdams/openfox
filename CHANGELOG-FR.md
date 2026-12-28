@@ -1,5 +1,33 @@
 # Journal des modifications
 
+## 3.15.0 - 2026-12-28
+
+### Nouveautés
+
+- **Édition des serveurs MCP depuis les personnalisations** — ajoutez, modifiez et supprimez des serveurs MCP directement depuis Personnalisations → Serveurs MCP, avec le même formulaire que les paramètres.
+- **Les serveurs MCP APM restent éditables** — un serveur fourni par APM ne laisse modifier que les valeurs d’env/en-têtes, enregistrées comme surcharge APM sans réécrire la config du paquet.
+- **Connexion MCP sans toucher à la config** — le panneau OAuth est proposé sur tout serveur HTTP, avec un nom de client facultatif pour les serveurs qui l’imposent (Figma).
+- **Recharger un serveur MCP** — un bouton recharge un seul serveur et relit ses outils, sans toucher aux autres.
+- **Basculer tous les outils d’un serveur MCP** — un interrupteur « Tous les outils » active ou désactive tous les outils d’un serveur en un clic.
+- **Les personnalisations suivent le projet** — l’en-tête affiche le nom du projet et la barre latérale gagne Workspace, Niveau de danger par défaut, APM et chaque onglet projet d’un plugin (Multi-Repo).
+- **Niveau de danger par défaut dans les personnalisations** — le même sélecteur que les paramètres du projet, avec les chemins en liste blanche et le message de refus pour les niveaux whitelist.
+- **Compétences groupées dans les personnalisations** — les compétences partageant un groupe se replient dans un même dossier, avec le nombre et le total de tokens, comme dans le sélecteur de compétences d’un agent.
+- **Descriptions complètes du registre** — les descriptions de plugins dans Parcourir ne sont plus tronquées par une ellipse.
+
+### Améliorations
+
+- **La page Outils se lit de haut en bas** — les outils intégrés passent en premier et sont ouverts par défaut ; les groupes de serveurs MCP démarrent repliés et s’ouvrent pendant une recherche.
+- **Bascules MCP instantanées** — les interrupteurs de serveur, d’outil et de tous les outils bougent immédiatement et reviennent en arrière si la requête échoue.
+- **La disponibilité du proxy est mise en cache** — un verdict joignable tient 5 minutes et un injoignable 30 secondes, au lieu d’une poignée de main à chaque requête.
+- **Le test du proxy sonde toujours** — le bouton Tester et tout changement de réglage proxy contournent le cache.
+
+### Corrections
+
+- **Conversations simultanées stoppées en « fetch failed »** — mettre à la retraite l’agent proxy partagé coupait tous les autres flux LLM en cours ; il se ferme maintenant proprement et les laisse finir.
+- **Serveur MCP qui disparaissait quand on le désactivait** — un serveur fourni par APM perdait son origine à la mise à jour et la synchronisation du projet le supprimait ensuite.
+- **Mise à jour nécessitant un F5 manuel** — le rechargement après mise à jour vide maintenant le service worker et les caches pour afficher la nouvelle interface tout de suite.
+- **« Quoi de neuf » absent après une mise à jour** — le bandeau de mise à jour n’efface plus le drapeau d’attente dont dépend le journal.
+
 ## 3.14.2 - 2026-12-28
 
 ### Corrections
