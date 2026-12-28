@@ -2098,6 +2098,12 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       return res.status(400).json({ error: 'value is required' })
     }
     setSetting(key, value)
+    // A proxy setting change must not keep serving the cached reachability verdict: the URL (or the
+    // auto-detect switch) is exactly what the verdict was derived from.
+    if (key === 'network.proxyUrl' || key === 'network.proxyAutoDetect') {
+      const { resetProxyProbeCache } = await import('./utils/proxy-probe.js')
+      resetProxyProbeCache()
+    }
     // Turning "keep only the last 3 backups" on must take effect immediately:
     // waiting for the next backup would leave the list unchanged (and keep
     // 2.5 GB files around) until the user happens to create one.
@@ -2241,7 +2247,8 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       return res.status(400).json({ success: false, error: 'No proxy URL configured' })
     }
     const autoDetect = getSetting(SETTINGS_KEYS.PROXY_AUTO_DETECT) === 'true'
-    const proxyUrl = await resolveProxyUrl()
+    // The button is clicked precisely when the cached verdict may be wrong: always probe again.
+    const proxyUrl = await resolveProxyUrl({ fresh: true })
     if (!proxyUrl) {
       return res.status(400).json({
         success: false,
@@ -3320,6 +3327,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       oauthClientName,
       timeout,
       disabled,
+      disabledTools,
       icon,
       description,
       settings,
@@ -3327,6 +3335,12 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
     if (rawTransport !== undefined && rawTransport !== 'stdio' && rawTransport !== 'http') {
       return res.status(400).json({ error: `Invalid transport '${String(rawTransport)}'. Must be 'stdio' or 'http'.` })
+    }
+    if (
+      disabledTools !== undefined &&
+      (!Array.isArray(disabledTools) || disabledTools.some((t) => typeof t !== 'string'))
+    ) {
+      return res.status(400).json({ error: 'disabledTools must be an array of strings' })
     }
     if (command !== undefined && typeof command !== 'string') {
       return res.status(400).json({ error: 'command must be a string' })
@@ -3389,6 +3403,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
         ...(oauthClientName !== undefined ? { oauthClientName: oauthClientName as string } : {}),
         ...(timeout !== undefined ? { timeout: timeout as number } : {}),
         ...(disabled !== undefined ? { disabled: disabled as boolean } : {}),
+        ...(disabledTools !== undefined ? { disabledTools: disabledTools as string[] } : {}),
         ...(icon !== undefined ? { icon: icon as string } : {}),
         ...(description !== undefined ? { description: description as string } : {}),
         ...(settings !== undefined ? { settings: settings as Record<string, unknown> } : {}),
@@ -3398,7 +3413,9 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
       if (workdir) {
         const { setProjectMcpServerInFile } = await import('./mcp/project-config.js')
+        const { setApmMcpOverride } = await import('./apm/state.js')
         const persistedCfg = existing.config
+        const isApm = existing.source === 'apm'
         const { serverCfg, error: updateError } = await applyMcpServerUpdate({
           name,
           patch,
@@ -3407,7 +3424,10 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
           mcpManager,
           projectWorkdir: workdir,
           save: async (cfg) => {
-            await setProjectMcpServerInFile(workdir, name, cfg)
+            // An APM-provided server is never copied into the user's project file: its changes
+            // (a disabled toggle, an edited env value) live in the APM override store instead.
+            if (isApm) setApmMcpOverride('project', name, cfg, workdir)
+            else await setProjectMcpServerInFile(workdir, name, cfg)
           },
         })
         if (updateError) {
@@ -3429,19 +3449,27 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       }
 
       const { loadGlobalConfig, saveGlobalConfig } = await import('../cli/config.js')
+      const { setApmMcpOverride } = await import('./apm/state.js')
       const globalConfig = await loadGlobalConfig(config.mode ?? 'production', config.globalConfigPath)
       const mcpServers = { ...(globalConfig.mcpServers ?? {}) } as Record<
         string,
         import('./mcp/types.js').McpServerConfig
       >
+      const isGlobalApm = existing.source === 'apm'
 
       const { error: updateError } = await applyMcpServerUpdate({
         name,
         patch,
         existing,
-        persistedCfg: mcpServers[name],
+        persistedCfg: isGlobalApm ? undefined : mcpServers[name],
         mcpManager,
         save: async (cfg) => {
+          if (isGlobalApm) {
+            // Never write an APM server into config.json: it belongs to the APM lockfile, and the
+            // override is where the user's own changes (disabled, env values) live.
+            setApmMcpOverride('global', name, cfg)
+            return
+          }
           mcpServers[name] = cfg
           await saveGlobalConfig(config.mode ?? 'production', { ...globalConfig, mcpServers }, config.globalConfigPath)
         },
@@ -3550,10 +3578,14 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     return { ...(code ? { code } : {}), ...(state ? { state } : {}) }
   }
 
-  async function applyMcpOAuthResult(name: string): Promise<void> {
-    await mcpManager.connectServer(name)
+  async function applyMcpOAuthResult(name: string, workdir?: string): Promise<void> {
+    await mcpManager.connectServer(name, workdir)
     await rebuildMcpTools()
-    const sessions = sessionManager.listSessions()
+    const sessions = workdir
+      ? sessionManager
+          .listSessions()
+          .filter((s) => s.workdir === workdir || (s.projectId ? getProject(s.projectId)?.workdir === workdir : false))
+      : sessionManager.listSessions()
     for (const s of sessions) {
       sessionManager.setDynamicContextChanged(s.id, true)
     }
@@ -3564,7 +3596,13 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     wssExports.broadcastAll(createServerMessage('mcp.servers.changed', { servers: mcpManager.getAllServers() }))
   }
 
-  async function completeMcpOAuth(name: string, serverUrl: string, code: string, clientName?: string): Promise<void> {
+  async function completeMcpOAuth(
+    name: string,
+    serverUrl: string,
+    code: string,
+    clientName?: string,
+    workdir?: string,
+  ): Promise<void> {
     const { auth } = await import('@modelcontextprotocol/sdk/client/auth.js')
     const { McpOAuthProvider } = await import('./mcp/oauth-provider.js')
     const { clearMcpOAuthAuthorizationState } = await import('./mcp/oauth-store.js')
@@ -3579,51 +3617,68 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       await clearMcpOAuthAuthorizationState(name, serverUrl)
       throw error
     }
-    await applyMcpOAuthResult(name)
+    await applyMcpOAuthResult(name, workdir)
   }
 
   /**
-   * Tokens are only ever stored for a server that is, right now, an http server with OAuth turned on.
-   * Checking at completion time and not only at start time matters: the server can be reconfigured
-   * while an authorization is pending, and the pending state alone would still match.
+   * The URL of a server that OAuth can attach to: an http server, whether or not its config turns
+   * OAuth on. An APM-provided server (Figma) must be signable without editing the APM config, so the
+   * stored tokens are what authorizes the connection, not a config flag.
    */
-  function oauthEnabledServerUrl(name: string): string | undefined {
-    const server = mcpManager.getServer(name)
-    if (!server || server.config.transport !== 'http' || !server.config.oauth) return undefined
+  function oauthEnabledServerUrl(name: string, workdir?: string): string | undefined {
+    const server = mcpManager.getServer(name, workdir)
+    if (!server || server.config.transport !== 'http' || !server.config.url) return undefined
     return server.config.url
   }
 
   /** The client name the authorization was started with, so the token exchange announces the same one. */
-  function oauthClientNameFor(name: string): string | undefined {
-    return mcpManager.getServer(name)?.config.oauthClientName
+  function oauthClientNameFor(name: string, workdir?: string): string | undefined {
+    return mcpManager.getServer(name, workdir)?.config.oauthClientName
+  }
+
+  /** Resolves the scope (global or project) of a server by looking it up by name and url. */
+  function oauthServerWorkdir(name: string, url: string): string | undefined {
+    const global = mcpManager.getServer(name)
+    if (global?.config.url === url) return undefined
+    const project = mcpManager
+      .getAllProjectServers()
+      .find(({ state }) => state.name === name && state.config.url === url)
+    return project?.projectWorkdir
   }
 
   app.post('/api/mcp/servers/:name/oauth/start', async (req, res) => {
     const { name } = req.params
-    const server = mcpManager.getServer(name)
+    const workdir = mcpServerWorkdir(req)
+    const requestedClientName = (req.body as { clientName?: unknown } | undefined)?.clientName
+    const server = mcpManager.getServer(name, workdir)
     if (!server) {
       return res.status(404).json({ error: `MCP server '${name}' not found` })
     }
     if (server.config.transport !== 'http' || !server.config.url) {
       return res.status(400).json({ error: 'OAuth is only available for http transport' })
     }
-    if (!server.config.oauth) {
-      return res.status(400).json({ error: `MCP server '${name}' is not configured for OAuth` })
-    }
     try {
       const { auth } = await import('@modelcontextprotocol/sdk/client/auth.js')
       const { McpOAuthProvider, rejectStaleOAuthClient } = await import('./mcp/oauth-provider.js')
-      const provider = new McpOAuthProvider(
-        name,
-        server.config.url,
-        undefined,
-        undefined,
-        server.config.oauthClientName,
-      )
+      const { readMcpOAuthEntry, saveMcpOAuthClientName, clearMcpOAuthAuthorizationState } =
+        await import('./mcp/oauth-store.js')
+      // A server may allowlist client names (Figma) and refuse everything else. An APM-provided
+      // server's config cannot be edited, so the name is stored with the credentials instead.
+      const storedName = (await readMcpOAuthEntry(name, server.config.url))?.clientName
+      let clientName = server.config.oauthClientName ?? storedName
+      if (typeof requestedClientName === 'string' && requestedClientName.trim()) {
+        clientName = requestedClientName.trim()
+        if (clientName !== storedName) {
+          await saveMcpOAuthClientName(name, server.config.url, clientName)
+          // A different client means the previous registration is not ours anymore.
+          await clearMcpOAuthAuthorizationState(name, server.config.url).catch(() => undefined)
+        }
+      }
+      const provider = new McpOAuthProvider(name, server.config.url, undefined, undefined, clientName)
       await rejectStaleOAuthClient(provider)
       const result = await auth(provider, { serverUrl: server.config.url })
       if (result === 'AUTHORIZED') {
-        await applyMcpOAuthResult(name)
+        await applyMcpOAuthResult(name, workdir)
         return res.json({ status: 'authorized' })
       }
       const authorizationUrl = provider.pendingAuthorizationUrl
@@ -3652,12 +3707,19 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     if (!pending) {
       return res.status(400).type('html').send(oauthCallbackPage('No pending authorization matches this callback.'))
     }
-    const pendingUrl = oauthEnabledServerUrl(pending.name)
+    const pendingUrl = oauthEnabledServerUrl(pending.name, oauthServerWorkdir(pending.name, pending.entry.serverUrl))
     if (!pendingUrl || pendingUrl !== pending.entry.serverUrl) {
       return res.status(400).type('html').send(oauthCallbackPage('This server is no longer configured for OAuth.'))
     }
+    const pendingWorkdir = oauthServerWorkdir(pending.name, pending.entry.serverUrl)
     try {
-      await completeMcpOAuth(pending.name, pending.entry.serverUrl, code, oauthClientNameFor(pending.name))
+      await completeMcpOAuth(
+        pending.name,
+        pending.entry.serverUrl,
+        code,
+        pending.entry.clientName ?? oauthClientNameFor(pending.name, pendingWorkdir),
+        pendingWorkdir,
+      )
       res.type('html').send(oauthCallbackPage('Authorization complete. You can close this tab and go back to OpenFox.'))
     } catch (error) {
       logger.error('MCP OAuth callback failed', { error: error instanceof Error ? error.message : String(error) })
@@ -3668,11 +3730,12 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   app.post('/api/mcp/servers/:name/oauth/complete', async (req, res) => {
     const { name } = req.params
     const { response } = req.body as { response?: string }
-    const server = mcpManager.getServer(name)
+    const workdir = mcpServerWorkdir(req)
+    const server = mcpManager.getServer(name, workdir)
     if (!server) {
       return res.status(404).json({ error: `MCP server '${name}' not found` })
     }
-    const serverUrl = oauthEnabledServerUrl(name)
+    const serverUrl = oauthEnabledServerUrl(name, workdir)
     if (!serverUrl) {
       return res.status(400).json({ error: `MCP server '${name}' is not configured for OAuth` })
     }
@@ -3690,8 +3753,14 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       return res.status(400).json({ error: 'This callback does not match the pending authorization' })
     }
     try {
-      await completeMcpOAuth(name, serverUrl, parsed.code, oauthClientNameFor(name))
-      res.json({ server: mcpManager.getServer(name) })
+      await completeMcpOAuth(
+        name,
+        serverUrl,
+        parsed.code,
+        entry.clientName ?? oauthClientNameFor(name, workdir),
+        workdir,
+      )
+      res.json({ server: mcpManager.getServer(name, workdir) })
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : String(error) })
     }
@@ -3699,12 +3768,13 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
   app.delete('/api/mcp/servers/:name/oauth', async (req, res) => {
     const { name } = req.params
-    if (!mcpManager.getServer(name)) {
+    const workdir = mcpServerWorkdir(req)
+    if (!mcpManager.getServer(name, workdir)) {
       return res.status(404).json({ error: `MCP server '${name}' not found` })
     }
     const { clearMcpOAuthEntry } = await import('./mcp/oauth-store.js')
     await clearMcpOAuthEntry(name)
-    await applyMcpOAuthResult(name)
+    await applyMcpOAuthResult(name, workdir)
     res.json({ success: true })
   })
 
@@ -3775,6 +3845,49 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       wssExports.broadcastAll(createServerMessage('mcp.servers.changed', { servers: mcpManager.getAllServers() }))
 
       res.json({ success: true })
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : String(error) })
+    }
+  })
+
+  app.post('/api/mcp/servers/:name/reload', async (req, res) => {
+    const { name } = req.params
+    const workdir = mcpServerWorkdir(req)
+    const existing = mcpManager.getServer(name, workdir)
+    if (!existing) {
+      return res.status(404).json({ error: `MCP server '${name}' not found` })
+    }
+    if (workdir && existing.projectWorkdir !== workdir) {
+      return res.status(404).json({ error: `MCP project server '${name}' not found` })
+    }
+    if (!workdir && existing.projectWorkdir) {
+      return res.status(404).json({ error: `MCP server '${name}' not found` })
+    }
+    try {
+      await mcpManager.reconnectServer(name, workdir)
+      await rebuildMcpTools()
+
+      const sessions = workdir
+        ? sessionManager
+            .listSessions()
+            .filter(
+              (s) => s.workdir === workdir || (s.projectId ? getProject(s.projectId)?.workdir === workdir : false),
+            )
+        : sessionManager.listSessions()
+      for (const s of sessions) {
+        sessionManager.setDynamicContextChanged(s.id, true)
+      }
+      await announceContextDrift(
+        sessionManager,
+        sessions.map((s) => s.id),
+      )
+
+      wssExports.broadcastAll(createServerMessage('mcp.servers.changed', { servers: mcpManager.getAllServers() }))
+      const server = mcpManager.getServer(name, workdir)
+      if (server?.status === 'error') {
+        return res.status(400).json({ error: server.error ?? `Failed to connect MCP server '${name}'`, server })
+      }
+      res.json({ server })
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : String(error) })
     }

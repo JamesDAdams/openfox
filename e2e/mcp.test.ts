@@ -281,6 +281,33 @@ describe('MCP Integration', () => {
     expect(testServer!.status).toBe('connected')
   })
 
+  it('reloads one server: reconnects it and keeps the other servers untouched', async () => {
+    const mockServerPath = join(__dirname, 'mock-mcp-server.ts')
+    await addMcpServer('reload-me', 'npx', ['tsx', mockServerPath])
+    await addMcpServer('keep-me', 'npx', ['tsx', mockServerPath])
+    await sleep(1000)
+
+    const res = await fetch(`${server.url}/api/mcp/servers/reload-me/reload`, { method: 'POST' })
+    expect(res.ok).toBe(true)
+    const body = (await res.json()) as {
+      server: { name: string; status: string; tools: Array<{ name: string }> }
+    }
+    expect(body.server.name).toBe('reload-me')
+    expect(body.server.status).toBe('connected')
+    expect(body.server.tools.map((t) => t.name)).toContain('greet')
+
+    const servers = await fetchMcpServers()
+    expect(servers.find((s) => s.name === 'keep-me')!.status).toBe('connected')
+
+    await removeMcpServer('reload-me')
+    await removeMcpServer('keep-me')
+  })
+
+  it('returns 404 when reloading an unknown server', async () => {
+    const res = await fetch(`${server.url}/api/mcp/servers/nope/reload`, { method: 'POST' })
+    expect(res.status).toBe(404)
+  })
+
   it('stores and returns the configured timeout', async () => {
     const mockServerPath = join(__dirname, 'mock-mcp-server.ts')
     // Add with timeout via POST body

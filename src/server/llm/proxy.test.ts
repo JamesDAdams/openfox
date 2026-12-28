@@ -131,7 +131,7 @@ describe('global fetch override', () => {
     expect(mockUndiciFetch).toHaveBeenCalledTimes(2)
   })
 
-  it('creates new agent and destroys old one when proxy URL changes', async () => {
+  it('creates new agent and gracefully closes the old one when proxy URL changes', async () => {
     mockGetSetting.mockReturnValue('http://proxy-old:8080')
     mockUndiciFetch.mockResolvedValue(new Response('ok'))
 
@@ -144,11 +144,14 @@ describe('global fetch override', () => {
     await fetch('http://example.com')
 
     expect(mockProxyAgentCtor).toHaveBeenCalledTimes(2)
-    expect(oldAgent!.destroy).toHaveBeenCalledTimes(1)
+    // close(), not destroy(): the agent is shared by every session, and destroy() would abort the
+    // requests other conversations still have in flight through it.
+    expect(oldAgent!.close).toHaveBeenCalledTimes(1)
+    expect(oldAgent!.destroy).not.toHaveBeenCalled()
     expect(mockProxyAgentCtor).toHaveBeenLastCalledWith(expect.objectContaining({ uri: 'http://proxy-new:8080' }))
   })
 
-  it('destroys old agent when proxy is cleared', async () => {
+  it('closes the old agent gracefully when proxy is cleared', async () => {
     mockGetSetting.mockReturnValue('http://proxy:8080')
     mockUndiciFetch.mockResolvedValue(new Response('ok'))
 
@@ -160,7 +163,8 @@ describe('global fetch override', () => {
 
     await fetch('data:text/plain,ok')
 
-    expect(oldAgent!.destroy).toHaveBeenCalledTimes(1)
+    expect(oldAgent!.close).toHaveBeenCalledTimes(1)
+    expect(oldAgent!.destroy).not.toHaveBeenCalled()
   })
 
   it('calls native fetch after proxy is cleared', async () => {
@@ -384,18 +388,52 @@ describe('proxy auto-detection', () => {
     expect(mockUndiciFetch).not.toHaveBeenCalled()
   })
 
-  it('does not cache an unreachable verdict, so a proxy started later is used', async () => {
+  it('caches an unreachable verdict for a short while, then re-probes so a later proxy is picked up', async () => {
     settingReader({ 'network.proxyUrl': 'http://proxy:8080', 'network.proxyAutoDetect': 'true' })
     mockConnect.mockReturnValue(fakeSocket('error'))
-    await fetch('data:text/plain,ok')
-    expect(mockConnect).toHaveBeenCalledTimes(1)
+    let now = Date.now()
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      await fetch('data:text/plain,ok')
+      expect(mockConnect).toHaveBeenCalledTimes(1)
 
-    // Proxy comes up a second later, well inside the TTL a positive result would have been cached for.
-    mockConnect.mockReturnValue(fakeSocket('connect'))
-    await fetch('http://example.com')
+      // A burst of requests right after: the dead-proxy verdict is reused, no extra handshake.
+      await fetch('data:text/plain,ok')
+      await fetch('data:text/plain,ok')
+      expect(mockConnect).toHaveBeenCalledTimes(1)
 
-    expect(mockConnect).toHaveBeenCalledTimes(2)
-    expect(mockUndiciFetch).toHaveBeenCalledTimes(1)
+      // Past the negative TTL the proxy is probed again and picked up.
+      now += 31_000
+      mockConnect.mockReturnValue(fakeSocket('connect'))
+      await fetch('http://example.com')
+
+      expect(mockConnect).toHaveBeenCalledTimes(2)
+      expect(mockUndiciFetch).toHaveBeenCalledTimes(1)
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it('keeps a reachable verdict for minutes, so requests are not re-probed every time', async () => {
+    settingReader({ 'network.proxyUrl': 'http://proxy:8080', 'network.proxyAutoDetect': 'true' })
+    // A fresh socket per handshake: the fake fires its outcome only once.
+    mockConnect.mockImplementation(() => fakeSocket('connect'))
+    let now = Date.now()
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      await fetch('http://example.com/1')
+      expect(mockConnect).toHaveBeenCalledTimes(1)
+
+      now += 4 * 60_000
+      await fetch('http://example.com/2')
+      expect(mockConnect).toHaveBeenCalledTimes(1)
+
+      now += 2 * 60_000
+      await fetch('http://example.com/3')
+      expect(mockConnect).toHaveBeenCalledTimes(2)
+    } finally {
+      nowSpy.mockRestore()
+    }
   })
 
   it('retries through a direct connection when the proxy refuses the request', async () => {
@@ -422,6 +460,40 @@ describe('proxy auto-detection', () => {
     expect(mockNativeFetch).not.toHaveBeenCalled()
   })
 
+  it('retries directly when undici reports the dead proxy as UND_ERR_PRX_CONN, with the socket error nested', async () => {
+    settingReader({ 'network.proxyUrl': 'http://proxy:8080', 'network.proxyAutoDetect': 'true' })
+    mockConnect.mockReturnValue(fakeSocket('connect'))
+    // What undici throws for a proxy that accepts then drops the connection: the useful code sits
+    // one level below `cause` (cause.cause), so reading only `cause.code` misses it.
+    mockUndiciFetch.mockRejectedValue(
+      Object.assign(new TypeError('fetch failed'), {
+        cause: Object.assign(new Error('Proxy Connection failed'), {
+          code: 'UND_ERR_PRX_CONN',
+          cause: { code: 'UND_ERR_SOCKET' },
+        }),
+      }),
+    )
+    mockNativeFetch.mockResolvedValueOnce(new Response('direct'))
+
+    const result = await fetch('http://example.com')
+
+    expect(mockUndiciFetch).toHaveBeenCalledTimes(1)
+    expect(mockNativeFetch).toHaveBeenCalledTimes(1)
+    expect(await result.text()).toBe('direct')
+  })
+
+  it('does not destroy the shared agent when one request falls back to a direct connection', async () => {
+    settingReader({ 'network.proxyUrl': 'http://proxy:8080', 'network.proxyAutoDetect': 'true' })
+    mockConnect.mockReturnValue(fakeSocket('connect'))
+    mockUndiciFetch.mockRejectedValue(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }))
+    mockNativeFetch.mockResolvedValueOnce(new Response('direct'))
+
+    await fetch('http://example.com')
+
+    // destroy() would abort every other conversation currently streaming through this agent.
+    expect(mockProxyAgentInstances[0]!.destroy).not.toHaveBeenCalled()
+  })
+
   it('keeps a successful probe cached for a burst of requests', async () => {
     settingReader({ 'network.proxyUrl': 'http://proxy:8080', 'network.proxyAutoDetect': 'true' })
     mockConnect.mockReturnValue(fakeSocket('connect'))
@@ -430,5 +502,22 @@ describe('proxy auto-detection', () => {
     await fetch('http://example.com/2')
 
     expect(mockConnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('re-probes on demand when the caller asks for a fresh verdict', async () => {
+    const { resolveProxyUrl } = await import('./proxy.js')
+    settingReader({ 'network.proxyUrl': 'http://proxy:8080', 'network.proxyAutoDetect': 'true' })
+    mockConnect.mockReturnValue(fakeSocket('connect'))
+
+    expect(await resolveProxyUrl()).toBe('http://proxy:8080')
+    expect(mockConnect).toHaveBeenCalledTimes(1)
+    // Cached: a second call does not probe again.
+    expect(await resolveProxyUrl()).toBe('http://proxy:8080')
+    expect(mockConnect).toHaveBeenCalledTimes(1)
+
+    // `fresh` drops the cached verdict and probes again (the Test button / a settings change).
+    mockConnect.mockReturnValue(fakeSocket('error'))
+    expect(await resolveProxyUrl({ fresh: true })).toBeUndefined()
+    expect(mockConnect).toHaveBeenCalledTimes(2)
   })
 })

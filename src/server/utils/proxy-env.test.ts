@@ -48,7 +48,7 @@ describe('buildProxyEnv (child process proxy env)', () => {
     settings({ 'network.proxyUrl': 'http://localhost:9000', 'network.proxyAutoDetect': 'true' })
     mockReachable.mockResolvedValue(false)
     expect(await buildProxyEnv()).toEqual({})
-    expect(mockReachable).toHaveBeenCalledWith('http://localhost:9000')
+    expect(mockReachable.mock.calls[0]?.[0]).toBe('http://localhost:9000')
   })
 
   it('uses the proxy when auto-detect is on and the proxy answers', async () => {

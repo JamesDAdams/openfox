@@ -12,6 +12,7 @@ export interface McpServerPatch {
   oauthClientName?: string
   timeout?: number
   disabled?: boolean
+  disabledTools?: string[]
   icon?: string
   description?: string
   settings?: Record<string, unknown> | null
@@ -81,9 +82,11 @@ export function buildUpdatedServerConfig(
     ...(mergedIcon?.trim() ? { icon: mergedIcon.trim() } : {}),
     ...(mergedDescription?.trim() ? { description: mergedDescription.trim() } : {}),
     ...(mergedSettings && Object.keys(mergedSettings).length > 0 ? { settings: mergedSettings } : {}),
-    ...(persistedCfg?.disabledTools && persistedCfg.disabledTools.length > 0
-      ? { disabledTools: persistedCfg.disabledTools }
-      : {}),
+    ...(patch.disabledTools !== undefined
+      ? { disabledTools: patch.disabledTools }
+      : (persistedCfg?.disabledTools ?? existing.config.disabledTools)?.length
+        ? { disabledTools: persistedCfg?.disabledTools ?? existing.config.disabledTools }
+        : {}),
     ...(persistedCfg?.cachedTools && persistedCfg.cachedTools.length > 0
       ? { cachedTools: persistedCfg.cachedTools }
       : {}),
@@ -100,7 +103,14 @@ export async function applyMcpServerUpdate(
   const { serverCfg, error } = buildUpdatedServerConfig(patch, existing, persistedCfg)
   if (error) return { serverCfg: {} as McpServerConfig, error }
 
-  const scope = projectWorkdir !== undefined ? { projectWorkdir } : undefined
+  // The origin must survive the update: a server re-added without it would look like a user
+  // server, and the next project sync would delete it (it is not in .openfox/mcp.json).
+  const scope =
+    projectWorkdir !== undefined
+      ? { projectWorkdir, ...(existing.source ? { source: existing.source } : {}) }
+      : existing.source
+        ? { source: existing.source }
+        : undefined
   const add = async (cfg: McpServerConfig): Promise<void> => {
     if (scope) await mcpManager.addServer(name, cfg, scope)
     else await mcpManager.addServer(name, cfg)

@@ -19,6 +19,10 @@ vi.mock('../../lib/api', () => ({
   authFetch: (url: string, options?: RequestInit) => authFetchMock(url, options),
 }))
 
+const pluginContributions = vi.hoisted(() => ({
+  current: {} as Record<string, unknown>,
+}))
+
 vi.mock('../../hooks/usePlugins', () => ({
   usePlugins: () => ({
     plugins: [
@@ -35,7 +39,7 @@ vi.mock('../../hooks/usePlugins', () => ({
         removable: true,
       },
     ],
-    contributions: {},
+    contributions: pluginContributions.current,
     loading: false,
     error: undefined,
     refresh: vi.fn(),
@@ -45,6 +49,7 @@ vi.mock('../../hooks/usePlugins', () => ({
 describe('CustomizationsModal', () => {
   beforeEach(() => {
     clearCache()
+    pluginContributions.current = {}
     projectMcpServersResource.write(
       [
         {
@@ -153,17 +158,18 @@ describe('CustomizationsModal', () => {
     expect(screen.queryByTestId('customizations-tab-migrations')).toBeNull()
   })
 
-  it('shows the MCP page with user servers and sign-in on OAuth servers', () => {
+  it('shows the MCP page with user servers, their tools and tokens, and sign-in on OAuth servers', () => {
     render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
     expect(screen.getByText('alpha')).toBeTruthy()
     expect(screen.getByText('beta')).toBeTruthy()
-    expect(screen.getByText('Sign In')).toBeTruthy()
+    fireEvent.click(screen.getByText('beta'))
+    expect(screen.getByText('Authorize')).toBeTruthy()
   })
 
   it('shows the Skills page grouped by workspace with the built-in list', () => {
     render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="skills" />)
     expect(screen.getByText('my-skill')).toBeTruthy()
-    expect(screen.getByText('Workspace')).toBeTruthy()
+    expect(screen.getAllByText('Workspace').length).toBeGreaterThan(0)
     expect(screen.getByText('Built-in')).toBeTruthy()
   })
 
@@ -177,16 +183,27 @@ describe('CustomizationsModal', () => {
     expect(screen.getByText('AGENTS.md')).toBeTruthy()
   })
 
-  it('shows the Tools page with MCP group, built-in tools and their full descriptions', () => {
+  it('shows the Tools page with built-in tools expanded and MCP groups collapsed, with full descriptions', () => {
     render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="tools" />)
     expect(screen.getByText('read_file')).toBeTruthy()
+    // MCP groups start collapsed: their tools are not rendered until the group is opened.
+    expect(screen.queryByText('search')).toBeNull()
+    fireEvent.click(screen.getByText('alpha'))
     expect(screen.getByText('search')).toBeTruthy()
+
     const readDesc = screen.getByText('Read a file')
     const mcpDesc = screen.getByText('Search the alpha index')
     expect(readDesc.className).not.toContain('truncate')
     expect(readDesc.className).toContain('whitespace-pre-wrap')
     expect(mcpDesc.className).not.toContain('truncate')
     expect(mcpDesc.className).toContain('whitespace-pre-wrap')
+  })
+
+  it('puts the Built-in tools group above the MCP groups', () => {
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="tools" />)
+    const builtIn = screen.getByText('Built-in')
+    const mcp = screen.getByText('alpha')
+    expect(builtIn.compareDocumentPosition(mcp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('shows plugin-provided skills in Customizations → Skills as read-only', () => {
@@ -354,8 +371,9 @@ describe('CustomizationsModal', () => {
       '/tmp/proj',
     )
     render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="skills" />)
-    expect(screen.getByText('apm-skill')).toBeTruthy()
-    expect(screen.getByText('APM')).toBeTruthy()
+    expect(screen.getAllByText('apm-skill').length).toBeGreaterThan(0)
+    // Both the sidebar tab and the skill badge carry the APM label.
+    expect(screen.getAllByText('APM').length).toBeGreaterThan(0)
     expect(screen.queryByLabelText('Edit apm-skill')).toBeNull()
   })
 
@@ -475,5 +493,348 @@ describe('CustomizationsModal', () => {
     fireEvent.click(screen.getByTestId('customizations-tab-tools'))
     expect(screen.getByTestId('customizations-tab-tools').getAttribute('aria-selected')).toBe('true')
     expect(screen.getByText('read_file')).toBeTruthy()
+  })
+
+  it('groups skills sharing a group in one foldable folder with its count and tokens', () => {
+    skillsResource.write(
+      {
+        defaults: [],
+        userItems: [
+          {
+            id: 'gtec-a',
+            name: 'GTEC A',
+            description: '',
+            version: '1.0.0',
+            enabled: true,
+            source: 'global-openfox',
+            group: 'gtec',
+            apm: true,
+            estimatedTokens: 1000,
+            path: '/home/.openfox/skills/gtec-a/SKILL.md',
+            legacy: false,
+            readOnly: false,
+            warnings: [],
+          },
+          {
+            id: 'gtec-b',
+            name: 'GTEC B',
+            description: '',
+            version: '1.0.0',
+            enabled: true,
+            source: 'global-openfox',
+            group: 'gtec',
+            apm: true,
+            estimatedTokens: 500,
+            path: '/home/.openfox/skills/gtec-b/SKILL.md',
+            legacy: false,
+            readOnly: false,
+            warnings: [],
+          },
+        ],
+        projectItems: [],
+        items: [],
+        projectGroups: [],
+        selectedDirectory: null,
+        diagnostics: [],
+      },
+      '/tmp/proj',
+    )
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="skills" />)
+
+    expect(screen.getByText('gtec')).toBeTruthy()
+    expect(screen.getByText('(2 skills)')).toBeTruthy()
+    expect(screen.getByText('~1.5K tokens')).toBeTruthy()
+    expect(screen.queryByText('GTEC A')).toBeNull()
+    fireEvent.click(screen.getByText('gtec'))
+    expect(screen.getByText('GTEC A')).toBeTruthy()
+    expect(screen.getByText('GTEC B')).toBeTruthy()
+  })
+
+  it('shows MCP tool count, total tokens and per-tool tokens on the card', () => {
+    projectMcpServersResource.write(
+      [
+        {
+          name: 'alpha',
+          status: 'connected',
+          tools: [
+            { name: 'alpha_search', description: 'Search it', enabled: true, estimatedTokens: 100 },
+            { name: 'alpha_read', description: 'Read it', enabled: true, estimatedTokens: 200 },
+          ],
+          estimatedTokens: 300,
+          config: { transport: 'stdio', command: 'npx' },
+        },
+      ],
+      '/tmp/proj',
+    )
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
+
+    expect(screen.getByText('(2 tools)')).toBeTruthy()
+    expect(screen.getByText('~300 tokens')).toBeTruthy()
+    fireEvent.click(screen.getByText('alpha'))
+    expect(screen.getByText('search')).toBeTruthy()
+    expect(screen.getByText('~100')).toBeTruthy()
+  })
+
+  it('reloads a single MCP server from its reload button', async () => {
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
+    const before = authFetchMock.mock.calls.length
+    fireEvent.click(screen.getByLabelText('Reload alpha'))
+    await waitFor(() =>
+      expect(authFetchMock.mock.calls.slice(before).some(([url]) => url === '/api/mcp/servers/alpha/reload')).toBe(
+        true,
+      ),
+    )
+    const reloadCall = authFetchMock.mock.calls.find(([url]) => url === '/api/mcp/servers/alpha/reload')
+    expect((reloadCall?.[1] as RequestInit | undefined)?.method).toBe('POST')
+  })
+
+  it('flips the MCP server toggle immediately, before the request answers', () => {
+    // The PUT never resolves: the UI must still show the toggle moved right away.
+    authFetchMock.mockImplementationOnce(() => new Promise(() => {}))
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
+
+    const serverToggle = screen.getByRole('switch', { name: 'alpha' })
+    expect(serverToggle.getAttribute('aria-checked')).toBe('true')
+
+    fireEvent.click(serverToggle)
+
+    expect(screen.getByRole('switch', { name: 'alpha' }).getAttribute('aria-checked')).toBe('false')
+    // The server stays listed (disabled), it is not filtered out.
+    expect(screen.getByText('alpha')).toBeTruthy()
+  })
+
+  it('flips an MCP tool toggle immediately, and rolls back if the request fails', async () => {
+    projectMcpServersResource.write(
+      [
+        {
+          name: 'alpha',
+          status: 'connected',
+          tools: [{ name: 'alpha_search', description: 'Search it', enabled: true, estimatedTokens: 100 }],
+          estimatedTokens: 100,
+          config: { transport: 'stdio', command: 'npx' },
+        },
+      ],
+      '/tmp/proj',
+    )
+    authFetchMock.mockImplementationOnce(async () => ({ ok: false, json: async () => ({ error: 'boom' }) }))
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
+    fireEvent.click(screen.getByText('alpha'))
+
+    const toolToggle = screen.getByRole('switch', { name: 'alpha_search' })
+    expect(toolToggle.getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(toolToggle)
+
+    // Optimistic: already off.
+    expect(screen.getByRole('switch', { name: 'alpha_search' }).getAttribute('aria-checked')).toBe('false')
+    // Failed request rolls it back to on, and surfaces the error.
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'alpha_search' }).getAttribute('aria-checked')).toBe('true'),
+    )
+    expect(screen.getByText('boom')).toBeTruthy()
+  })
+
+  it('flips the "all tools" switch immediately too', () => {
+    projectMcpServersResource.write(
+      [
+        {
+          name: 'alpha',
+          status: 'connected',
+          tools: [
+            { name: 'alpha_search', description: 'Search it', enabled: true, estimatedTokens: 100 },
+            { name: 'alpha_read', description: 'Read it', enabled: true, estimatedTokens: 200 },
+          ],
+          estimatedTokens: 300,
+          config: { transport: 'stdio', command: 'npx' },
+        },
+      ],
+      '/tmp/proj',
+    )
+    authFetchMock.mockImplementationOnce(() => new Promise(() => {}))
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
+    fireEvent.click(screen.getByText('alpha'))
+
+    fireEvent.click(screen.getByRole('switch', { name: /Toggle all tools of alpha/i }))
+
+    expect(screen.getByRole('switch', { name: 'alpha_search' }).getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByRole('switch', { name: 'alpha_read' }).getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByText('~0 tokens')).toBeTruthy()
+  })
+
+  it('shows registry plugin descriptions in full instead of truncating them', () => {
+    pluginRegistryResource.write({
+      plugins: [
+        {
+          name: 'openfox-demo',
+          displayName: 'Demo',
+          description: 'A very long plugin description that must not be cut off by an ellipsis in the browse list',
+          githubUrl: 'https://x',
+        },
+      ],
+    })
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="browse" />)
+    const desc = screen.getByText(
+      'A very long plugin description that must not be cut off by an ellipsis in the browse list',
+    )
+    expect(desc.className).not.toContain('truncate')
+    expect(desc.className).toContain('whitespace-pre-wrap')
+  })
+
+  it('adds an MCP server for the project from the Workspace group', async () => {
+    const before = authFetchMock.mock.calls.length
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
+    fireEvent.click(screen.getAllByLabelText('Add MCP server')[0]!)
+    fireEvent.change(screen.getByPlaceholderText('e.g. filesystem'), { target: { value: 'mine' } })
+    fireEvent.change(screen.getByPlaceholderText('e.g. npx'), { target: { value: 'npx' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+
+    await waitFor(() => {
+      const call = authFetchMock.mock.calls.slice(before).find(([url]) => url === '/api/mcp/servers')
+      expect(call).toBeDefined()
+    })
+    const call = authFetchMock.mock.calls.slice(before).find(([url]) => url === '/api/mcp/servers')!
+    const body = JSON.parse(String((call[1] as RequestInit).body)) as Record<string, unknown>
+    expect((call[1] as RequestInit).method).toBe('POST')
+    expect(body).toMatchObject({ name: 'mine', command: 'npx', workdir: '/tmp/proj' })
+  })
+
+  it('edits an APM server: environment values only, saved as an APM override', async () => {
+    authFetchMock.mockReset()
+    authFetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true }) })
+    projectMcpServersResource.write(
+      [
+        {
+          name: 'figma',
+          status: 'error',
+          source: 'apm',
+          projectWorkdir: '/tmp/proj',
+          tools: [],
+          estimatedTokens: 0,
+          config: {
+            transport: 'stdio',
+            command: 'npx',
+            args: ['-y', 'figma-mcp'],
+            env: { TOKEN: '${TOKEN}' },
+          },
+        },
+      ],
+      '/tmp/proj',
+    )
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
+    fireEvent.click(screen.getByLabelText('Edit figma'))
+
+    expect(screen.getByDisplayValue('npx')).toHaveProperty('readOnly', true)
+    const tokenValue = screen.getByLabelText(/Environment variables value 1/) as HTMLInputElement
+    fireEvent.change(tokenValue, { target: { value: 'abc123' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(authFetchMock.mock.calls.some(([url]) => String(url) === '/api/apm/mcp-config')).toBe(true),
+    )
+    const call = authFetchMock.mock.calls.find(([url]) => String(url) === '/api/apm/mcp-config')!
+    const body = JSON.parse(String((call[1] as RequestInit).body)) as Record<string, unknown>
+    expect(body).toMatchObject({ scope: 'project', kind: 'mcp', id: 'figma', workdir: '/tmp/proj' })
+    expect((body.config as Record<string, unknown>)['env']).toEqual({ TOKEN: 'abc123' })
+  })
+
+  it('offers OAuth sign-in on an http server even when the config does not enable oauth', () => {
+    projectMcpServersResource.write(
+      [
+        {
+          name: 'figma',
+          status: 'error',
+          source: 'apm',
+          projectWorkdir: '/tmp/proj',
+          tools: [],
+          estimatedTokens: 0,
+          config: { transport: 'http', url: 'https://mcp.figma.com/mcp' },
+        },
+      ],
+      '/tmp/proj',
+    )
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
+    fireEvent.click(screen.getByText('figma'))
+    expect(screen.getByText('Authorize')).toBeTruthy()
+  })
+
+  it('shows the project name next to the Customizations title', async () => {
+    const { projectsResource } = await import('../../lib/resources')
+    projectsResource.write({
+      projects: [
+        {
+          id: 'p1',
+          name: 'GpatFlutter',
+          workdir: '/tmp/proj',
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+    })
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
+    expect(screen.getByTestId('customizations-project-name').textContent).toBe('GpatFlutter')
+  })
+
+  it('exposes the project tabs (Workspace, Default Danger Level, APM, plugin tabs)', () => {
+    pluginContributions.current = {
+      settingsTabs: [
+        {
+          id: 'multirepo-project',
+          pluginId: 'openfox-multi-repo',
+          scope: 'project',
+          label: { en: 'Multi-Repo', fr: 'Multi-Dépôts' },
+          content: [],
+        },
+      ],
+    }
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
+    expect(screen.getByTestId('customizations-tab-workspace')).toBeTruthy()
+    expect(screen.getByTestId('customizations-tab-dangerLevel')).toBeTruthy()
+    expect(screen.getByTestId('customizations-tab-apm')).toBeTruthy()
+    expect(screen.getByTestId('customizations-tab-plugin:openfox-multi-repo:multirepo-project')).toBeTruthy()
+  })
+
+  it('shows the whitelist paths + rejection message editor on the Default Danger Level page', async () => {
+    const { projectsResource } = await import('../../lib/resources')
+    projectsResource.write({
+      projects: [
+        {
+          id: 'p1',
+          name: 'GpatFlutter',
+          workdir: '/tmp/proj',
+          dangerLevel: 'whitelist_only',
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+    })
+    pluginContributions.current = {
+      dangerLevels: [
+        {
+          id: 'whitelist',
+          pluginId: 'core',
+          label: { en: 'Whitelist', fr: 'Liste blanche' },
+          description: { en: 'Whitelist mode', fr: 'Mode liste blanche' },
+        },
+        {
+          id: 'whitelist_only',
+          pluginId: 'core',
+          label: { en: 'Whitelist Only', fr: 'Liste blanche uniquement' },
+          description: { en: 'Whitelist only mode', fr: 'Mode liste blanche uniquement' },
+        },
+      ],
+    }
+    authFetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/whitelist')) {
+        return { ok: true, json: async () => ({ paths: '/tmp/allowed', rejectionMessage: 'nope' }) }
+      }
+      return { ok: true, json: async () => ({}) }
+    })
+
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="dangerLevel" />)
+
+    // The selector offers the whitelist levels alongside Default/Normal/Dangerous.
+    expect(screen.getByRole('button', { name: 'Whitelist Only' })).toBeTruthy()
+    // The whitelist editor (paths + rejection message) is rendered for the core danger level.
+    await waitFor(() => expect(screen.getByLabelText(/Whitelisted paths/)).toBeTruthy())
+    expect(screen.getByLabelText(/Rejection message to AI/)).toBeTruthy()
   })
 })

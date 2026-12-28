@@ -4,10 +4,11 @@ import { useT } from '../../../hooks/useT'
 import { Button } from '../../shared/Button'
 import { Toggle } from '../../shared/Toggle'
 import { Input } from '../../shared/Input'
-import { mcpStatusColor, mcpStatusDot } from '../../../lib/mcp-utils'
+import { mcpStatusColor, mcpStatusDot, mcpOAuthAvailable } from '../../../lib/mcp-utils'
 import {
   SETTINGS_KEYS,
   setSetting,
+  reloadMcpServer,
   mcpServersResource,
   projectMcpServersByProjectResource,
   type McpServerInfo,
@@ -17,8 +18,8 @@ import { useResource } from '../../../hooks/useResource'
 import { useTestButton } from '../../../hooks/useTestButton'
 import { CRUDListView } from '../CRUDListView'
 import { useConfirmDialog, FormField, ErrorBanner } from '../CRUDModal'
-import { Modal } from '../../shared/SelfContainedModal'
 import { McpServerCard } from '../McpServerCard'
+import { McpServerEditModal } from '../McpServerEditModal'
 
 export interface McpKeyValue {
   key: string
@@ -295,16 +296,24 @@ export function McpServerFormFields({ formData, onChange, lockStructure = false 
 export interface McpOAuthPanelProps {
   serverName: string
   onChanged: () => void
+  /** Project scope of the server (undefined for a global server). */
+  workdir?: string
+  /**
+   * Current OAuth client name, when known. Editable here because some servers (Figma) only accept
+   * an allowlisted client name, and an APM-provided config cannot be edited to carry it.
+   */
+  clientNameHint?: string
 }
 
 const MCP_OAUTH_BUTTON_CLASS =
   'px-2 py-1 rounded text-xs font-medium text-text-muted hover:text-text-primary hover:bg-bg-primary transition-colors disabled:opacity-50'
 
-export function McpOAuthPanel({ serverName, onChanged }: McpOAuthPanelProps) {
+export function McpOAuthPanel({ serverName, onChanged, workdir, clientNameHint }: McpOAuthPanelProps) {
   const t = useT()
   const [busy, setBusy] = useState(false)
   const [redirectUri, setRedirectUri] = useState('')
   const [pasted, setPasted] = useState('')
+  const [clientName, setClientName] = useState(clientNameHint ?? '')
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -317,8 +326,8 @@ export function McpOAuthPanel({ serverName, onChanged }: McpOAuthPanelProps) {
     return () => bc.close()
   }, [])
 
+  const scope = workdir ? `?workdir=${encodeURIComponent(workdir)}` : ''
   const endpoint = `/api/mcp/servers/${encodeURIComponent(serverName)}/oauth`
-
   const call = async (run: () => Promise<void>) => {
     setBusy(true)
     setError('')
@@ -344,7 +353,10 @@ export function McpOAuthPanel({ serverName, onChanged }: McpOAuthPanelProps) {
 
   const handleStart = () =>
     call(async () => {
-      const data = await postJson(`${endpoint}/start`)
+      const data = await postJson(
+        `${endpoint}/start${scope}`,
+        clientName.trim() ? { clientName: clientName.trim() } : undefined,
+      )
       if (data.status !== 'redirect') {
         onChanged()
         return
@@ -355,7 +367,7 @@ export function McpOAuthPanel({ serverName, onChanged }: McpOAuthPanelProps) {
 
   const handleComplete = () =>
     call(async () => {
-      await postJson(`${endpoint}/complete`, { response: pasted })
+      await postJson(`${endpoint}/complete${scope}`, { response: pasted })
       setPasted('')
       setRedirectUri('')
       onChanged()
@@ -363,7 +375,7 @@ export function McpOAuthPanel({ serverName, onChanged }: McpOAuthPanelProps) {
 
   const handleForget = () =>
     call(async () => {
-      const res = await authFetch(endpoint, { method: 'DELETE' })
+      const res = await authFetch(`${endpoint}${scope}`, { method: 'DELETE' })
       if (!res.ok)
         throw new Error(
           t({ en: 'Could not clear the stored credentials', fr: 'Impossible d’effacer les identifiants enregistrés' }),
@@ -380,6 +392,19 @@ export function McpOAuthPanel({ serverName, onChanged }: McpOAuthPanelProps) {
         <button onClick={handleForget} disabled={busy} className={MCP_OAUTH_BUTTON_CLASS}>
           {t({ en: 'Forget credentials', fr: 'Oublier les identifiants' })}
         </button>
+      </div>
+      <div className="flex items-center gap-1">
+        <input
+          value={clientName}
+          onChange={(e) => setClientName(e.target.value)}
+          placeholder={t({ en: 'OAuth client name (optional)', fr: 'Nom du client OAuth (facultatif)' })}
+          aria-label={t({ en: 'OAuth client name', fr: 'Nom du client OAuth' })}
+          title={t({
+            en: 'Some servers only accept a few known client names and refuse everything else. Defaults to OpenFox.',
+            fr: 'Certains serveurs n’acceptent que quelques noms de client connus et refusent tous les autres. Par défaut : OpenFox.',
+          })}
+          className="flex-1 px-2 py-1 bg-bg-tertiary border border-border rounded text-xs font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
+        />
       </div>
       {redirectUri && (
         <div className="space-y-1">
@@ -595,12 +620,9 @@ export function ToolsTab() {
   const { data: rawProjectServers } = useResource(projectMcpServersByProjectResource)
   const projectServers = rawProjectServers ?? []
   const [showAddForm, setShowAddForm] = useState(false)
-  const [editingServer, setEditingServer] = useState<string | null>(null)
+  const [editingServer, setEditingServer] = useState<McpServerInfo | null>(null)
   const [expandedServers, setExpandedServers] = useState<Set<string>>(new Set())
-  const [formData, setFormData] = useState<McpFormData>(DEFAULT_MCP_FORM_DATA)
-  const [formError, setFormError] = useState('')
   const [mcpError, setMcpError] = useState('')
-  const [saving, setSaving] = useState(false)
   const { requestDelete, clearConfirm, isConfirming } = useConfirmDialog()
 
   const toggleExpand = (name: string) => {
@@ -615,104 +637,9 @@ export function ToolsTab() {
     })
   }
 
-  function validateTransportFields(): string | null {
-    if (formData.transport === 'stdio' && !formData.command)
-      return t({ en: 'Command is required for stdio transport', fr: 'La commande est requise pour le transport stdio' })
-    if (formData.transport === 'http' && !formData.url)
-      return t({ en: 'URL is required for HTTP transport', fr: 'L’URL est requise pour le transport HTTP' })
-    if (formData.timeout) {
-      const parsed = parseFloat(formData.timeout)
-      if (isNaN(parsed) || parsed <= 0) {
-        return t({ en: 'Timeout must be a positive number', fr: 'Le délai d’expiration doit être un nombre positif' })
-      }
-    }
-    return null
-  }
-
-  const buildTransportBody = (includeName: boolean) => buildMcpTransportBody(formData, includeName)
-
-  const defaultFormData = DEFAULT_MCP_FORM_DATA
-
-  const handleAdd = async () => {
-    setFormError('')
-    if (!formData.name) {
-      setFormError(t({ en: 'Name is required', fr: 'Le nom est requis' }))
-      return
-    }
-    const transportError = validateTransportFields()
-    if (transportError) {
-      setFormError(transportError)
-      return
-    }
-    setSaving(true)
-    try {
-      const body = buildTransportBody(true)
-      const res = await authFetch('/api/mcp/servers', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error ?? t({ en: 'Failed to add server', fr: 'Échec de l’ajout du serveur' }))
-      }
-      setShowAddForm(false)
-      setFormData(defaultFormData)
-      await refreshServers()
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setSaving(false)
-    }
-  }
-
   const handleEdit = (server: McpServerInfo) => {
-    setFormData({
-      name: server.name,
-      transport: (server.config.transport as 'stdio' | 'http') ?? 'stdio',
-      command: server.config.command ?? '',
-      args: server.config.args?.join(' ') ?? '',
-      env: recordToKeyValues(server.config.env),
-      url: server.config.url ?? '',
-      headers: recordToKeyValues(server.config.headers),
-      oauth: server.config.oauth ?? false,
-      oauthClientName: server.config.oauthClientName ?? '',
-      timeout: server.config.timeout !== undefined ? String(server.config.timeout) : '',
-      icon: server.config.icon ?? '',
-      description: server.config.description ?? '',
-      settings: settingsToKeyValues(server.config.settings),
-    })
-    setFormError('')
-    setEditingServer(server.name)
-  }
-
-  const handleUpdate = async () => {
-    setFormError('')
-    const transportError = validateTransportFields()
-    if (transportError) {
-      setFormError(transportError)
-      return
-    }
-    setSaving(true)
-    try {
-      const body = buildTransportBody(false)
-      const res = await authFetch(`/api/mcp/servers/${encodeURIComponent(editingServer!)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error ?? t({ en: 'Failed to update server', fr: 'Échec de la mise à jour du serveur' }))
-      }
-      setEditingServer(null)
-      setFormData(defaultFormData)
-      await refreshServers()
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setSaving(false)
-    }
+    setMcpError('')
+    setEditingServer(server)
   }
 
   const handleRemove = async (name: string) => {
@@ -792,6 +719,45 @@ export function ToolsTab() {
       mcpServersResource.write(previousServers)
       setMcpError(err instanceof Error ? err.message : String(err))
     }
+  }
+
+  const handleToggleAllTools = async (serverName: string, enabled: boolean) => {
+    const server = servers.find((s) => s.name === serverName)
+    if (!server) return
+    const previousServers = servers
+    const enabledTools = enabled ? server.tools.map((tool) => tool.name) : []
+    const optimisticServers = servers.map((s) => {
+      if (s.name !== serverName) return s
+      const tools = s.tools.map((tool) => ({ ...tool, enabled }))
+      const estimatedTokens = tools.filter((t) => t.enabled).reduce((sum, t) => sum + t.estimatedTokens, 0)
+      return { ...s, tools, estimatedTokens }
+    })
+    mcpServersResource.write(optimisticServers)
+
+    try {
+      const res = await authFetch(`/api/mcp/servers/${encodeURIComponent(serverName)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ disabledTools: enabledTools }),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(
+          (data as { error?: string }).error ??
+            t({ en: 'Failed to toggle tools', fr: 'Échec de l’activation/désactivation des outils' }),
+        )
+      }
+      setMcpError('')
+    } catch (err) {
+      mcpServersResource.write(previousServers)
+      setMcpError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleReloadServer = async (serverName: string) => {
+    const result = await reloadMcpServer(serverName)
+    setMcpError(result.ok ? '' : (result.error ?? t({ en: 'Reload failed', fr: 'Échec du rechargement' })))
+    await refreshServers()
   }
 
   return (
@@ -1088,6 +1054,8 @@ export function ToolsTab() {
                 onToggleExpand={toggleExpand}
                 serverToggleEnabled={!server.config.disabled}
                 onServerToggle={() => handleToggleServer(server.name, !server.config.disabled)}
+                onReload={() => handleReloadServer(server.name)}
+                onToggleAllTools={(enabled) => void handleToggleAllTools(server.name, enabled)}
                 tools={server.tools}
                 onToolToggle={(toolName) =>
                   handleToggleTool(server.name, toolName, !server.tools.find((tool) => tool.name === toolName)?.enabled)
@@ -1095,7 +1063,13 @@ export function ToolsTab() {
                 statusDot={mcpStatusDot(server.status)}
                 statusColor={mcpStatusColor(server.status)}
                 authPanel={
-                  server.config.oauth ? <McpOAuthPanel serverName={server.name} onChanged={refreshServers} /> : null
+                  mcpOAuthAvailable(server.config) ? (
+                    <McpOAuthPanel
+                      serverName={server.name}
+                      clientNameHint={server.config.oauthClientName}
+                      onChanged={refreshServers}
+                    />
+                  ) : null
                 }
                 actions={
                   <>
@@ -1155,73 +1129,23 @@ export function ToolsTab() {
         )}
 
         {showAddForm && (
-          <Modal
-            isOpen={showAddForm}
-            onClose={() => {
-              setShowAddForm(false)
-              setFormError('')
+          <McpServerEditModal
+            server={null}
+            onClose={() => setShowAddForm(false)}
+            onSaved={async () => {
+              await refreshServers()
             }}
-            title={t({ en: 'Add MCP Server', fr: 'Ajouter un serveur MCP' })}
-            size="sm"
-          >
-            <div className="space-y-3">
-              <FormField
-                label={t({ en: 'Name', fr: 'Nom' })}
-                value={formData.name}
-                onChange={(v) => setFormData({ ...formData, name: v })}
-                placeholder="e.g. filesystem"
-              />
-
-              <McpServerFormFields formData={formData} onChange={setFormData} />
-
-              {formError && <ErrorBanner message={formError} />}
-              <McpFormActions
-                saving={saving}
-                saveLabel={t({ en: 'Add', fr: 'Ajouter' })}
-                savingLabel={t({ en: 'Adding...', fr: 'Ajout…' })}
-                onCancel={() => {
-                  setShowAddForm(false)
-                  setFormError('')
-                  setSaving(false)
-                  setFormData(defaultFormData)
-                }}
-                onSave={handleAdd}
-              />
-            </div>
-          </Modal>
+          />
         )}
 
-        {editingServer !== null && (
-          <Modal
-            isOpen
-            onClose={() => {
-              setEditingServer(null)
-              setFormError('')
+        {editingServer && (
+          <McpServerEditModal
+            server={editingServer}
+            onClose={() => setEditingServer(null)}
+            onSaved={async () => {
+              await refreshServers()
             }}
-            title={t(
-              { en: 'Edit MCP Server: {{name}}', fr: 'Modifier le serveur MCP : {{name}}' },
-              { name: editingServer },
-            )}
-            size="sm"
-          >
-            <div className="space-y-3">
-              <McpServerFormFields formData={formData} onChange={setFormData} />
-
-              {formError && <ErrorBanner message={formError} />}
-              <McpFormActions
-                saving={saving}
-                saveLabel={t({ en: 'Save', fr: 'Enregistrer' })}
-                savingLabel={t({ en: 'Saving...', fr: 'Enregistrement…' })}
-                onCancel={() => {
-                  setEditingServer(null)
-                  setFormError('')
-                  setSaving(false)
-                  setFormData(defaultFormData)
-                }}
-                onSave={handleUpdate}
-              />
-            </div>
-          </Modal>
+          />
         )}
       </div>
     </div>

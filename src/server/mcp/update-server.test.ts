@@ -295,4 +295,49 @@ describe('applyMcpServerUpdate oauth patch semantics', () => {
     expect(updated.error).toBeUndefined()
     expect(updated.serverCfg.icon).toBe('https://example.test/new.png')
   })
+
+  it('keeps the APM source across an update, so the server is not mistaken for a user server', async () => {
+    const apmManager = new McpManager()
+    await apmManager.addServer(
+      'figma',
+      { transport: 'stdio', command: 'node' },
+      { projectWorkdir: '/proj', source: 'apm' },
+    )
+
+    const { error } = await applyMcpServerUpdate({
+      name: 'figma',
+      patch: { disabled: true },
+      existing: apmManager.getServer('figma', '/proj')!,
+      persistedCfg: undefined,
+      mcpManager: apmManager,
+      save,
+      projectWorkdir: '/proj',
+    })
+
+    expect(error).toBeUndefined()
+    const after = apmManager.getServer('figma', '/proj')!
+    expect(after.source).toBe('apm')
+    expect(after.projectWorkdir).toBe('/proj')
+    expect(after.config.disabled).toBe(true)
+  })
+
+  it('applies a disabledTools list to the rebuilt server config', async () => {
+    const dtManager = new McpManager()
+    await dtManager.addServer('srv', defaultCfg)
+
+    const { error, serverCfg } = await applyMcpServerUpdate({
+      name: 'srv',
+      patch: { disabledTools: ['get_weather', 'write_file'] },
+      existing: dtManager.getServer('srv')!,
+      persistedCfg: defaultCfg,
+      mcpManager: dtManager,
+      save,
+    })
+
+    expect(error).toBeUndefined()
+    expect(serverCfg.disabledTools).toEqual(['get_weather', 'write_file'])
+    const after = dtManager.getServer('srv')!
+    expect(after.tools.every((tool) => !tool.enabled)).toBe(true)
+    expect(after.estimatedTokens).toBe(0)
+  })
 })

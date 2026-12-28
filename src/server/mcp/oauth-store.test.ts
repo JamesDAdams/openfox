@@ -9,6 +9,7 @@ import {
   saveMcpOAuthTokens,
   saveMcpOAuthCodeVerifier,
   saveMcpOAuthState,
+  saveMcpOAuthClientName,
   findMcpOAuthEntryByState,
   clearMcpOAuthAuthorizationState,
   clearMcpOAuthTokens,
@@ -75,6 +76,18 @@ describe('oauth-store', () => {
 
     const entry = await readMcpOAuthEntry('srv', 'https://other.example.com/mcp')
     expect(entry).toBeUndefined()
+  })
+
+  it('keeps the client name across an authorization (and a later token refresh)', async () => {
+    await saveMcpOAuthClientName('srv', SERVER_URL, 'Claude Code')
+    await saveMcpOAuthCodeVerifier('srv', SERVER_URL, 'verifier-xyz')
+    await saveMcpOAuthState('srv', SERVER_URL, 'state-xyz')
+
+    await saveMcpOAuthTokens('srv', SERVER_URL, { access_token: 'tok-123', token_type: 'Bearer' })
+
+    const entry = await readMcpOAuthEntry('srv', SERVER_URL)
+    expect(entry?.clientName).toBe('Claude Code')
+    expect(entry?.state).toBeUndefined()
   })
 
   describe('findMcpOAuthEntryByState', () => {

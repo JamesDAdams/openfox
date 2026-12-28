@@ -177,7 +177,9 @@ vi.mock('./components/plan/PlanPanel', () => ({
 vi.mock('./components/plan/ReadonlySessionView', () => ({ ReadonlySessionView: noop }))
 vi.mock('./components/shared/CrossSessionConfirmationBanner', () => ({ CrossSessionConfirmationBanner: noop }))
 vi.mock('./components/UpdateBanner', () => ({ UpdateBanner: noop }))
-vi.mock('./components/ChangelogModal', () => ({ ChangelogModal: noop }))
+vi.mock('./components/ChangelogModal', () => ({
+  ChangelogModal: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="changelog-modal" /> : null),
+}))
 vi.mock('./components/NewSessionHandler', () => ({ NewSessionHandler: noop }))
 vi.mock('./components/shared/ScrollArea', () => ({
   ScrollArea: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -345,5 +347,24 @@ describe('App - responsive sidebar visibility', () => {
     expect(layoutProps.sidebar.overlay).toBe(true)
     expect(layoutProps.rightSidebar.open).toBe(false)
     expect(layoutProps.rightSidebar.overlay).toBe(true)
+  })
+})
+
+describe('App - changelog after an in-app update', () => {
+  it('opens "What\'s New" from update_pending even before the display setting loads', async () => {
+    sessionState.connectionStatus = 'connected'
+    localStorage.setItem('update_pending', 'true')
+    const fetchMock = (await import('./lib/api')).authFetch as ReturnType<typeof vi.fn>
+    // No display.showChangelogOnUpdate value loaded yet: the setting stays '' and
+    // the pending flag must still open the modal on the first post-update load.
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).includes('/api/settings')) return { ok: true, json: async () => ({}) } as unknown as Response
+      return { ok: true, json: async () => ({}) } as unknown as Response
+    })
+
+    const container = await renderAppAsync()
+
+    expect(container.querySelector('[data-testid="changelog-modal"]')).not.toBeNull()
+    expect(localStorage.getItem('update_pending')).toBeNull()
   })
 })

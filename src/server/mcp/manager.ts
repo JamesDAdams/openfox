@@ -265,18 +265,22 @@ export class McpManager {
       } else if (entry.config.transport === 'http') {
         if (!entry.config.url) throw new Error('url is required for http transport')
         const httpOpts: StreamableHTTPClientTransportOptions = {}
-        const headers = entry.config.oauth ? withoutAuthorizationHeader(entry.config.headers) : entry.config.headers
+        // Stored OAuth tokens authorize the connection even when the config does not set
+        // `oauth` — an APM-provided server must be signable without editing its config.
+        const stored = await readMcpOAuthEntry(name, entry.config.url)
+        const usesOAuth = Boolean(entry.config.oauth) || Boolean(stored?.tokens)
+        const headers = usesOAuth ? withoutAuthorizationHeader(entry.config.headers) : entry.config.headers
         if (headers) {
           httpOpts.requestInit = { headers }
         }
-        if (entry.config.oauth) {
+        if (usesOAuth) {
           // A connection attempt is a probe, never an authorization: it must not touch stored
           // credentials, or it would clobber an authorization the user has pending in a browser.
           // But if tokens are already stored, the real provider must be used so they get attached.
-          const stored = await readMcpOAuthEntry(name, entry.config.url)
+          const clientName = entry.config.oauthClientName ?? stored?.clientName
           httpOpts.authProvider = stored?.tokens
-            ? new McpOAuthProvider(name, entry.config.url, undefined, undefined, entry.config.oauthClientName)
-            : McpOAuthProvider.forBackgroundProbe(name, entry.config.url, entry.config.oauthClientName)
+            ? new McpOAuthProvider(name, entry.config.url, undefined, undefined, clientName)
+            : McpOAuthProvider.forBackgroundProbe(name, entry.config.url, clientName)
         }
         transport = new StreamableHTTPClientTransport(new URL(entry.config.url), httpOpts) as unknown as Transport
       } else {

@@ -312,14 +312,19 @@ function App() {
 
   useEffect(() => {
     const setting = showChangelogSetting
-    if (setting === '') return
-    if (setting === 'false') return
+    const pending = localStorage.getItem('update_pending') === 'true'
+    // An in-app update just restarted the server: the display setting may not
+    // have loaded yet, yet the modal must show on this very first load.
+    if (setting === '' && !pending) return
+    if (setting === 'false') {
+      if (pending) localStorage.removeItem('update_pending')
+      return
+    }
 
     let shouldShow = false
 
     // Check update_pending flag (in-app auto-update)
-    const pending = localStorage.getItem('update_pending')
-    if (pending === 'true') {
+    if (pending) {
       shouldShow = true
       localStorage.removeItem('update_pending')
     }

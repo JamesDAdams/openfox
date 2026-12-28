@@ -5,25 +5,47 @@ import { useT } from '../../hooks/useT'
 import { SkillFolder, useExpandedGroups } from './SkillFolder'
 import { ApmBadge } from './ApmBadge'
 import { SkillViewModal } from './SkillViewModal'
+import { PencilIcon } from '../shared/icons'
 import type { SkillInfo } from '../../lib/skills-actions'
 
 interface AutoSkillsListProps {
   skills: SkillInfo[]
-  selected: string[]
-  onChange: (skillIds: string[]) => void
+  /** Selected ids (selection mode). Ignored when `onToggle` drives `skill.enabled`. */
+  selected?: string[]
+  onChange?: (skillIds: string[]) => void
   disabled?: boolean
   workdir?: string
+  /** Offers an edit button before the view one (Customizations → Skills). */
+  onEdit?: (skill: SkillInfo) => void
+  /**
+   * When set, the toggle enables/disables the skill (`skill.enabled`) instead of
+   * selecting it — Customizations → Skills shares this layout with `enabled` state.
+   */
+  onToggle?: (skill: SkillInfo) => void
 }
 
 /** Skill selection list grouped by skill folder, mirroring the Settings → Skills layout. */
-export function AutoSkillsList({ skills, selected, onChange, disabled = false, workdir }: AutoSkillsListProps) {
+export function AutoSkillsList({
+  skills,
+  selected = [],
+  onChange,
+  disabled = false,
+  workdir,
+  onEdit,
+  onToggle,
+}: AutoSkillsListProps) {
   const t = useT()
   const { expandedGroups, toggleGroup } = useExpandedGroups()
   const [viewing, setViewing] = useState<SkillInfo | null>(null)
 
-  const toggleSkill = (skillId: string) => {
+  const isOn = (skill: SkillInfo) => (onToggle ? skill.enabled : selected.includes(skill.id))
+  const toggleSkill = (skill: SkillInfo) => {
     if (disabled) return
-    onChange(selected.includes(skillId) ? selected.filter((id) => id !== skillId) : [...selected, skillId])
+    if (onToggle) {
+      onToggle(skill)
+      return
+    }
+    onChange?.(selected.includes(skill.id) ? selected.filter((id) => id !== skill.id) : [...selected, skill.id])
   }
 
   const renderSkill = (skill: SkillInfo) => (
@@ -45,6 +67,17 @@ export function AutoSkillsList({ skills, selected, onChange, disabled = false, w
         {skill.description && <p className="text-text-muted text-xs truncate">{skill.description}</p>}
       </div>
       <div className="flex items-center gap-1 flex-shrink-0">
+        {onEdit && !skill.readOnly && !skill.apm ? (
+          <button
+            type="button"
+            onClick={() => onEdit(skill)}
+            aria-label={t({ en: 'Edit {{name}}', fr: 'Modifier {{name}}' }, { name: skill.name })}
+            title={t({ en: 'Edit', fr: 'Modifier' })}
+            className="p-1.5 rounded text-text-muted hover:text-text-primary hover:bg-bg-primary transition-colors"
+          >
+            <PencilIcon className="w-3.5 h-3.5" />
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => setViewing(skill)}
@@ -62,10 +95,14 @@ export function AutoSkillsList({ skills, selected, onChange, disabled = false, w
           </svg>
         </button>
         <Toggle
-          enabled={selected.includes(skill.id)}
-          onClick={() => toggleSkill(skill.id)}
+          enabled={isOn(skill)}
+          onClick={() => toggleSkill(skill)}
           disabled={disabled}
-          label={t({ en: 'Auto-load {{name}}', fr: 'Chargement automatique de {{name}}' }, { name: skill.name })}
+          label={
+            onToggle
+              ? t({ en: 'Activation for {{name}}', fr: 'Activation pour {{name}}' }, { name: skill.name })
+              : t({ en: 'Auto-load {{name}}', fr: 'Chargement automatique de {{name}}' }, { name: skill.name })
+          }
         />
       </div>
     </div>
@@ -78,12 +115,18 @@ export function AutoSkillsList({ skills, selected, onChange, disabled = false, w
 
   const renderGroup = (group: string, groupSkills: SkillInfo[]) => {
     const totalGroupTokens = groupSkills.reduce((sum, skill) => sum + (skill.estimatedTokens ?? 0), 0)
-    const allSelected = groupSkills.every((skill) => selected.includes(skill.id))
+    const allSelected = groupSkills.every(isOn)
 
     const toggleGroupSelection = () => {
       if (disabled) return
+      if (onToggle) {
+        for (const skill of groupSkills) {
+          if (isOn(skill) === allSelected) onToggle(skill)
+        }
+        return
+      }
       const ids = groupSkills.map((skill) => skill.id)
-      onChange(
+      onChange?.(
         allSelected
           ? selected.filter((id) => !ids.includes(id))
           : [...selected, ...ids.filter((id) => !selected.includes(id))],

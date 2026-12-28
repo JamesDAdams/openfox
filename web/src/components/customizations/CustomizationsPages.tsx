@@ -1,14 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { authFetch } from '../../lib/api'
 import { useT } from '../../hooks/useT'
 import { useResource } from '../../hooks/useResource'
 import { usePlugins } from '../../hooks/usePlugins'
+import { useLocalizedString } from '../../hooks/useLocalizedString'
 import { Button } from '../shared/Button'
 import { Input } from '../shared/Input'
 import { Toggle } from '../shared/Toggle'
 import { ChevronDownIcon, EyeIcon, PencilIcon, PlusIcon, ReloadIcon } from '../shared/icons'
 import {
   projectMcpServersResource,
+  workspaceConfigResource,
+  saveWorkspaceConfig,
+  reloadMcpServer,
   skillsResource,
   skillResource,
   instructionsResource,
@@ -17,19 +21,27 @@ import {
   pluginRegistryResource,
   type McpServerInfo,
   type InstructionFileEntry,
+  type WorkspaceConfigResponse,
 } from '../../lib/resources'
 import { toggleSkill, updateSkill, type SkillFull, type SkillInfo } from '../../lib/skills-actions'
 import { setPluginEnabled, installPlugin } from '../../lib/plugin-actions'
 import { openSettings, type Tab as SettingsTab } from '../settings/GlobalSettingsModal'
 import { AgentsModal } from '../settings/AgentsModal'
-import { SkillViewModal } from '../settings/SkillViewModal'
 import { SkillEditModal, type SkillEditValues } from '../settings/SkillEditModal'
+import { AutoSkillsList } from '../settings/AutoSkillsList'
 import { McpOAuthPanel } from '../settings/tabs/ToolsTab'
-import { McpServerIcon } from '../shared/McpServerIcon'
-import { ApmBadge } from '../settings/ApmBadge'
+import { McpServerCard } from '../settings/McpServerCard'
+import { McpServerEditModal } from '../settings/McpServerEditModal'
+import { ApmSection } from '../settings/ApmSection'
+import { WhitelistSettingsForm } from '../settings/WhitelistSettingsForm'
+import { PluginSettingsForm } from '../plugins/PluginSettingsForm'
+import { CORE_PLUGIN_ID } from '@shared/danger-levels.js'
+import { PluginSettingsTabContent } from '../settings/PluginSettingsTabContent'
 import { PluginLogo } from '../shared/PluginLogo'
 import { TextDocModal } from '../shared/TextDocModal'
-import { mcpStatusColor, mcpStatusDot, formatTokens } from '../../lib/mcp-utils'
+import { mcpStatusColor, mcpStatusDot, mcpOAuthAvailable, formatTokens } from '../../lib/mcp-utils'
+import { useProjects } from '../../hooks/useProjects'
+import { useProjectStore } from '../../stores/project'
 
 const DOCS_URL = 'https://github.com/JamesDAdams/openfox#readme'
 
@@ -165,14 +177,18 @@ function Group({
   title,
   count,
   action,
+  defaultOpen = true,
   children,
 }: {
   title: string
   count: number
   action?: React.ReactNode
+  defaultOpen?: boolean
   children: React.ReactNode
 }) {
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(defaultOpen)
+  // A group collapsed by default opens itself while the user is searching.
+  useEffect(() => setOpen(defaultOpen), [defaultOpen])
   return (
     <section>
       <div className="flex items-center gap-1 py-1">
@@ -321,6 +337,7 @@ export function BrowsePage({ onClose }: PageProps) {
                 icon={<PluginLogo icon={entry.icon} logo={entry.logo} className="w-6 h-6" />}
                 name={entry.displayName}
                 subtitle={entry.description}
+                wrapSubtitle
                 right={
                   <Button
                     variant={installed ? 'secondary' : 'primary'}
@@ -442,22 +459,51 @@ export function McpServersPage({ workdir, onClose }: PageProps) {
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [authOpen, setAuthOpen] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [editing, setEditing] = useState<{ server: McpServerInfo | null; workdir?: string } | null>(null)
 
   const workspaceServers = findMatches(
     servers.filter((server) => Boolean(server.projectWorkdir)),
     query,
-    (server) => server.name,
+    (server) => `${server.name} ${server.config.description ?? ''}`,
   )
   const userServers = findMatches(
     servers.filter((server) => !server.projectWorkdir),
     query,
-    (server) => server.name,
+    (server) => `${server.name} ${server.config.description ?? ''}`,
   )
+
+  const toggleExpand = (key: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  /** Writes the next list through the resource cache so the toggle moves without waiting for the round trip. */
+  const writeOptimistic = (server: McpServerInfo, mutate: (s: McpServerInfo) => McpServerInfo): McpServerInfo[] => {
+    const previous = servers
+    const next = servers.map((s) =>
+      s.name === server.name && (s.projectWorkdir ?? '') === (server.projectWorkdir ?? '') ? mutate(s) : s,
+    )
+    projectMcpServersResource.write(next, workdir ?? '')
+    return previous
+  }
+
+  const rollback = (previous: McpServerInfo[]) => projectMcpServersResource.write(previous, workdir ?? '')
+
+  const withServerTools = (server: McpServerInfo, tools: McpServerInfo['tools']): McpServerInfo => ({
+    ...server,
+    tools,
+    estimatedTokens: tools.filter((tool) => tool.enabled).reduce((sum, tool) => sum + tool.estimatedTokens, 0),
+  })
 
   const toggleServer = async (server: McpServerInfo, disabled: boolean) => {
     setError(null)
     setBusy(server.name)
+    const previous = writeOptimistic(server, (s) => ({ ...s, config: { ...s.config, disabled } }))
     try {
       const scopeQuery = server.projectWorkdir ? `?workdir=${encodeURIComponent(server.projectWorkdir)}` : ''
       const res = await authFetch(`/api/mcp/servers/${encodeURIComponent(server.name)}${scopeQuery}`, {
@@ -472,58 +518,131 @@ export function McpServersPage({ workdir, onClose }: PageProps) {
       window.dispatchEvent(new CustomEvent('mcp-servers-changed'))
       await refresh()
     } catch (err) {
+      rollback(previous)
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy(null)
     }
   }
 
+  const reloadServer = async (server: McpServerInfo) => {
+    setError(null)
+    const result = await reloadMcpServer(server.name, server.projectWorkdir)
+    if (!result.ok) setError(result.error ?? t({ en: 'Reload failed', fr: 'Échec du rechargement' }))
+    await refresh()
+  }
+
+  const toggleTool = async (server: McpServerInfo, toolName: string, enabled: boolean) => {
+    setError(null)
+    const previous = writeOptimistic(server, (s) =>
+      withServerTools(
+        s,
+        s.tools.map((tool) => (tool.name === toolName ? { ...tool, enabled } : tool)),
+      ),
+    )
+    const scopeQuery = server.projectWorkdir ? `?workdir=${encodeURIComponent(server.projectWorkdir)}` : ''
+    try {
+      const res = await authFetch(
+        `/api/mcp/servers/${encodeURIComponent(server.name)}/tools/${encodeURIComponent(toolName)}${scopeQuery}`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled }),
+        },
+      )
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error((data as { error?: string }).error ?? t({ en: 'Toggle failed', fr: 'Échec de la bascule' }))
+      }
+      window.dispatchEvent(new CustomEvent('mcp-servers-changed'))
+      await refresh()
+    } catch (err) {
+      rollback(previous)
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const toggleAllTools = async (server: McpServerInfo, enabled: boolean) => {
+    setError(null)
+    const previous = writeOptimistic(server, (s) =>
+      withServerTools(
+        s,
+        s.tools.map((tool) => ({ ...tool, enabled })),
+      ),
+    )
+    const scopeQuery = server.projectWorkdir ? `?workdir=${encodeURIComponent(server.projectWorkdir)}` : ''
+    try {
+      const disabledTools = enabled ? [] : server.tools.map((tool) => tool.name)
+      const res = await authFetch(`/api/mcp/servers/${encodeURIComponent(server.name)}${scopeQuery}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ disabledTools }),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error((data as { error?: string }).error ?? t({ en: 'Toggle failed', fr: 'Échec de la bascule' }))
+      }
+      window.dispatchEvent(new CustomEvent('mcp-servers-changed'))
+      await refresh()
+    } catch (err) {
+      rollback(previous)
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const removeServer = async (server: McpServerInfo) => {
+    setError(null)
+    const scopeQuery = server.projectWorkdir ? `?workdir=${encodeURIComponent(server.projectWorkdir)}` : ''
+    try {
+      const res = await authFetch(`/api/mcp/servers/${encodeURIComponent(server.name)}${scopeQuery}`, {
+        method: 'DELETE',
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error((data as { error?: string }).error ?? t({ en: 'Remove failed', fr: 'Échec de la suppression' }))
+      }
+      window.dispatchEvent(new CustomEvent('mcp-servers-changed'))
+      await refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
   const renderServer = (server: McpServerInfo) => {
     const disabled = server.config.disabled === true
     const status = disabled ? 'disabled' : server.status
-    const subtitle =
-      server.config.description ??
-      (server.config.command
-        ? `${server.config.command} ${server.config.args?.join(' ') ?? ''}`
-        : (server.config.url ?? undefined))
+    const key = `${server.projectWorkdir ?? ''}:${server.name}`
     return (
-      <div key={`${server.projectWorkdir ?? ''}:${server.name}`}>
-        <Row
-          icon={
-            <>
-              <span className={`text-sm ${mcpStatusColor(status)}`}>{mcpStatusDot(status)}</span>
-              <McpServerIcon icon={server.config.icon} />
-            </>
-          }
-          name={server.name}
-          badge={server.source === 'apm' ? <ApmBadge /> : undefined}
-          subtitle={subtitle}
-          right={
-            <>
-              {server.config.oauth ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setAuthOpen(authOpen === server.name ? null : server.name)}
-                >
-                  {t({ en: 'Sign In', fr: 'Se connecter' })}
-                </Button>
-              ) : null}
-              <Toggle
-                enabled={!disabled}
-                disabled={busy === server.name}
-                onClick={() => void toggleServer(server, !disabled)}
-                label={server.name}
-              />
-            </>
-          }
-        />
-        {authOpen === server.name && server.config.oauth ? (
-          <div className="pb-2">
-            <McpOAuthPanel serverName={server.name} onChanged={() => void refresh()} />
-          </div>
-        ) : null}
-      </div>
+      <McpServerCard
+        key={key}
+        server={server}
+        expanded={expanded.has(key)}
+        onToggleExpand={() => toggleExpand(key)}
+        serverToggleEnabled={!disabled}
+        onServerToggle={() => {
+          if (busy !== server.name) void toggleServer(server, !disabled)
+        }}
+        onReload={() => reloadServer(server)}
+        tools={server.tools}
+        onToolToggle={(toolName) =>
+          void toggleTool(server, toolName, !server.tools.find((tool) => tool.name === toolName)?.enabled)
+        }
+        onToggleAllTools={(enabled) => void toggleAllTools(server, enabled)}
+        statusDot={mcpStatusDot(status)}
+        statusColor={mcpStatusColor(status)}
+        onEdit={() => setEditing({ server })}
+        onDelete={server.source === 'apm' ? undefined : () => void removeServer(server)}
+        authPanel={
+          mcpOAuthAvailable(server.config) ? (
+            <McpOAuthPanel
+              serverName={server.name}
+              workdir={server.projectWorkdir}
+              clientNameHint={server.config.oauthClientName}
+              onChanged={() => void refresh()}
+            />
+          ) : null
+        }
+      />
     )
   }
 
@@ -541,6 +660,16 @@ export function McpServersPage({ workdir, onClose }: PageProps) {
         settingsTab="tools"
         onClose={onClose}
       />
+      {editing ? (
+        <McpServerEditModal
+          server={editing.server}
+          workdir={editing.workdir ?? workdir}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            await refresh()
+          }}
+        />
+      ) : null}
       <SearchInput
         value={query}
         onChange={setQuery}
@@ -552,7 +681,7 @@ export function McpServersPage({ workdir, onClose }: PageProps) {
         count={workspaceServers.length}
         action={
           <AddButton
-            onClick={() => openSettings('tools')}
+            onClick={() => setEditing({ server: null, workdir })}
             label={t({ en: 'Add MCP server', fr: 'Ajouter un serveur MCP' })}
           />
         }
@@ -564,7 +693,7 @@ export function McpServersPage({ workdir, onClose }: PageProps) {
         count={userServers.length}
         action={
           <AddButton
-            onClick={() => openSettings('tools')}
+            onClick={() => setEditing({ server: null })}
             label={t({ en: 'Add MCP server', fr: 'Ajouter un serveur MCP' })}
           />
         }
@@ -585,7 +714,6 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
   const t = useT()
   const { data, refresh } = useResource(skillsResource, workdir)
   const [query, setQuery] = useState('')
-  const [viewing, setViewing] = useState<SkillInfo | null>(null)
   const [editing, setEditing] = useState<{ skill: SkillFull; path: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -635,45 +763,9 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
     setEditing(null)
   }
 
-  const renderSkill = (skill: SkillInfo, editable: boolean) => (
-    <Row
-      key={skill.id}
-      name={skill.name}
-      badge={
-        skill.apm || (skill.estimatedTokens !== undefined && skill.estimatedTokens > 0) ? (
-          <>
-            {skill.apm ? <ApmBadge /> : null}
-            {skill.estimatedTokens !== undefined && skill.estimatedTokens > 0 ? (
-              <span className="text-xs text-text-muted shrink-0">
-                {t(
-                  { en: '{{tokens}} tokens', fr: '{{tokens}} tokens' },
-                  { tokens: formatTokens(skill.estimatedTokens) },
-                )}
-              </span>
-            ) : null}
-          </>
-        ) : undefined
-      }
-      subtitle={skill.path ?? skill.description}
-      right={
-        <>
-          {editable ? (
-            <IconAction
-              onClick={() => void openEdit(skill)}
-              label={t({ en: 'Edit {{name}}', fr: 'Modifier {{name}}' }, { name: skill.name })}
-              icon={<PencilIcon className="w-3.5 h-3.5" />}
-            />
-          ) : null}
-          <IconAction
-            onClick={() => setViewing(skill)}
-            label={t({ en: 'View {{name}}', fr: 'Voir {{name}}' }, { name: skill.name })}
-            icon={<EyeIcon className="w-3.5 h-3.5" />}
-          />
-          <Toggle enabled={skill.enabled} onClick={() => void toggleSkill(skill.id, workdir)} label={skill.name} />
-        </>
-      }
-    />
-  )
+  const toggleEnabled = (skill: SkillInfo) => {
+    void toggleSkill(skill.id, workdir)
+  }
 
   return (
     <div>
@@ -689,7 +781,6 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
         settingsTab="skills"
         onClose={onClose}
       />
-      <SkillViewModal skill={viewing} workdir={workdir} onClose={() => setViewing(null)} />
       <SkillEditModal
         skill={editing?.skill ?? null}
         saving={saving}
@@ -713,7 +804,12 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
           />
         }
       >
-        {workspace.map((skill) => renderSkill(skill, !skill.readOnly && !skill.apm))}
+        <AutoSkillsList
+          skills={workspace}
+          onToggle={toggleEnabled}
+          onEdit={(skill) => void openEdit(skill)}
+          workdir={workdir}
+        />
       </Group>
       <Group
         title={t({ en: 'User', fr: 'Utilisateur' })}
@@ -725,15 +821,20 @@ export function SkillsPage({ workdir, onClose }: PageProps) {
           />
         }
       >
-        {user.map((skill) => renderSkill(skill, !skill.readOnly && !skill.apm))}
+        <AutoSkillsList
+          skills={user}
+          onToggle={toggleEnabled}
+          onEdit={(skill) => void openEdit(skill)}
+          workdir={workdir}
+        />
       </Group>
       {pluginSkills.length > 0 ? (
         <Group title={t({ en: 'Plugins', fr: 'Plugins' })} count={pluginSkills.length}>
-          {pluginSkills.map((skill) => renderSkill(skill, false))}
+          <AutoSkillsList skills={pluginSkills} onToggle={toggleEnabled} workdir={workdir} />
         </Group>
       ) : null}
       <Group title={t({ en: 'Built-in', fr: 'Intégrées' })} count={builtIn.length}>
-        {builtIn.map((skill) => renderSkill(skill, false))}
+        <AutoSkillsList skills={builtIn} onToggle={toggleEnabled} workdir={workdir} />
       </Group>
     </div>
   )
@@ -938,30 +1039,6 @@ export function ToolsPage({ workdir, onClose }: PageProps) {
         onChange={setQuery}
         placeholder={t({ en: 'Type to search...', fr: 'Tapez pour rechercher...' })}
       />
-      {Array.from(mcpGroups.entries()).map(([serverName, serverTools]) => (
-        <Group key={serverName} title={serverName} count={serverTools.length}>
-          {serverTools.map((tool) => (
-            <Row
-              key={tool.name}
-              name={tool.name.slice(serverName.length + 1)}
-              badge={
-                tool.estimatedTokens !== undefined && tool.estimatedTokens > 0 ? (
-                  <span className="text-xs text-text-muted shrink-0">
-                    {t(
-                      { en: '{{tokens}} tokens', fr: '{{tokens}} tokens' },
-                      { tokens: formatTokens(tool.estimatedTokens) },
-                    )}
-                  </span>
-                ) : undefined
-              }
-              subtitle={
-                tool.description || t({ en: 'MCP server {{name}}', fr: 'Serveur MCP {{name}}' }, { name: serverName })
-              }
-              wrapSubtitle
-            />
-          ))}
-        </Group>
-      ))}
       <Group
         title={t({ en: 'Built-in', fr: 'Intégrés' })}
         count={builtIn.length}
@@ -1000,6 +1077,342 @@ export function ToolsPage({ workdir, onClose }: PageProps) {
           ))
         )}
       </Group>
+      {Array.from(mcpGroups.entries()).map(([serverName, serverTools]) => (
+        <Group key={serverName} title={serverName} count={serverTools.length} defaultOpen={Boolean(query.trim())}>
+          {serverTools.map((tool) => (
+            <Row
+              key={tool.name}
+              name={tool.name.slice(serverName.length + 1)}
+              badge={
+                tool.estimatedTokens !== undefined && tool.estimatedTokens > 0 ? (
+                  <span className="text-xs text-text-muted shrink-0">
+                    {t(
+                      { en: '{{tokens}} tokens', fr: '{{tokens}} tokens' },
+                      { tokens: formatTokens(tool.estimatedTokens) },
+                    )}
+                  </span>
+                ) : undefined
+              }
+              subtitle={
+                tool.description || t({ en: 'MCP server {{name}}', fr: 'Serveur MCP {{name}}' }, { name: serverName })
+              }
+              wrapSubtitle
+            />
+          ))}
+        </Group>
+      ))}
+    </div>
+  )
+}
+
+// ── Workspace ───────────────────────────────────────────────────────────────
+
+/** The project whose workdir the modal was opened on (session workdir or project workdir). */
+function useWorkdirProject(workdir?: string) {
+  const { projects } = useProjects()
+  if (!workdir) return null
+  return (
+    projects.find((p) => p.workdir === workdir) ?? projects.find((p) => workdir.startsWith(p.workdir + '/')) ?? null
+  )
+}
+
+export function WorkspacePage({ workdir, onClose }: PageProps) {
+  const t = useT()
+  const project = useWorkdirProject(workdir)
+  const targetWorkdir = project?.workdir ?? workdir
+  const { data: wsConfig, loading } = useResource(workspaceConfigResource, targetWorkdir ?? '')
+  const [setupCmd, setSetupCmd] = useState('')
+  const [rootDir, setRootDir] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setSetupCmd(wsConfig?.setup?.join(' && ') ?? '')
+    setRootDir(wsConfig?.rootDir ?? '')
+  }, [wsConfig])
+
+  const save = async () => {
+    if (!targetWorkdir) return
+    setSaving(true)
+    setError(null)
+    try {
+      const payload: WorkspaceConfigResponse = {}
+      const setup = setupCmd.trim()
+        ? setupCmd
+            .split('&&')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : []
+      payload.setup = setup
+      payload.rootDir = rootDir.trim()
+      await saveWorkspaceConfig(targetWorkdir, payload)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!targetWorkdir) {
+    return (
+      <PlaceholderPage
+        title={t({ en: 'Workspace', fr: 'Workspace' })}
+        description={t({
+          en: 'Workspace setup for the current project.',
+          fr: 'Configuration du workspace du projet courant.',
+        })}
+        searchPlaceholder=""
+        emptyMessage={t({ en: 'No project selected.', fr: 'Aucun projet sélectionné.' })}
+        onClose={onClose}
+      />
+    )
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title={t({ en: 'Workspace', fr: 'Workspace' })}
+        description={t({
+          en: 'Workspace setup command and root directory for this project.',
+          fr: 'Commande de configuration et dossier racine du workspace de ce projet.',
+        })}
+        onClose={onClose}
+      />
+      {error ? <p className="text-xs text-accent-error mb-2">{error}</p> : null}
+      <div className="flex flex-col gap-4">
+        <div>
+          <label className="block text-sm font-medium text-text-primary mb-1">
+            {t({ en: 'Workspace Setup Command', fr: 'Commande de configuration du workspace' })}
+          </label>
+          <p className="text-sm text-text-muted mb-2">
+            {t({
+              en: 'Command(s) to run after creating a workspace (shared clone). Chain several with &&.',
+              fr: 'Commande(s) à exécuter après la création d’un workspace (clone partagé). Enchaînez-les avec &&.',
+            })}
+          </p>
+          <input
+            type="text"
+            value={setupCmd}
+            onChange={(e) => setSetupCmd(e.target.value)}
+            placeholder="npm install --prefer-offline"
+            disabled={loading || saving}
+            className="w-full px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-text-primary mb-1">
+            {t({ en: 'Workspace Root Directory', fr: 'Dossier racine du workspace' })}
+          </label>
+          <p className="text-sm text-text-muted mb-2">
+            {t({
+              en: 'Override the default workspace location. Leave empty to use the global directory.',
+              fr: 'Remplacez l’emplacement par défaut du workspace. Laissez vide pour utiliser le dossier global.',
+            })}
+          </p>
+          <input
+            type="text"
+            value={rootDir}
+            onChange={(e) => setRootDir(e.target.value)}
+            placeholder="/absolute/or/relative/path"
+            disabled={loading || saving}
+            className="w-full px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
+          />
+        </div>
+        <div>
+          <Button variant="primary" size="sm" disabled={loading || saving} onClick={() => void save()}>
+            {saving ? t({ en: 'Saving…', fr: 'Enregistrement…' }) : t({ en: 'Save', fr: 'Enregistrer' })}
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ── Default danger level ────────────────────────────────────────────────────
+
+export function DangerLevelPage({ workdir, onClose }: PageProps) {
+  const t = useT()
+  const loc = useLocalizedString()
+  const project = useWorkdirProject(workdir)
+  const { contributions } = usePlugins()
+  const pluginDangerLevels = contributions.dangerLevels ?? []
+  const updateProject = useProjectStore((state) => state.updateProject)
+  const [dangerLevel, setDangerLevel] = useState<string>(project?.dangerLevel ?? '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setDangerLevel(project?.dangerLevel ?? '')
+  }, [project?.dangerLevel])
+
+  const apply = async (value: string) => {
+    if (!project) return
+    setDangerLevel(value)
+    setSaving(true)
+    setError(null)
+    try {
+      await updateProject(project.id, { dangerLevel: value || null })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!project) {
+    return (
+      <PlaceholderPage
+        title={t({ en: 'Default Danger Level', fr: 'Niveau de danger par défaut' })}
+        description={t({
+          en: 'Default danger level for new sessions in this project.',
+          fr: 'Niveau de danger par défaut pour les nouvelles sessions de ce projet.',
+        })}
+        searchPlaceholder=""
+        emptyMessage={t({ en: 'No project selected.', fr: 'Aucun projet sélectionné.' })}
+        onClose={onClose}
+      />
+    )
+  }
+
+  const options: Array<{ id: string; label: string; description?: string }> = [
+    {
+      id: '',
+      label: t({ en: 'Default', fr: 'Défaut' }),
+      description: t({
+        en: 'Follows the global default danger level (Normal).',
+        fr: 'Suit le niveau de danger global par défaut (Normal).',
+      }),
+    },
+    {
+      id: 'normal',
+      label: t({ en: 'Normal', fr: 'Normal' }),
+      description: t({
+        en: 'Normal mode — access to files outside the project or sensitive files requires user confirmation.',
+        fr: 'Mode normal — l’accès aux fichiers hors du projet ou sensibles nécessite une confirmation.',
+      }),
+    },
+    ...pluginDangerLevels.map((dl) => ({
+      id: dl.id,
+      label: loc(dl.label),
+      description: dl.description ? loc(dl.description) : undefined,
+    })),
+    {
+      id: 'dangerous',
+      label: t({ en: 'Dangerous', fr: 'Dangereux' }),
+      description: t({
+        en: 'Dangerous mode — bypasses all path confirmations and auto-approves all file access.',
+        fr: 'Mode dangereux — contourne toutes les confirmations de chemin et approuve automatiquement l’accès.',
+      }),
+    },
+  ]
+
+  // Whitelist levels (core-owned) keep their paths + rejection message editor right under the selector.
+  const activeDl = pluginDangerLevels.find((d) => d.id === dangerLevel)
+  const activeOption = options.find((option) => option.id === dangerLevel)
+
+  return (
+    <div>
+      <PageHeader
+        title={t({ en: 'Default Danger Level', fr: 'Niveau de danger par défaut' })}
+        description={t({
+          en: 'Default danger level for new sessions in this project. Existing sessions are not affected.',
+          fr: 'Niveau de danger par défaut pour les nouvelles sessions de ce projet. Les sessions existantes ne sont pas affectées.',
+        })}
+        onClose={onClose}
+      />
+      {error ? <p className="text-xs text-accent-error mb-2">{error}</p> : null}
+      <div className="flex items-center gap-1 px-1.5 py-1 rounded bg-bg-tertiary/50 w-fit flex-wrap">
+        {options.map((option) => (
+          <button
+            key={option.id || 'default'}
+            type="button"
+            disabled={saving}
+            onClick={() => void apply(option.id)}
+            title={option.description}
+            className={`px-3 py-1 text-sm font-medium rounded transition-colors ${
+              dangerLevel === option.id
+                ? 'bg-accent-primary/20 text-accent-primary border border-accent-primary/30'
+                : 'text-text-muted hover:text-text-primary hover:bg-bg-tertiary'
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      {activeOption?.description ? <p className="text-xs text-text-muted mt-2">{activeOption.description}</p> : null}
+      {activeDl ? (
+        <div className="mt-3 p-3 bg-bg-secondary border border-border rounded-lg">
+          {activeDl.pluginId === CORE_PLUGIN_ID ? (
+            <WhitelistSettingsForm projectId={project.id} dangerLevel={dangerLevel} />
+          ) : (
+            <PluginSettingsForm
+              pluginId={activeDl.pluginId}
+              scope="project"
+              projectId={project.id}
+              dangerLevel={dangerLevel}
+              hideScopeSelector
+            />
+          )}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+// ── APM ─────────────────────────────────────────────────────────────────────
+
+export function ApmPage({ workdir, onClose }: PageProps) {
+  const t = useT()
+  const project = useWorkdirProject(workdir)
+  const targetWorkdir = project?.workdir ?? workdir
+
+  return (
+    <div>
+      <PageHeader
+        title={t({ en: 'APM', fr: 'APM' })}
+        description={t({
+          en: 'APM packages installed in this project: skills, agents and MCP servers they add.',
+          fr: 'Paquets APM installés dans ce projet : compétences, agents et serveurs MCP qu’ils ajoutent.',
+        })}
+        onClose={onClose}
+      />
+      {targetWorkdir ? (
+        <ApmSection scope="project" workdir={targetWorkdir} />
+      ) : (
+        <EmptyState message={t({ en: 'No project selected.', fr: 'Aucun projet sélectionné.' })} />
+      )}
+    </div>
+  )
+}
+
+// ── Plugin project tab (Multi-Repo, …) ──────────────────────────────────────
+
+/** A plugin-contributed project settings tab, rendered outside the settings modal. */
+function PluginTabPage({ page, workdir, onClose }: PageProps & { page: string }) {
+  const t = useT()
+  const { contributions } = usePlugins()
+  const loc = useLocalizedString()
+  const [, pluginId, tabId] = page.split(':')
+  const tab = (contributions.settingsTabs ?? []).find((t) => t.pluginId === pluginId && t.id === tabId)
+  const project = useWorkdirProject(workdir)
+  if (!tab) return <EmptyState message={t({ en: 'This tab is unavailable.', fr: 'Cet onglet est indisponible.' })} />
+  return (
+    <div>
+      <PageHeader
+        title={loc(tab.label)}
+        description={t(
+          {
+            en: 'Settings contributed by the {{plugin}} plugin for this project.',
+            fr: 'Réglages fournis par le plugin {{plugin}} pour ce projet.',
+          },
+          { plugin: pluginId ?? '' },
+        )}
+        onClose={onClose}
+      />
+      <PluginSettingsTabContent
+        tab={tab}
+        project={project ? { id: project.id, workdir: project.workdir } : undefined}
+      />
     </div>
   )
 }
@@ -1014,6 +1427,9 @@ export function CustomizationsPageContent({
   onClose: () => void
 }) {
   const props: PageProps = { workdir, onClose }
+  if (page.startsWith('plugin:')) {
+    return <PluginTabPage page={page} workdir={workdir} onClose={onClose} />
+  }
   switch (page) {
     case 'browse':
       return <BrowsePage {...props} />
@@ -1033,6 +1449,12 @@ export function CustomizationsPageContent({
       return <HooksPage {...props} />
     case 'tools':
       return <ToolsPage {...props} />
+    case 'workspace':
+      return <WorkspacePage {...props} />
+    case 'dangerLevel':
+      return <DangerLevelPage {...props} />
+    case 'apm':
+      return <ApmPage {...props} />
     default:
       return null
   }

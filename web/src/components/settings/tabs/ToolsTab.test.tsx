@@ -353,4 +353,20 @@ describe('McpServerFormFields — key/value editor and APM lock', () => {
     ).toMatchObject({ description: 'Mobile MCP server', settings: { androidHome: '/opt/android' } })
     expect(buildMcpTransportBody({ ...DEFAULT_MCP_FORM_DATA, command: 'npx' }, false)).not.toHaveProperty('settings')
   })
+
+  it('reloads a single MCP server from its reload button', async () => {
+    const user = userEvent.setup()
+    render(<ToolsTab />)
+    await screen.findByText('server-a')
+
+    await user.click(screen.getByRole('button', { name: 'Reload server-a' }))
+
+    const { authFetch } = await import('../../../lib/api')
+    const mockFn = authFetch as ReturnType<typeof vi.fn>
+    const reloadCall = mockFn.mock.calls.find((call: unknown[]) =>
+      String(call[0]).includes('/api/mcp/servers/server-a/reload'),
+    )
+    expect(reloadCall).toBeDefined()
+    expect((reloadCall![1] as Record<string, unknown>)?.method).toBe('POST')
+  })
 })

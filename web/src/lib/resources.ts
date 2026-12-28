@@ -639,6 +639,19 @@ export const projectMcpServersResource = resource<McpServerInfo[], [string]>({
   fetch: (workdir) => fetchMcpServers(workdir),
 })
 
+/** Reconnect one MCP server: the server re-runs tools/list and the tool registry is rebuilt. */
+export async function reloadMcpServer(name: string, workdir?: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await authFetch(scopedUrl(`/api/mcp/servers/${encodeURIComponent(name)}/reload`, workdir), {
+      method: 'POST',
+    })
+    const data = (await res.json().catch(() => ({}))) as { error?: string }
+    return res.ok ? { ok: true } : { ok: false, error: data.error }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 export async function fetchApmStatus(scope: ApmScope, workdir?: string): Promise<ApmStatus> {
   const params = new URLSearchParams({ scope })
   if (scope === 'project' && workdir) params.set('workdir', workdir)

@@ -4,6 +4,7 @@ import { authFetch } from '../lib/api'
 import { appUrl } from '../lib/basePath'
 import { useT } from '../hooks/useT'
 import { getStoredLastVersion, stampPreviousVersion } from '../lib/versionTracking'
+import { reloadWithFreshAssets } from '../lib/pwa-reload'
 
 type ModalState = 'ready' | 'updating' | 'failed' | 'restarting' | 'restartFailed'
 
@@ -168,7 +169,7 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propCha
           if (arrived) {
             clearPoll()
             markUpdateApplied(data.current)
-            window.location.reload()
+            void reloadWithFreshAssets()
             return
           }
         } catch {

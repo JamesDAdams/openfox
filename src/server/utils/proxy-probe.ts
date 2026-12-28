@@ -5,13 +5,16 @@ import { logger } from './logger.js'
 const PROXY_PROBE_TIMEOUT_MS = 1000
 
 /**
- * How long a *reachable* verdict stays usable.
+ * How long a verdict stays usable.
  *
- * Only positive results are cached. A negative one is re-probed every time, because "the proxy is
- * not running" is exactly the state that changes while OpenFox is open: the user starts their work
- * proxy client and expects the next request (in-process or in a child process) to go through it.
+ * A proxy is left up or cut for long stretches, so neither verdict is worth re-checking on every
+ * request: a handshake per call is a wasted round trip (and, when the proxy is down, up to a second
+ * of timeout per request). The positive verdict holds for minutes; the negative one is short — long
+ * enough to stop paying for a dead proxy, short enough that starting it again is picked up within
+ * half a minute without any action from the user.
  */
-const PROXY_PROBE_TTL_MS = 30_000
+const PROXY_POSITIVE_TTL_MS = 5 * 60_000
+const PROXY_NEGATIVE_TTL_MS = 30_000
 
 let _probeCache: { url: string; reachable: boolean; expiresAt: number } | undefined
 let _probeInFlight: { url: string; promise: Promise<boolean> } | undefined
@@ -41,11 +44,15 @@ function proxyEndpoint(proxyUrl: string): { host: string; port: number } | undef
  * A TCP handshake is enough: it needs no protocol knowledge, costs one round trip on loopback, and
  * answers exactly the question that matters — is the proxy process up. Handshakes are coalesced and
  * cached so bursts of requests do not turn into a flood of connect attempts.
+ *
+ * `fresh` bypasses the cache for the one caller that must not be lied to — the "Test" button, which
+ * is asked precisely when the cached verdict may have gone stale.
  */
-export async function isProxyReachable(proxyUrl: string): Promise<boolean> {
+export async function isProxyReachable(proxyUrl: string, options?: { fresh?: boolean }): Promise<boolean> {
   const endpoint = proxyEndpoint(proxyUrl)
   if (!endpoint) return false
 
+  if (options?.fresh) resetProxyProbeCache()
   if (_probeCache && _probeCache.url === proxyUrl && _probeCache.expiresAt > Date.now()) {
     return _probeCache.reachable
   }
@@ -69,8 +76,10 @@ export async function isProxyReachable(proxyUrl: string): Promise<boolean> {
   const reachable = await promise.finally(() => {
     if (_probeInFlight?.url === proxyUrl) _probeInFlight = undefined
   })
-  // A negative verdict is never cached: it is the one that goes stale the moment the proxy starts.
-  _probeCache = reachable ? { url: proxyUrl, reachable, expiresAt: Date.now() + PROXY_PROBE_TTL_MS } : undefined
+  // Both verdicts are cached, with their own lifetime: a proxy does not appear or vanish between two
+  // requests, so probing on every call only burns a handshake (and a timeout when it is down).
+  const ttl = reachable ? PROXY_POSITIVE_TTL_MS : PROXY_NEGATIVE_TTL_MS
+  _probeCache = { url: proxyUrl, reachable, expiresAt: Date.now() + ttl }
   if (!reachable) logger.info('[proxy] Proxy endpoint is not reachable, using a direct connection')
   return reachable
 }

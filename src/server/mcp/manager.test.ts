@@ -289,6 +289,24 @@ describe('McpManager', () => {
       const opts = await lastHttpTransportOptions()
       expect(opts.requestInit?.headers).toEqual(headers)
     })
+
+    it('should use stored OAuth tokens even when the config does not turn OAuth on', async () => {
+      const { saveMcpOAuthTokens, clearMcpOAuthEntry } = await import('./oauth-store.js')
+      await saveMcpOAuthTokens('apm-signed', 'https://mcp.example.com/mcp', {
+        access_token: 'stored-token',
+        token_type: 'Bearer',
+      })
+      try {
+        await manager.addServer('apm-signed', {
+          transport: 'http',
+          url: 'https://mcp.example.com/mcp',
+        })
+        const opts = await lastHttpTransportOptions()
+        expect(opts.authProvider).toBeDefined()
+      } finally {
+        await clearMcpOAuthEntry('apm-signed')
+      }
+    })
   })
 
   describe('removeServer', () => {

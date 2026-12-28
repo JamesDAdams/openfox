@@ -10,12 +10,24 @@ export { isProxyReachable } from '../utils/proxy-probe.js'
 let _cachedProxyUrl: string | undefined
 let _cachedAgent: ProxyAgent | undefined
 
+/**
+ * Retire an agent without cutting off work that is still going through it.
+ *
+ * `destroy()` aborts every connection the agent owns, including the ones a live request is waiting
+ * on — and this agent is shared by every session in the process. Destroying it because ONE request
+ * saw a dead proxy therefore failed every other conversation in flight ("fetch failed"). `close()`
+ * stops the agent from serving new requests but lets the in-flight ones finish.
+ */
+function retireAgent(agent: ProxyAgent): void {
+  agent.close().catch((err: unknown) => {
+    logger.warn('[proxy] Failed to close old proxy agent', { error: err })
+  })
+}
+
 function getProxyAgent(proxyUrl: string | undefined): ProxyAgent | undefined {
   if (!proxyUrl) {
     if (_cachedAgent) {
-      _cachedAgent.destroy().catch((err: unknown) => {
-        logger.warn('[proxy] Failed to destroy old proxy agent', { error: err })
-      })
+      retireAgent(_cachedAgent)
       _cachedAgent = undefined
       _cachedProxyUrl = undefined
     }
@@ -23,11 +35,7 @@ function getProxyAgent(proxyUrl: string | undefined): ProxyAgent | undefined {
   }
 
   if (proxyUrl !== _cachedProxyUrl) {
-    if (_cachedAgent) {
-      _cachedAgent.destroy().catch((err: unknown) => {
-        logger.warn('[proxy] Failed to destroy old proxy agent', { error: err })
-      })
-    }
+    if (_cachedAgent) retireAgent(_cachedAgent)
     _cachedProxyUrl = proxyUrl
     _cachedAgent = new ProxyAgent({ uri: proxyUrl, requestTls: { rejectUnauthorized: false } })
     logger.info('[proxy] Proxy agent created')
@@ -72,12 +80,25 @@ function toNativeResponse(response: Awaited<ReturnType<typeof undiciFetch>>): Re
  *
  * A proxy that shuts down between the probe and the request surfaces here, so the request can be
  * retried directly instead of failing even though a direct connection would have worked.
+ *
+ * undici reports a dead proxy as `UND_ERR_PRX_CONN` (tunnel/connect refused) with the socket error
+ * nested one level deeper, so `cause.code` alone is not enough — the whole chain has to be read.
  */
-const PROXY_UNAVAILABLE_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH'])
+const PROXY_UNAVAILABLE_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'UND_ERR_PRX_CONN',
+])
 
 function isProxyUnavailable(error: unknown): boolean {
-  const code = (error as { cause?: { code?: unknown } } | undefined)?.cause?.code
-  return typeof code === 'string' && PROXY_UNAVAILABLE_CODES.has(code)
+  for (let current: unknown = error, depth = 0; current && depth < 4; depth++) {
+    const code = (current as { code?: unknown }).code
+    if (typeof code === 'string' && PROXY_UNAVAILABLE_CODES.has(code)) return true
+    current = (current as { cause?: unknown }).cause
+  }
+  return false
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -104,7 +125,7 @@ function autoDetectEnabled(): boolean {
 }
 
 function dropCachedAgent(): void {
-  _cachedAgent?.destroy().catch(() => {})
+  _cachedAgent?.close().catch(() => {})
   _cachedAgent = undefined
   _cachedProxyUrl = undefined
 }

@@ -16,8 +16,10 @@ export function UpdateBanner() {
   useEffect(() => {
     if (!version || !pending) return
     const timer = setTimeout(() => {
+      // Only the banner's own key: `update_pending` belongs to the changelog
+      // effect, which consumes it once the settings have loaded. Clearing it
+      // here raced that effect and the "What's New" modal never showed.
       localStorage.removeItem(STORAGE_KEY)
-      localStorage.removeItem(PENDING_KEY)
       setDismissed(true)
     }, 8_000)
     return () => clearTimeout(timer)
@@ -25,7 +27,6 @@ export function UpdateBanner() {
 
   const handleDismiss = () => {
     localStorage.removeItem(STORAGE_KEY)
-    localStorage.removeItem(PENDING_KEY)
     setDismissed(true)
   }
 

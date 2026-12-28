@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Toggle } from '../shared/Toggle'
 import { ApmBadge } from './ApmBadge'
-import { ChevronDownIcon } from '../shared/icons'
+import { ChevronDownIcon, PencilIcon, ReloadIcon } from '../shared/icons'
+import { XCloseSmallIcon } from '../shared/icons/XCloseIcon'
 import { McpServerIcon } from '../shared/McpServerIcon'
 import { formatTokens } from '../../lib/mcp-utils'
 import type { McpServerInfo } from '../../lib/resources'
@@ -34,6 +35,14 @@ interface McpServerCardProps {
   authPanel?: React.ReactNode
   /** Managed elsewhere (project settings): show state, hide toggles and settings. */
   readOnly?: boolean
+  /** Turn every tool of this server on or off at once. */
+  onToggleAllTools?: (enabled: boolean) => void
+  /** Reconnect this server (re-runs tools/list). Hidden when the caller cannot act on it. */
+  onReload?: () => Promise<void> | void
+  /** Edit this server's configuration. */
+  onEdit?: () => void
+  /** Remove this server. */
+  onDelete?: () => void
 }
 
 export function McpServerCard({
@@ -49,10 +58,24 @@ export function McpServerCard({
   actions,
   authPanel,
   readOnly = false,
+  onReload,
+  onEdit,
+  onDelete,
+  onToggleAllTools,
 }: McpServerCardProps) {
   const t = useT()
   const [expandedDescs, setExpandedDescs] = useState<Set<string>>(new Set())
+  const [reloading, setReloading] = useState(false)
   const name = server.name
+  const reload = async () => {
+    if (!onReload || reloading) return
+    setReloading(true)
+    try {
+      await onReload()
+    } finally {
+      setReloading(false)
+    }
+  }
   return (
     <div key={name} className="rounded border border-border bg-bg-tertiary overflow-hidden">
       <div className="flex items-start justify-between p-3 hover:bg-bg-primary/50 transition-colors">
@@ -78,6 +101,40 @@ export function McpServerCard({
           )}
         </div>
         <div className="flex items-center gap-2">
+          {!readOnly && onReload ? (
+            <button
+              type="button"
+              onClick={() => void reload()}
+              disabled={reloading}
+              aria-label={t({ en: 'Reload {{name}}', fr: 'Recharger {{name}}' }, { name })}
+              title={t({ en: 'Reload MCP server', fr: 'Recharger le serveur MCP' })}
+              className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-primary transition-colors disabled:opacity-50"
+            >
+              <ReloadIcon className={`w-3.5 h-3.5 ${reloading ? 'animate-spin' : ''}`} />
+            </button>
+          ) : null}
+          {!readOnly && onEdit ? (
+            <button
+              type="button"
+              onClick={onEdit}
+              aria-label={t({ en: 'Edit {{name}}', fr: 'Modifier {{name}}' }, { name })}
+              title={t({ en: 'Edit MCP server', fr: 'Modifier le serveur MCP' })}
+              className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-primary transition-colors"
+            >
+              <PencilIcon className="w-3.5 h-3.5" />
+            </button>
+          ) : null}
+          {!readOnly && onDelete ? (
+            <button
+              type="button"
+              onClick={onDelete}
+              aria-label={t({ en: 'Remove {{name}}', fr: 'Supprimer {{name}}' }, { name })}
+              title={t({ en: 'Remove MCP server', fr: 'Supprimer le serveur MCP' })}
+              className="p-1 rounded text-text-muted hover:text-accent-error hover:bg-bg-primary transition-colors"
+            >
+              <XCloseSmallIcon className="w-3.5 h-3.5" />
+            </button>
+          ) : null}
           {!readOnly && <Toggle enabled={serverToggleEnabled} onClick={onServerToggle} label={server.name} />}
           {!readOnly && actions}
           <span className="text-xs text-text-muted">{expanded ? '▲' : '▼'}</span>
@@ -99,6 +156,19 @@ export function McpServerCard({
             </div>
           ) : (
             <div className="space-y-1">
+              {!readOnly && onToggleAllTools ? (
+                <div className="flex items-center justify-between pb-1 border-b border-border/40">
+                  <span className="text-xs text-text-muted">{t({ en: 'All tools', fr: 'Tous les outils' })}</span>
+                  <Toggle
+                    enabled={tools.every((tool) => tool.enabled)}
+                    onClick={() => onToggleAllTools(!tools.every((tool) => tool.enabled))}
+                    label={t(
+                      { en: 'Toggle all tools of {{name}}', fr: 'Basculer tous les outils de {{name}}' },
+                      { name },
+                    )}
+                  />
+                </div>
+              ) : null}
               {tools.map((tool) => (
                 <div key={tool.name} className="py-1">
                   <div className="flex items-center justify-between">

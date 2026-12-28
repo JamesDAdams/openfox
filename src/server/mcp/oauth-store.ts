@@ -21,6 +21,11 @@ export interface McpOAuthEntry {
   codeVerifier?: string
   /** CSRF state, only alive between the authorization request and the token exchange. */
   state?: string
+  /**
+   * Client name announced during dynamic registration, when the server's config does not carry one.
+   * Some servers (Figma) only accept known names, and an APM-provided config cannot be edited.
+   */
+  clientName?: string
 }
 
 interface McpOAuthStore {
@@ -120,6 +125,7 @@ function withoutAuthorizationState(entry: McpOAuthEntry): McpOAuthEntry {
   const next: McpOAuthEntry = { serverUrl: entry.serverUrl }
   if (entry.clientInformation) next.clientInformation = entry.clientInformation
   if (entry.tokens) next.tokens = entry.tokens
+  if (entry.clientName) next.clientName = entry.clientName
   return next
 }
 
@@ -128,6 +134,11 @@ export async function readMcpOAuthEntry(name: string, serverUrl: string): Promis
   const entry = store.servers[name]
   if (!entry || entry.serverUrl !== serverUrl) return undefined
   return entry
+}
+
+/** Remembers the client name to announce on the next registration (no config edit needed). */
+export async function saveMcpOAuthClientName(name: string, serverUrl: string, clientName: string): Promise<void> {
+  await mutateEntry(name, serverUrl, (entry) => ({ ...entry, clientName }))
 }
 
 export async function saveMcpOAuthClientInformation(
