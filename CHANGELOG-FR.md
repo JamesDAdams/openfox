@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## 3.14.2 - 2026-12-28
+
+### Corrections
+
+- **Installation de plugins sous Windows** — npm passe par le shell sous Windows (npm.cmd), donc un plugin installé depuis l’interface obtient ses dépendances et son `dist/` construit au lieu d’échouer au démarrage avec `Cannot find module`.
+- **Chemins de plugins avec espaces sous Windows** — les arguments npm contenant des espaces sont entre guillemets, pour que les profils comme `C:\Users\Foo Bar\` s’installent correctement.
+- **Message d’erreur plus clair pour les plugins non construits** — un plugin dont le fichier d’entrée est absent affiche `Plugin entry not found` avec l’indication de reconstruire ou réinstaller, au lieu d’une erreur de module brute.
+- **Agent Office sous Windows** — son build npm passe par le shell et la vérification de la commande globale utilise `where`.
+
 ## 3.14.1 - 2026-12-27
 
 ### Améliorations

@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.14.2 - 2026-12-28
+
+### Bug Fixes
+
+- **Plugins install on Windows** — npm runs through the shell on Windows (npm.cmd), so a plugin installed from the UI gets its dependencies and `dist/` built instead of failing at startup with `Cannot find module`.
+- **Plugin paths with spaces on Windows** — npm arguments containing spaces are quoted, so profiles like `C:\Users\Foo Bar\` install correctly.
+- **Clearer error for unbuilt plugins** — a plugin whose entry file is missing reports `Plugin entry not found` with the build-or-reinstall hint instead of a raw module error.
+- **Agent Office on Windows** — its npm build runs through the shell and the global command check uses `where`.
+
 ## 3.14.1 - 2026-12-27
 
 ### Enhancements

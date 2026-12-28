@@ -92,6 +92,6 @@ describe('loadPlugins', () => {
 
     const diagnostic = diagnostics.find((d) => d.packageName === 'missing-entry')!
     expect(diagnostic.loaded).toBe(false)
-    expect(diagnostic.error).toBeTruthy()
+    expect(diagnostic.error).toContain('Plugin entry not found: index.js')
   })
 })

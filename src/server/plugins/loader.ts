@@ -170,6 +170,11 @@ export async function loadPluginFromDirectory(options: LoadPluginFromDirectoryOp
     return diagnostic
   }
 
+  if (!(await entryExists(packageDir, entry))) {
+    diagnostic.error = `Plugin entry not found: ${entry}; run the plugin build or reinstall it`
+    return diagnostic
+  }
+
   if (options.preloadError !== undefined) {
     diagnostic.error = options.preloadError
     return diagnostic
@@ -206,6 +211,13 @@ export async function loadPluginFromDirectory(options: LoadPluginFromDirectoryOp
   }
 
   return diagnostic
+}
+
+async function entryExists(packageDir: string, entry: string): Promise<boolean> {
+  return stat(join(packageDir, entry)).then(
+    () => true,
+    () => false,
+  )
 }
 
 /** Import a plugin's entry module. Kept separate so imports can be issued in parallel. */

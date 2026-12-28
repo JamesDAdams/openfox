@@ -1,8 +1,26 @@
 import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { installPluginFromPath, parseGithubUrl } from './install.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { buildIfNeeded, installPluginFromNpm, installPluginFromPath, parseGithubUrl } from './install.js'
+
+const { execFileMock } = vi.hoisted(() => {
+  const execFileMock: any = vi.fn()
+  execFileMock[Symbol.for('nodejs.util.promisify.custom')] = async (command: string, args: string[], opts: unknown) => {
+    execFileMock(command, args, opts)
+    return { stdout: '', stderr: '' }
+  }
+  return { execFileMock }
+})
+
+vi.mock('node:child_process', () => ({ execFile: execFileMock }))
+vi.mock('../utils/shell.js', () => ({ buildProxyEnv: async () => ({}) }))
+
+const realPlatform = process.platform
+
+function setPlatform(platform: NodeJS.Platform): void {
+  Object.defineProperty(process, 'platform', { value: platform })
+}
 
 describe('parseGithubUrl', () => {
   it('accepts the plain repository URL', () => {
@@ -61,5 +79,72 @@ describe('installPluginFromPath', () => {
     expect(entries).toContain('index.js')
     expect(entries).not.toContain('node_modules')
     expect(entries).not.toContain('.git')
+  })
+})
+
+describe('npm invocations', () => {
+  let root: string
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    root = await mkdtemp(join(tmpdir(), 'openfox-plugin-npm-'))
+  })
+
+  afterEach(async () => {
+    setPlatform(realPlatform)
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('runs npm through the shell on Windows (npm.cmd is not directly spawnable)', async () => {
+    setPlatform('win32')
+    await installPluginFromNpm('openfox-github-copilot', join(root, 'plugins'))
+
+    const [command, args, options] = execFileMock.mock.calls[0]!
+    expect(command).toBe(
+      'npm install --no-audit --no-fund --prefix ' + join(root, 'plugins') + ' openfox-github-copilot',
+    )
+    expect(args).toEqual([])
+    expect(options.shell).toBe(true)
+    expect(options.windowsHide).toBe(true)
+  })
+
+  it('quotes arguments containing spaces when running npm through the shell on Windows', async () => {
+    setPlatform('win32')
+    const pluginsDir = join(root, 'Foo Bar', 'plugins')
+    await installPluginFromNpm('openfox-github-copilot', pluginsDir)
+
+    const [command] = execFileMock.mock.calls[0]!
+    expect(command).toBe(`npm install --no-audit --no-fund --prefix "${pluginsDir}" openfox-github-copilot`)
+  })
+
+  it('runs npm from argv without a shell elsewhere', async () => {
+    setPlatform('linux')
+    await installPluginFromNpm('openfox-github-copilot', join(root, 'plugins'))
+
+    const [command, args, options] = execFileMock.mock.calls[0]!
+    expect(command).toBe('npm')
+    expect(args).toEqual([
+      'install',
+      '--no-audit',
+      '--no-fund',
+      '--prefix',
+      join(root, 'plugins'),
+      'openfox-github-copilot',
+    ])
+    expect(options.shell).toBe(false)
+  })
+
+  it('builds a plugin through the shell on Windows', async () => {
+    setPlatform('win32')
+    const dir = join(root, 'plugin')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'plugin', scripts: { build: 'tsup' } }))
+
+    await buildIfNeeded(dir)
+
+    expect(execFileMock).toHaveBeenCalledTimes(2)
+    expect(execFileMock.mock.calls[0]![0]).toBe('npm install --no-audit --no-fund')
+    expect(execFileMock.mock.calls[1]![0]).toBe('npm run build')
+    expect(execFileMock.mock.calls[1]![2].shell).toBe(true)
   })
 })

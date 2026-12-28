@@ -6,6 +6,19 @@ import { buildProxyEnv } from '../utils/shell.js'
 
 const execFileP = promisify(execFile)
 
+/**
+ * npm is `npm.cmd` on Windows: Node refuses to spawn it without a shell
+ * (CVE-2024-27980), so the command goes through cmd.exe there as one string.
+ * Arguments containing spaces (e.g. `C:\Users\Foo Bar\...`) are double-quoted for cmd.exe.
+ */
+function npmExec(args: string[], options: { cwd?: string; timeout: number; env: Record<string, string | undefined> }) {
+  const win = process.platform === 'win32'
+  const opts = { ...options, shell: win, windowsHide: true }
+  if (!win) return execFileP('npm', args, opts)
+  const quoted = args.map((arg) => (/\s/.test(arg) ? `"${arg}"` : arg))
+  return execFileP(['npm', ...quoted].join(' '), [], opts)
+}
+
 export function parseGithubUrl(githubUrl: string): { owner: string; repo: string; cloneUrl: string } {
   const parsed = githubUrl.match(/github\.com\/([^/]+)\/([^/?#]+)/)
   if (!parsed) throw new Error('Invalid GitHub URL')
@@ -53,7 +66,7 @@ export async function installPluginFromGithub(githubUrl: string, pluginsDir: str
 
 export async function installPluginFromNpm(packageName: string, pluginsDir: string): Promise<string> {
   await mkdir(pluginsDir, { recursive: true })
-  await execFileP('npm', ['install', '--no-audit', '--no-fund', '--prefix', pluginsDir, packageName], {
+  await npmExec(['install', '--no-audit', '--no-fund', '--prefix', pluginsDir, packageName], {
     timeout: 180000,
     env: { ...process.env, ...(await buildProxyEnv()) },
   })
@@ -97,12 +110,12 @@ export async function buildIfNeeded(directory: string): Promise<void> {
     return
   }
   if (!manifest.scripts?.['build']) return
-  await execFileP('npm', ['install', '--no-audit', '--no-fund'], {
+  await npmExec(['install', '--no-audit', '--no-fund'], {
     cwd: directory,
     timeout: 180000,
     env: { ...process.env, ...(await buildProxyEnv()) },
   })
-  await execFileP('npm', ['run', 'build'], {
+  await npmExec(['run', 'build'], {
     cwd: directory,
     timeout: 180000,
     env: { ...process.env, ...(await buildProxyEnv()) },
