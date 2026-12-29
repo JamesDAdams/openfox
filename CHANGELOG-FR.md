@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 3.16.3 - 2026-12-29
+
+### Corrections
+
+- **Les conversations ne s’arrêtent plus en silence** — une réponse sans texte ni appel d’outil (le blocage habituel des modèles à raisonnement) était prise pour la fin du tour ; le modèle est désormais relancé jusqu’à trois fois avant que le tour soit signalé en échec avec un bouton Retry.
+- **`step_done` ne coupe plus un tour de chat** — hors étape de workflow, l’outil répond qu’il n’y a aucune étape à terminer au lieu de clore la conversation.
+- **Les réponses interrompues ou tronquées sont visibles** — une bulle assistant vide marquée interrompue ou tronquée affiche maintenant son bandeau au lieu de ne rien montrer.
+
 ## 3.16.2 - 2026-12-29
 
 ### Améliorations

@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.16.3 - 2026-12-29
+
+### Bug Fixes
+
+- **Conversations no longer stop silently** — a reply that came back with no text and no tool call (the usual reasoning-model stall) was treated as the end of the turn; the model is now asked to answer again, up to three times, before the turn is reported as failed with a Retry button.
+- **`step_done` no longer cuts a plain chat turn short** — outside a workflow step the tool answers that there is no step to complete instead of ending the conversation.
+- **Interrupted and truncated replies are visible** — an empty assistant bubble marked aborted or truncated now shows its notice instead of rendering nothing at all.
+
 ## 3.16.2 - 2026-12-29
 
 ### Enhancements
