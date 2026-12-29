@@ -127,7 +127,7 @@ describe('resourceCache', () => {
     unsubscribe()
   })
 
-  it('returns a referentially stable snapshot for the same key until the next emit', () => {
+  it('keeps a key snapshot stable across another key emitting, rebuilds it on its own emit', () => {
     load(
       'k',
       vi.fn(async () => 'x'),
@@ -136,12 +136,17 @@ describe('resourceCache', () => {
     const b = snapshot('k')
     expect(a).toBe(b)
 
+    // Another key's cache event must not invalidate this key's snapshot: a
+    // fresh object here re-renders every subscriber of the untouched key.
     load(
       'other',
       vi.fn(async () => 'y'),
     )
-    const c = snapshot('k')
-    expect(c).not.toBe(a)
+    expect(snapshot('k')).toBe(a)
+
+    // An event on this key itself rebuilds it.
+    write('k', 'z')
+    expect(snapshot('k')).not.toBe(a)
   })
 
   it('keeps entries for different keys fully isolated', async () => {

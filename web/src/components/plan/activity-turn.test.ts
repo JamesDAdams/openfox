@@ -67,7 +67,7 @@ describe('groupActivityTurns', () => {
     expect(result.map((r) => r.type)).toEqual(['activity', 'activity'])
   })
 
-  it('hides sub-agent runs inside the collapsed activity turn', () => {
+  it('keeps sub-agent runs visible between the collapsed activity turns', () => {
     const subAgentMsg = message('s1', 'assistant', { subAgentId: 'sa1', subAgentType: 'explorer', content: 'probe' })
     const items: DisplayItem[] = [
       assistantItem('a1', { thinkingContent: 'x' }, [toolCall('t1', 'call_sub_agent')]),
@@ -75,9 +75,23 @@ describe('groupActivityTurns', () => {
       assistantItem('a2', { content: 'Final answer' }),
     ]
     const result = groupActivityTurns(items, new Set())
-    expect(result.map((r) => r.type)).toEqual(['activity'])
+    // The sub-agent panel owns the ask_user cards the user has to answer, so it
+    // must not be swallowed by the compact activity line.
+    expect(result.map((r) => r.type)).toEqual(['activity', 'subagent', 'message'])
     const activity = result[0]!
-    expect(activity.type === 'activity' && activity.messages.map((m) => m.id)).toEqual(['a1', 'a2'])
+    expect(activity.type === 'activity' && activity.messages.map((m) => m.id)).toEqual(['a1'])
+    expect(result[1]!.type === 'subagent' && result[1]!.subAgentId).toBe('sa1')
+  })
+
+  it('keeps a sub-agent ask_user reachable inside the compact feed', () => {
+    const askMsg = message('s1', 'assistant', {
+      subAgentId: 'sa1',
+      subAgentType: 'explorer',
+      toolCalls: [{ id: 'call-ask', name: 'ask_user', arguments: { question: 'Which branch?' } }],
+    })
+    const items: DisplayItem[] = [{ type: 'subagent', subAgentId: 'sa1', subAgentType: 'explorer', messages: [askMsg] }]
+    const result = groupActivityTurns(items, new Set())
+    expect(result.map((r) => r.type)).toEqual(['subagent'])
   })
 
   it('leaves text-only assistant messages untouched', () => {

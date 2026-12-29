@@ -148,9 +148,14 @@ export function groupActivityTurns(items: DisplayItem[], pendingConfirmationCall
   }
 
   for (const item of items) {
-    // Sub-agent runs are process detail of the calling turn: the collapsed
-    // line already reports the call_sub_agent call, so their panel is hidden.
-    if (item.type === 'subagent') continue
+    // Sub-agent runs own interactive widgets (ask_user cards) and are where
+    // the user answers them, so their panel stays visible instead of being
+    // folded into the collapsed activity line.
+    if (item.type === 'subagent') {
+      flush()
+      result.push(item)
+      continue
+    }
     if (item.type === 'message' && item.message.role === 'assistant') {
       const windowId = item.message.contextWindowId
       if (turn.length > 0 && windowId !== turnWindowId) flush()

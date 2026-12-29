@@ -30,6 +30,7 @@ export async function enrichModelWithPluginMetadata(providerId: string, model: M
     if (metadata.popover !== undefined) merged.popover = metadata.popover
     if (metadata.subline !== undefined) merged.subline = metadata.subline
     if (metadata.bottomSubline !== undefined) merged.bottomSubline = metadata.bottomSubline
+    if (metadata.pricing !== undefined) merged.pricing = metadata.pricing
     if (metadata.extra !== undefined) merged.extra = { ...(merged.extra ?? {}), ...metadata.extra }
     if (metadata.badges) badges.push(...metadata.badges)
   }

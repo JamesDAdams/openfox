@@ -200,7 +200,7 @@ export function SessionPane({ sessionId, focused, controlOpen = true, onFocus, o
             </button>
           )}
         </div>
-        {moveRightToLeft && (
+        {moveRightToLeft && !controlOpen && (
           <SessionScopeProvider value={sessionId}>
             <SidebarSummaryHeader visible embedded />
             <div className="w-px h-3.5 bg-border mx-0.5 shrink-0" />

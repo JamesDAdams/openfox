@@ -17,7 +17,7 @@ import { ChevronDownIcon, ReloadIcon, CheckIcon, SearchIcon, PinIcon, EditSmallI
 import { useKeybindings, useBinding } from '../../hooks/useKeybindings'
 import { focusChatTextarea } from '../../lib/focusChatTextarea'
 import { shouldAutofocus } from '../../lib/device'
-import { useModelSearch, ModelEntryRow, type ModelWithConfig } from './model-list'
+import { useModelSearch, ModelEntryRow, effectiveOutputPrice, type ModelWithConfig } from './model-list'
 import { badgeToneTextClass } from '../plugins/plugin-ui-utils'
 import { parseModelValue } from '../../lib/model-value'
 import { shouldGateEffortChange, resolveDisplayEffort } from '../../lib/effort-gate'
@@ -198,17 +198,27 @@ export function ProviderSelector() {
     }
   }, [favoriteModelsSetting])
 
-  // Filter favorites to only those where the provider and model actually exist in the current configuration
+  // Filter favorites to only those where the provider and model actually exist in the current configuration,
+  // keeping them ordered cheapest output rate first like the provider lists.
   const validFavorites = useMemo(() => {
-    return favoriteKeys.filter((favKey) => {
+    const entries = favoriteKeys.flatMap((favKey) => {
       const slashIdx = favKey.indexOf('/')
-      if (slashIdx === -1) return false
+      if (slashIdx === -1) return []
       const pId = favKey.slice(0, slashIdx)
       const mId = favKey.slice(slashIdx + 1)
       const p = providers.find((prov) => prov.id === pId)
-      if (!p) return false
-      return p.models.some((m) => m.id === mId)
+      const model = p?.models.find((m) => m.id === mId)
+      if (!model) return []
+      return [{ key: favKey, outputPrice: effectiveOutputPrice(model) }]
     })
+    return entries
+      .sort((a, b) => {
+        if (a.outputPrice === undefined && b.outputPrice === undefined) return 0
+        if (a.outputPrice === undefined) return 1
+        if (b.outputPrice === undefined) return -1
+        return a.outputPrice - b.outputPrice
+      })
+      .map((entry) => entry.key)
   }, [favoriteKeys, providers])
 
   const [favoritesExpanded, setFavoritesExpanded] = useState(!collapseFavoritesByDefault)

@@ -46,28 +46,55 @@ export function modelMatchesQuery(model: { name?: string; id: string }, query: s
   return name.includes(q) || id.includes(q) || idDisplay.includes(q)
 }
 
+/**
+ * Effective output rate for a model, discounted when the pricing plugin says
+ * so. Undefined when no pricing metadata is available — those models sort last
+ * so priced models lead the list cheapest-first.
+ */
+export function effectiveOutputPrice(model: { pluginMetadata?: PluginModelMetadataView }): number | undefined {
+  const pricing = model.pluginMetadata?.pricing
+  if (!pricing || pricing.output === undefined) return undefined
+  const discount = pricing.discountPercent
+  return discount ? pricing.output * (1 - discount / 100) : pricing.output
+}
+
+/** Cheapest output price first; models without a known output price keep their order at the end. */
+export function sortModelsByOutputPrice(models: ModelWithConfig[]): ModelWithConfig[] {
+  return [...models]
+    .map((model, index) => ({ model, index, price: effectiveOutputPrice(model) }))
+    .sort((a, b) => {
+      if (a.price === undefined && b.price === undefined) return a.index - b.index
+      if (a.price === undefined) return 1
+      if (b.price === undefined) return -1
+      return a.price - b.price || a.index - b.index
+    })
+    .map(({ model }) => model)
+}
+
 export function getVisibleModels(provider: Provider): ModelWithConfig[] {
   const hasSelected = provider.models.some((m) => m.selected)
   const source = hasSelected ? provider.models.filter((m) => m.selected) : provider.models
-  return source.map((m) => {
-    const reasoningEfforts = m.reasoningEfforts?.length
-      ? m.reasoningEfforts
-      : m.modes?.length
-        ? m.modes.map((mode) => mode.level)
-        : undefined
-    return {
-      id: m.id,
-      ...(m.name !== undefined ? { name: m.name } : {}),
-      contextWindow: m.contextWindow,
-      source: m.source ?? 'default',
-      ...(m.supportsVision !== undefined ? { supportsVision: m.supportsVision } : {}),
-      ...(reasoningEfforts?.length ? { reasoningEfforts } : {}),
-      ...(m.reasoningEffortOverride ? { reasoningEffortOverride: m.reasoningEffortOverride } : {}),
-      ...(m.thinkingLevel ? { thinkingLevel: m.thinkingLevel } : {}),
-      ...(m.thinkingEnabled !== undefined ? { thinkingEnabled: m.thinkingEnabled } : {}),
-      ...(m.pluginMetadata ? { pluginMetadata: m.pluginMetadata } : {}),
-    }
-  })
+  return sortModelsByOutputPrice(
+    source.map((m) => {
+      const reasoningEfforts = m.reasoningEfforts?.length
+        ? m.reasoningEfforts
+        : m.modes?.length
+          ? m.modes.map((mode) => mode.level)
+          : undefined
+      return {
+        id: m.id,
+        ...(m.name !== undefined ? { name: m.name } : {}),
+        contextWindow: m.contextWindow,
+        source: m.source ?? 'default',
+        ...(m.supportsVision !== undefined ? { supportsVision: m.supportsVision } : {}),
+        ...(reasoningEfforts?.length ? { reasoningEfforts } : {}),
+        ...(m.reasoningEffortOverride ? { reasoningEffortOverride: m.reasoningEffortOverride } : {}),
+        ...(m.thinkingLevel ? { thinkingLevel: m.thinkingLevel } : {}),
+        ...(m.thinkingEnabled !== undefined ? { thinkingEnabled: m.thinkingEnabled } : {}),
+        ...(m.pluginMetadata ? { pluginMetadata: m.pluginMetadata } : {}),
+      }
+    }),
+  )
 }
 
 // ============================================================================

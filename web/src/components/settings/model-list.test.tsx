@@ -176,3 +176,63 @@ describe('getVisibleModels mode derivation', () => {
     }
   })
 })
+
+describe('model ordering by output price', () => {
+  const pricing = (output: number | undefined, discountPercent?: number) => ({
+    ...(output !== undefined ? { pricing: { output, ...(discountPercent ? { discountPercent } : {}) } } : {}),
+  })
+
+  it('sorts models cheapest output rate first', () => {
+    const provider = {
+      id: 'p1',
+      name: 'P1',
+      url: 'https://api.test',
+      backend: 'openai',
+      models: [
+        { id: 'expensive', contextWindow: 4096, source: 'backend', pluginMetadata: pricing(10) },
+        { id: 'cheap', contextWindow: 4096, source: 'backend', pluginMetadata: pricing(0.5) },
+        { id: 'mid', contextWindow: 4096, source: 'backend', pluginMetadata: pricing(3) },
+      ],
+      isActive: false,
+      createdAt: '',
+    } as unknown as Provider
+
+    expect(getVisibleModels(provider).map((m) => m.id)).toEqual(['cheap', 'mid', 'expensive'])
+  })
+
+  it('puts models without a known output price last, preserving their order', () => {
+    const provider = {
+      id: 'p1',
+      name: 'P1',
+      url: 'https://api.test',
+      backend: 'openai',
+      models: [
+        { id: 'unknown-a', contextWindow: 4096, source: 'backend' },
+        { id: 'priced', contextWindow: 4096, source: 'backend', pluginMetadata: pricing(2) },
+        { id: 'unknown-b', contextWindow: 4096, source: 'backend' },
+      ],
+      isActive: false,
+      createdAt: '',
+    } as unknown as Provider
+
+    expect(getVisibleModels(provider).map((m) => m.id)).toEqual(['priced', 'unknown-a', 'unknown-b'])
+  })
+
+  it('applies the discount when comparing output rates', () => {
+    const provider = {
+      id: 'p1',
+      name: 'P1',
+      url: 'https://api.test',
+      backend: 'openai',
+      models: [
+        { id: 'list-8', contextWindow: 4096, source: 'backend', pluginMetadata: pricing(8) },
+        { id: 'discounted-10', contextWindow: 4096, source: 'backend', pluginMetadata: pricing(10, 50) },
+      ],
+      isActive: false,
+      createdAt: '',
+    } as unknown as Provider
+
+    // 10 /M at 50% off is 5 /M — cheaper than the undiscounted 8 /M.
+    expect(getVisibleModels(provider).map((m) => m.id)).toEqual(['discounted-10', 'list-8'])
+  })
+})

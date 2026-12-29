@@ -87,4 +87,26 @@ describe('useContextMenu', () => {
     })
     expect(event.preventDefault).not.toHaveBeenCalled()
   })
+
+  it('captures the image under the cursor so Copy can copy the picture', () => {
+    const { result } = setup()
+    const img = document.createElement('img')
+    img.src = 'data:image/png;base64,AAAA'
+    document.body.appendChild(img)
+    const event = makeEvent(img)
+    act(() => {
+      result.current.onContextMenu(event, true)
+    })
+    expect(result.current.imageSrc).toBe('data:image/png;base64,AAAA')
+  })
+
+  it('reports no image when the right-click is on plain text', () => {
+    const { result } = setup()
+    const div = document.createElement('div')
+    document.body.appendChild(div)
+    act(() => {
+      result.current.onContextMenu(makeEvent(div), true)
+    })
+    expect(result.current.imageSrc).toBeNull()
+  })
 })

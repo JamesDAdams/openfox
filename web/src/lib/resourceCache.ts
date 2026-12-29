@@ -4,9 +4,9 @@
  * truth per key.
  *
  * Snapshot contract: `snapshot(key)` returns a referentially-stable object that
- * is only rebuilt when the module `version` counter bumps on emit. This is what
- * makes the cache safe to hand to `useSyncExternalStore` — a freshly allocated
- * object on every call would loop renders forever.
+ * is only rebuilt when that key's entry emits. This is what makes the cache
+ * safe to hand to `useSyncExternalStore` — a freshly allocated object on every
+ * call would loop renders forever.
  */
 
 export interface Entry<Data> {
@@ -48,13 +48,23 @@ export const GRACE_MS = 30_000
 
 const entries = new Map<string, Entry<unknown>>()
 const listeners = new Set<Listener>()
-let version = 0
-let lastSnapshotVersion = -1
 let snapshotCache = new Map<string, unknown>()
 let evictionTimer: ReturnType<typeof setTimeout> | null = null
 
-function emit(): void {
-  version++
+/**
+ * Notify subscribers that an entry changed.
+ *
+ * Only the changed key's snapshot is dropped: subscribers of other keys keep
+ * the exact object they already have, so their `useSyncExternalStore` sees an
+ * unchanged snapshot and skips the re-render. Clearing the whole cache here
+ * (the old global-version behaviour) re-rendered every `useResource` consumer
+ * on every cache event, and with a couple of panes mounted the synchronous
+ * emit cascade from layout effects tripped React's nested-update limit
+ * ("Maximum update depth exceeded"). Pass no key to invalidate everything.
+ */
+function emit(changedKey?: string): void {
+  if (changedKey) snapshotCache.delete(changedKey)
+  else snapshotCache = new Map()
   for (const listener of listeners) listener()
 }
 
@@ -79,7 +89,7 @@ function settle<Data>(key: string, result: { data?: Data; error?: unknown }): vo
   }
   e.loading = false
   e.promise = null
-  emit()
+  emit(key)
 }
 
 function startFetch<Data>(key: string, fetcher: () => Promise<Data>): Promise<Data | undefined> {
@@ -87,7 +97,7 @@ function startFetch<Data>(key: string, fetcher: () => Promise<Data>): Promise<Da
   e.loading = true
   e.error = undefined
   e.fetcher = fetcher
-  emit()
+  emit(key)
   const p = Promise.resolve()
     .then(fetcher)
     .then(
@@ -112,10 +122,6 @@ export function subscribe(listener: Listener): () => void {
 }
 
 export function snapshot<Data>(key: string): Snapshot<Data> {
-  if (lastSnapshotVersion !== version) {
-    snapshotCache = new Map()
-    lastSnapshotVersion = version
-  }
   let snap = snapshotCache.get(key) as Snapshot<Data> | undefined
   if (!snap) {
     const e = entries.get(key) as Entry<Data> | undefined
@@ -171,6 +177,7 @@ function scheduleEviction(): void {
     for (const [k, e] of entries) {
       if (e.refs === 0) {
         entries.delete(k)
+        snapshotCache.delete(k)
         changed = true
       }
     }
@@ -181,7 +188,7 @@ function scheduleEviction(): void {
 /** Drop the entry + cached snapshot and notify listeners (mutation invalidation). */
 export function invalidate(key: string): void {
   entries.delete(key)
-  emit()
+  emit(key)
 }
 
 /**
@@ -203,7 +210,7 @@ export function refreshPrefix(prefix: string): void {
 
 /**
  * Write-through for WS-pushed payloads (or optimistic updates): replace the
- * entry data and bump the version so subscribers re-render, WITHOUT issuing a
+ * entry data and notify subscribers so they re-render, WITHOUT issuing a
  * fetch. Fetch fills the cache, push updates it — both pipelines converge on
  * the same key with no refetch storm.
  */
@@ -214,7 +221,7 @@ export function write<Data>(key: string, data: Data): void {
   e.fetchedAt = Date.now()
   e.loading = false
   e.promise = null
-  emit()
+  emit(key)
 }
 
 /** Build a resource descriptor so a resolver and its invalidation stay colocated. */
@@ -234,7 +241,6 @@ export function resource<Data, Args extends unknown[]>(opts: ResourceOptions<Dat
 export function clearCache(): void {
   entries.clear()
   snapshotCache = new Map()
-  lastSnapshotVersion = -1
   if (evictionTimer !== null) {
     clearTimeout(evictionTimer)
     evictionTimer = null

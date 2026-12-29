@@ -7,6 +7,7 @@ import { ChatFeedItems } from './ChatFeedItems'
 import { FEED_REVEAL_EVENT } from './feed-window'
 import { SETTINGS_KEYS, settingResource } from '../../lib/resources'
 import { clearCache } from '../../lib/resourceCache'
+import { useSessionStore } from '../../stores/session'
 import type { DisplayItem } from './groupMessages'
 
 class MockIntersectionObserver {
@@ -836,5 +837,65 @@ describe('ChatFeedItems compact activity line', () => {
     flushSync(() => root.render(<ChatFeedItems displayItems={items} />))
 
     expect(container.querySelectorAll('[aria-expanded]')).toHaveLength(1)
+  })
+})
+
+describe('ChatFeedItems compact activity line — sub-agent blocks', () => {
+  beforeEach(() => {
+    clearCache()
+    settingResource.write('false', SETTINGS_KEYS.DISPLAY_FEED_VIRTUALIZATION)
+    settingResource.write('true', SETTINGS_KEYS.DISPLAY_COMPACT_ACTIVITY_LINE)
+  })
+
+  function subAgentAskItem(run = 1): DisplayItem {
+    return {
+      type: 'subagent',
+      subAgentId: `sa-ask-${run}`,
+      subAgentType: 'explorer',
+      messages: [
+        {
+          id: `sa-msg-${run}`,
+          role: 'assistant',
+          content: '',
+          timestamp: new Date().toISOString(),
+          isStreaming: false,
+          subAgentId: `sa-ask-${run}`,
+          subAgentType: 'explorer',
+          toolCalls: [{ id: `call-ask-${run}`, name: 'ask_user', arguments: { question: 'Which branch?' } }],
+        },
+      ],
+    }
+  }
+
+  it('renders the sub-agent panel and its ask_user card under the compact line', () => {
+    useSessionStore.setState({
+      pendingQuestions: [{ callId: 'call-ask-1', question: 'Which branch?', type: 'text', options: undefined }],
+    })
+    const items = [msg('u1', 'user', 'Question'), subAgentAskItem()]
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    flushSync(() => root.render(<ChatFeedItems displayItems={items} />))
+
+    expect(container.querySelector('[data-testid="subagent-header"]')).not.toBeNull()
+    expect(container.textContent).toContain('Which branch?')
+    // The pending question is answerable right where the sub-agent asked it.
+    const block = container.querySelector('[data-testid="subagent-header"]')!.closest('.feed-item')!
+    expect(block.querySelector('textarea')).not.toBeNull()
+    flushSync(() => root.unmount())
+    useSessionStore.setState({ pendingQuestions: [] })
+  })
+
+  it('renders one sub-agent panel per run with a sub-agent ask_user each', () => {
+    const items = [msg('u1', 'user', 'Question'), subAgentAskItem(1), subAgentAskItem(2)]
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    flushSync(() => root.render(<ChatFeedItems displayItems={items} />))
+
+    expect(container.querySelectorAll('[data-testid="subagent-header"]')).toHaveLength(2)
+    flushSync(() => root.unmount())
   })
 })

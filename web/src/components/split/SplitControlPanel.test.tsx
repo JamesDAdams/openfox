@@ -141,7 +141,7 @@ describe('SplitControlPanel', () => {
     expect(closePaneMock).toHaveBeenCalledWith('s1')
   })
 
-  it('splits sessions into an active section and a collapsed-by-default others section', () => {
+  it('lists every session in a single others section inside open panes, newest first', () => {
     storeState.openSessionIds = []
     storeState.panes = {}
     storeState.sessions = [
@@ -151,21 +151,25 @@ describe('SplitControlPanel', () => {
     ]
     renderPanel()
 
-    const active = screen.getByTestId('sessions-section-active')
+    // One list only — no separate Sessions / Active sections remain.
+    expect(screen.queryByTestId('sessions-section-active')).toBeNull()
     const other = screen.getByTestId('sessions-section-other')
-    expect(active.querySelectorAll('[data-session-item]').length).toBe(1)
-    expect(active.querySelector('[data-session-item]')?.getAttribute('data-session-item')).toBe('new-running')
-
-    // Others collapsed by default → idle sessions hidden
     expect(other.getAttribute('data-collapsed')).toBe('true')
     expect(other.querySelectorAll('[data-session-item]').length).toBe(0)
 
     fireEvent.click(screen.getByLabelText('Toggle other sessions'))
     expect(other.getAttribute('data-collapsed')).toBe('false')
-    const otherItems = [...other.querySelectorAll('[data-session-item]')].map((el) =>
-      el.getAttribute('data-session-item'),
-    )
-    expect(otherItems).toEqual(['new-idle', 'old-idle'])
+    const items = [...other.querySelectorAll('[data-session-item]')].map((el) => el.getAttribute('data-session-item'))
+    expect(items).toEqual(['new-idle', 'old-idle', 'new-running'])
+  })
+
+  it('puts the new-session plus button on the open panes header', () => {
+    storeState.openSessionIds = []
+    storeState.panes = {}
+    renderPanel()
+
+    const header = screen.getByText('Open panes')
+    expect(header.parentElement?.querySelector('[aria-label="New session"]')).not.toBeNull()
   })
 
   it('stacks the project name under the session title', () => {
@@ -274,7 +278,7 @@ describe('SplitControlPanel', () => {
     expect(screen.getByText('other-repo')).toBeDefined()
   })
 
-  it('excludes running sessions that are already open in OPEN PANES from ACTIVE', () => {
+  it('lists open-pane sessions alongside the rest in the others list', () => {
     storeState.openSessionIds = ['s1']
     storeState.focusedSessionId = 's1'
     storeState.panes = { s1: pane('s1', 'Pinned running') }
@@ -284,8 +288,9 @@ describe('SplitControlPanel', () => {
     ]
 
     renderPanel()
-    const activeSection = screen.getByTestId('sessions-section-active')
-    expect(activeSection.textContent).not.toContain('Pinned running')
-    expect(activeSection.textContent).toContain('Other running')
+    fireEvent.click(screen.getByLabelText('Toggle other sessions'))
+    const other = screen.getByTestId('sessions-section-other')
+    const ids = [...other.querySelectorAll('[data-session-item]')].map((el) => el.getAttribute('data-session-item'))
+    expect(ids).toEqual(['s1', 's2'])
   })
 })

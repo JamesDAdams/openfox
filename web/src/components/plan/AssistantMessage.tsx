@@ -39,7 +39,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   const [forkPending, setForkPending] = useState(false)
   const [forkError, setForkError] = useState<string | null>(null)
   const [, navigate] = useLocation()
-  const { onContextMenu, contextMenu } = useContextMenu()
+  const { onContextMenu, contextMenu, imageSrc } = useContextMenu()
 
   const handleCopy = () => {
     void copyToClipboard(message.content)
@@ -65,6 +65,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     message,
     () => handleCopy(),
     () => void handleFork(),
+    imageSrc,
   )
 
   if (elements.length === 0 && !hasThinking) return null

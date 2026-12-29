@@ -198,6 +198,7 @@ export interface PluginModelMetadata {
   subline?: import('../shared/plugin.js').PluginModelSublineItem[]
   bottomSubline?: import('../shared/plugin.js').PluginModelSublineItem[]
   badges?: { label: LocalizedString; tone?: PluginBadgeTone }[]
+  pricing?: import('../shared/plugin.js').PluginModelPricing
   extra?: Record<string, unknown>
 }
 

@@ -209,7 +209,7 @@ export function PlanPanel({
         launchWorkflow(undefined, undefined, workflowId, subGroup, extraParams, scope)
       }
     },
-    [launchWorkflow],
+    [launchWorkflow, sessionWorkdir],
   )
 
   const handleLaunchWorkflow = useCallback(

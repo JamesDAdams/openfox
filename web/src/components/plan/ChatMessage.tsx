@@ -51,7 +51,7 @@ function UserMessage({ message, messageId, sessionId }: UserMessageProps) {
   const [forkError, setForkError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const { onContextMenu, contextMenu } = useContextMenu()
+  const { onContextMenu, contextMenu, imageSrc } = useContextMenu()
 
   const autoResize = useCallback(() => {
     const el = textareaRef.current
@@ -264,6 +264,7 @@ function UserMessage({ message, messageId, sessionId }: UserMessageProps) {
           message,
           () => void handleCopy(),
           () => void handleFork(),
+          imageSrc,
         ),
       )}
     </div>

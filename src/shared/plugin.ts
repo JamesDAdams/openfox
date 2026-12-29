@@ -525,6 +525,23 @@ export interface PluginModelBadge {
   icon?: string
 }
 
+export interface PluginModelPricing {
+  /** Cost per 1M input (prompt) tokens. */
+  input?: number
+  /** Cost per 1M output (completion) tokens. */
+  output?: number
+  /** Cost per 1M cache read tokens. */
+  cacheRead?: number
+  /** Cost per 1M cache write tokens. */
+  cacheWrite?: number
+  /** Currency code (USD, EUR, GBP, tokens). */
+  currency?: string
+  /** Discount percentage applied to every rate (e.g. 50). */
+  discountPercent?: number
+  /** ISO timestamp when pricing was checked. */
+  lastUpdatedAt?: string
+}
+
 export interface PluginModelMetadataView {
   contextWindow?: number
   vision?: boolean
@@ -534,6 +551,8 @@ export interface PluginModelMetadataView {
   subline?: PluginModelSublineItem[]
   bottomSubline?: PluginModelSublineItem[]
   badges?: PluginModelBadge[]
+  /** Numeric rates so the picker can order models by cost, not just label them. */
+  pricing?: PluginModelPricing
   extra?: Record<string, unknown>
 }
 

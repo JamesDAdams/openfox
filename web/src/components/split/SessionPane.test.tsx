@@ -48,10 +48,11 @@ vi.mock('../../stores/terminal', () => ({
     }),
 }))
 
+let moveRightToLeftSetting = 'false'
 vi.mock('../../hooks/useResource', () => ({
   useResource: () => ({ data: resourceState.data, loading: false, error: undefined, refresh: vi.fn() }),
   useResourceWhen: (_enabled: boolean, _resource: unknown, key?: string) => ({
-    data: key === 'display.moveRightSidebarToLeft' ? 'false' : undefined,
+    data: key === 'display.moveRightSidebarToLeft' ? moveRightToLeftSetting : undefined,
     loading: false,
     error: undefined,
     refresh: vi.fn(),
@@ -60,7 +61,8 @@ vi.mock('../../hooks/useResource', () => ({
 
 vi.mock('../plan/SidebarSummaryHeader', () => ({
   CompactContextIndicator: () => <div data-testid="compact-context-indicator" />,
-  SidebarSummaryHeader: () => null,
+  SidebarSummaryHeader: ({ visible, embedded }: { visible: boolean; embedded?: boolean }) =>
+    !visible || !embedded ? null : <div data-testid="pane-summary-header" />,
 }))
 
 vi.mock('../settings/GlobalSettingsModal', () => ({
@@ -144,6 +146,7 @@ const props = {
 
 describe('SessionPane', () => {
   beforeEach(() => {
+    moveRightToLeftSetting = 'false'
     storeState = { panes: { s1: makePane('s1') } }
     resourceState = {}
     pluginZoneProps.length = 0
@@ -334,5 +337,17 @@ describe('SessionPane', () => {
   it('omits the duplicated global plugins menu from the pane header', () => {
     render(<SessionPane {...props} />)
     expect(screen.queryByTestId('plugin-menu')).toBeNull()
+  })
+
+  it('hides the embedded summary row while the split control panel is open', () => {
+    moveRightToLeftSetting = 'true'
+    render(<SessionPane {...props} controlOpen={true} />)
+    expect(screen.queryByTestId('pane-summary-header')).toBeNull()
+  })
+
+  it('shows the embedded summary row once the control panel is collapsed', () => {
+    moveRightToLeftSetting = 'true'
+    render(<SessionPane {...props} controlOpen={false} />)
+    expect(screen.queryByTestId('pane-summary-header')).not.toBeNull()
   })
 })
