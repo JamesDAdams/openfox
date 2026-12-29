@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 3.18.0 - 2026-12-29
+
+### Nouveautés
+
+- **Dictée dans la zone de saisie du chat** — un bouton microphone à gauche de Send enregistre votre voix et écrit les mots dans le composer au fil de la parole, transcrits sur l’appareil par tinyasr (WebAssembly) ; rien ne quitte le navigateur.
+- **Détection automatique de la langue parlée** — tinylid choisit la langue de ce que vous dites (75 langues via les modèles tinyasr), bascule le modèle en direct et rejoue l’audio déjà prononcé ; la dernière langue est mémorisée.
+- **Interrupteur du bouton microphone** — les réglages d’affichage gagnent « Bouton microphone dans la zone de saisie » (activé par défaut) ; le bouton est masqué quand le navigateur n’a pas les API nécessaires.
+
 ## 3.17.2 - 2026-12-29
 
 ### Corrections

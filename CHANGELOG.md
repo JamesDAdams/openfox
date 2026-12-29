@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.18.0 - 2026-12-29
+
+### Features
+
+- **Dictation in the chat composer** — a microphone button left of Send records your voice and types the words into the composer as you speak, transcribed on-device by tinyasr (WebAssembly); nothing leaves the browser.
+- **Automatic spoken-language detection** — tinylid picks the language of what you say (75 languages across tinyasr's models), switches the model live and replays the audio already spoken; the last language is remembered.
+- **Microphone button toggle** — Display settings gain a "Microphone button in the composer" switch (on by default); the button is hidden when the browser lacks the needed APIs.
+
 ## 3.17.2 - 2026-12-29
 
 ### Bug Fixes
