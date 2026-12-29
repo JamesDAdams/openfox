@@ -150,12 +150,32 @@ describe('CustomizationsModal', () => {
     expect(screen.getByTestId('customizations-tab-plugins')).toBeTruthy()
     expect(screen.getByTestId('customizations-tab-canvases')).toBeTruthy()
     expect(screen.getByTestId('customizations-tab-mcp')).toBeTruthy()
+    expect(screen.getByTestId('customizations-tab-mcpSession')).toBeTruthy()
     expect(screen.getByTestId('customizations-tab-skills')).toBeTruthy()
     expect(screen.getByTestId('customizations-tab-instructions')).toBeTruthy()
     expect(screen.getByTestId('customizations-tab-agents')).toBeTruthy()
     expect(screen.getByTestId('customizations-tab-hooks')).toBeTruthy()
     expect(screen.getByTestId('customizations-tab-tools')).toBeTruthy()
     expect(screen.queryByTestId('customizations-tab-migrations')).toBeNull()
+  })
+
+  it('has two MCP tabs: project config and current conversation', () => {
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
+    expect(screen.getByTestId('customizations-tab-mcp').textContent).toContain('MCP Servers (project)')
+    expect(screen.getByTestId('customizations-tab-mcpSession').textContent).toContain('MCP Servers (conversation)')
+  })
+
+  it('shows the conversation MCP page with the current session servers', async () => {
+    const { useSessionStore } = await import('../../stores/session')
+    useSessionStore.setState({ currentSession: { id: 'session-1', workdir: '/tmp/proj' } } as never)
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcpSession" />)
+    expect(screen.getByText('alpha')).toBeTruthy()
+    fireEvent.click(screen.getByRole('switch', { name: 'alpha' }))
+    await waitFor(() =>
+      expect(authFetchMock.mock.calls.some(([url]) => url === '/api/sessions/session-1/mcp/overrides' && true)).toBe(
+        true,
+      ),
+    )
   })
 
   it('shows the MCP page with user servers, their tools and tokens, and sign-in on OAuth servers', () => {
@@ -568,7 +588,7 @@ describe('CustomizationsModal', () => {
     )
     render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
 
-    expect(screen.getByText('(2 tools)')).toBeTruthy()
+    expect(screen.getByText('(2/2 tools)')).toBeTruthy()
     expect(screen.getByText('~300 tokens')).toBeTruthy()
     fireEvent.click(screen.getByText('alpha'))
     expect(screen.getByText('search')).toBeTruthy()
@@ -588,9 +608,11 @@ describe('CustomizationsModal', () => {
     expect((reloadCall?.[1] as RequestInit | undefined)?.method).toBe('POST')
   })
 
-  it('flips the MCP server toggle immediately, before the request answers', () => {
-    // The PUT never resolves: the UI must still show the toggle moved right away.
-    authFetchMock.mockImplementationOnce(() => new Promise(() => {}))
+  it('flips the MCP server toggle immediately and persists the project override', () => {
+    // The save never resolves: the UI must still show the toggle moved right away.
+    authFetchMock.mockImplementation(async (_url: string, options?: RequestInit) =>
+      options?.method === 'POST' ? new Promise(() => {}) : { ok: true, json: async () => ({}) },
+    )
     render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
 
     const serverToggle = screen.getByRole('switch', { name: 'alpha' })
@@ -601,22 +623,30 @@ describe('CustomizationsModal', () => {
     expect(screen.getByRole('switch', { name: 'alpha' }).getAttribute('aria-checked')).toBe('false')
     // The server stays listed (disabled), it is not filtered out.
     expect(screen.getByText('alpha')).toBeTruthy()
+    // Saved through the project workspace config, like the project settings modal.
+    expect(authFetchMock).toHaveBeenCalledWith(
+      `/api/workspace/config?workdir=${encodeURIComponent('/tmp/proj')}`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ mcpOverrides: { alpha: { disabled: true } } }),
+      }),
+    )
   })
 
   it('flips an MCP tool toggle immediately, and rolls back if the request fails', async () => {
-    projectMcpServersResource.write(
-      [
-        {
-          name: 'alpha',
-          status: 'connected',
-          tools: [{ name: 'alpha_search', description: 'Search it', enabled: true, estimatedTokens: 100 }],
-          estimatedTokens: 100,
-          config: { transport: 'stdio', command: 'npx' },
-        },
-      ],
-      '/tmp/proj',
-    )
-    authFetchMock.mockImplementationOnce(async () => ({ ok: false, json: async () => ({ error: 'boom' }) }))
+    const alpha = {
+      name: 'alpha',
+      status: 'connected',
+      tools: [{ name: 'alpha_search', description: 'Search it', enabled: true, estimatedTokens: 100 }],
+      estimatedTokens: 100,
+      config: { transport: 'stdio' as const, command: 'npx' },
+    }
+    projectMcpServersResource.write([alpha], '/tmp/proj')
+    authFetchMock.mockImplementation(async (url: string, options?: RequestInit) => {
+      if (options?.method === 'POST') return { ok: false, json: async () => ({ error: 'boom' }) }
+      if (String(url).startsWith('/api/mcp/servers')) return { ok: true, json: async () => ({ servers: [alpha] }) }
+      return { ok: true, json: async () => ({ config: null }) }
+    })
     render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
     fireEvent.click(screen.getByText('alpha'))
 
@@ -626,11 +656,10 @@ describe('CustomizationsModal', () => {
 
     // Optimistic: already off.
     expect(screen.getByRole('switch', { name: 'alpha_search' }).getAttribute('aria-checked')).toBe('false')
-    // Failed request rolls it back to on, and surfaces the error.
+    // A failed save rolls the project override back to on.
     await waitFor(() =>
       expect(screen.getByRole('switch', { name: 'alpha_search' }).getAttribute('aria-checked')).toBe('true'),
     )
-    expect(screen.getByText('boom')).toBeTruthy()
   })
 
   it('flips the "all tools" switch immediately too', () => {
@@ -649,7 +678,9 @@ describe('CustomizationsModal', () => {
       ],
       '/tmp/proj',
     )
-    authFetchMock.mockImplementationOnce(() => new Promise(() => {}))
+    authFetchMock.mockImplementation(async (_url: string, options?: RequestInit) =>
+      options?.method === 'POST' ? new Promise(() => {}) : { ok: true, json: async () => ({}) },
+    )
     render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="mcp" />)
     fireEvent.click(screen.getByText('alpha'))
 
@@ -657,7 +688,6 @@ describe('CustomizationsModal', () => {
 
     expect(screen.getByRole('switch', { name: 'alpha_search' }).getAttribute('aria-checked')).toBe('false')
     expect(screen.getByRole('switch', { name: 'alpha_read' }).getAttribute('aria-checked')).toBe('false')
-    expect(screen.getByText('~0 tokens')).toBeTruthy()
   })
 
   it('shows registry plugin descriptions in full instead of truncating them', () => {

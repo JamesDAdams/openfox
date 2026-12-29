@@ -639,6 +639,46 @@ export const projectMcpServersResource = resource<McpServerInfo[], [string]>({
   fetch: (workdir) => fetchMcpServers(workdir),
 })
 
+export interface SessionMcpOverridesData {
+  disabledServers: string[]
+}
+
+export async function fetchSessionMcpOverrides(sessionId: string): Promise<SessionMcpOverridesData> {
+  const res = await authFetch(`/api/sessions/${sessionId}/mcp/overrides`)
+  if (!res.ok) throw new Error(`Failed to load session MCP overrides (${res.status})`)
+  const data = (await res.json()) as Partial<SessionMcpOverridesData>
+  return { disabledServers: data.disabledServers ?? [] }
+}
+
+/** Per-conversation MCP server overrides (the servers enabled for this session only). */
+export const sessionMcpOverridesResource = resource<SessionMcpOverridesData, [string]>({
+  key: (sessionId) => `session-mcp-overrides:${sessionId}`,
+  fetch: fetchSessionMcpOverrides,
+  maxAgeMs: 30_000,
+})
+
+/** Toggle the session-scoped disabled list: optimistic write-through, refetch on failure. */
+export async function setSessionMcpDisabledServers(sessionId: string, disabledServers: string[]): Promise<boolean> {
+  sessionMcpOverridesResource.write({ disabledServers }, sessionId)
+  try {
+    const res = await authFetch(`/api/sessions/${sessionId}/mcp/overrides`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ disabledServers }),
+    })
+    if (!res.ok) {
+      await sessionMcpOverridesResource.refresh(sessionId)
+      return false
+    }
+    const data = (await res.json()) as Partial<SessionMcpOverridesData>
+    sessionMcpOverridesResource.write({ disabledServers: data.disabledServers ?? disabledServers }, sessionId)
+    return true
+  } catch {
+    await sessionMcpOverridesResource.refresh(sessionId)
+    return false
+  }
+}
+
 /** Reconnect one MCP server: the server re-runs tools/list and the tool registry is rebuilt. */
 export async function reloadMcpServer(name: string, workdir?: string): Promise<{ ok: boolean; error?: string }> {
   try {

@@ -6,7 +6,6 @@ import { loadWorkspaceConfig, saveWorkspaceConfig } from '../git/workspace-confi
 import { getGlobalDataDir } from '../git/workspace.js'
 import { isDirectoryEntry } from '../utils/fs.js'
 import { getProjectByWorkdir, updateProject } from '../db/projects.js'
-import { setSessionDisabledServers, computeDisabledServersForProject } from '../mcp/session-overrides.js'
 import { logger } from '../utils/logger.js'
 import type { WorkspaceConfig } from '../../shared/workspace.js'
 import { formatRootDir, getRootDirBlockReason, suggestRootDirChild } from '../../shared/workspace.js'
@@ -114,7 +113,7 @@ async function findOrphanedWorkspaces(dir: string): Promise<{ name: string }[]> 
   return results
 }
 
-export function createWorkspaceConfigRoutes(sessionManager: SessionManager): Router {
+export function createWorkspaceConfigRoutes(_sessionManager?: SessionManager): Router {
   const router = Router()
 
   router.get('/config', async (req, res) => {
@@ -191,7 +190,9 @@ export function createWorkspaceConfigRoutes(sessionManager: SessionManager): Rou
         }
       }
 
-      // Save MCP overrides to project DB and propagate to sessions
+      // Save MCP overrides to the project. Existing conversations keep their own
+      // MCP config; only new conversations inherit this as their starting point.
+      let savedMcpOverrides: Record<string, { disabled?: boolean; disabledTools?: string[] }> | undefined
       if (mcpOverrides !== undefined) {
         const project = getProjectByWorkdir(workdir)
         if (project) {
@@ -199,21 +200,20 @@ export function createWorkspaceConfigRoutes(sessionManager: SessionManager): Rou
             Object.keys(mcpOverrides).length > 0
               ? (mcpOverrides as Record<string, { disabled?: boolean; disabledTools?: string[] }>)
               : null
+          savedMcpOverrides = overridesObj ?? undefined
           updateProject(project.id, {
             mcpOverrides: overridesObj,
           })
-          const disabledServers = computeDisabledServersForProject(overridesObj)
-          const allSessions = sessionManager.listSessions()
-          for (const s of allSessions) {
-            if (s.projectId === project.id) {
-              setSessionDisabledServers(s.id, disabledServers)
-              sessionManager.setDynamicContextChanged(s.id, true)
-            }
-          }
         }
       }
 
-      res.json({ config: { ...config, rootDir: savedRootDir ?? undefined } })
+      res.json({
+        config: {
+          ...config,
+          rootDir: savedRootDir ?? undefined,
+          ...(mcpOverrides !== undefined ? { mcpOverrides: savedMcpOverrides } : {}),
+        },
+      })
     } catch (err) {
       res.status(500).json({
         error:

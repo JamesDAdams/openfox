@@ -15,8 +15,15 @@ let mockServers: Array<{
   config: { disabled?: boolean }
 }> = []
 
+const authFetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+  if (options?.method === 'PUT') {
+    return { ok: true, json: async () => JSON.parse(String(options.body)) }
+  }
+  if (String(url).includes('/api/sessions/')) return { ok: true, json: async () => ({ disabledServers: [] }) }
+  return { ok: true, json: async () => ({}) }
+})
 vi.mock('../../lib/api', () => ({
-  authFetch: vi.fn(async () => ({ ok: true, json: async () => ({ disabledServers: [] }) })),
+  authFetch: (url: string, options?: RequestInit) => authFetchMock(url, options),
 }))
 
 vi.mock('../../stores/session', () => ({
@@ -78,7 +85,7 @@ describe('McpSelector', () => {
     expect(screen.getByTestId('customizations-hover')).toBeTruthy()
     expect(screen.getByText('Session Customizations')).toBeTruthy()
     expect(screen.getByTestId('customizations-hover-row-plugins')).toBeTruthy()
-    expect(screen.getByTestId('customizations-hover-row-mcp').textContent).toContain('2')
+    expect(screen.getByTestId('customizations-hover-row-mcpSession').textContent).toContain('2')
     expect(screen.getByTestId('customizations-hover-row-skills')).toBeTruthy()
     expect(screen.getByTestId('customizations-hover-row-instructions')).toBeTruthy()
     expect(screen.getByTestId('customizations-hover-row-hooks')).toBeTruthy()
@@ -93,6 +100,34 @@ describe('McpSelector', () => {
     fireEvent.click(screen.getByTestId('customizations-hover-row-skills'))
     expect(screen.getByTestId('customizations-modal')).toBeTruthy()
     expect(screen.getByTestId('customizations-tab-skills').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('toggles an MCP server for the current conversation from the hover panel', async () => {
+    render(<McpSelector />)
+    fireEvent.mouseEnter(screen.getByTestId('customizations-trigger'))
+    const toggle = screen.getByTestId('customizations-hover-mcp-alpha').querySelector('[role="switch"]') as HTMLElement
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(toggle)
+    expect(authFetchMock).toHaveBeenCalledWith(
+      '/api/sessions/session-1/mcp/overrides',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ disabledServers: ['alpha'] }),
+      }),
+    )
+    expect(
+      screen
+        .getByTestId('customizations-hover-mcp-alpha')
+        .querySelector('[role="switch"]')
+        ?.getAttribute('aria-checked'),
+    ).toBe('false')
+  })
+
+  it('shows the active tool count and token total per MCP server in the hover panel', () => {
+    render(<McpSelector />)
+    fireEvent.mouseEnter(screen.getByTestId('customizations-trigger'))
+    expect(screen.getByTestId('customizations-hover-mcp-alpha').textContent).toContain('1 tool · ~100')
+    expect(screen.getByTestId('customizations-hover-mcp-beta').textContent).toContain('1 tool · ~200')
   })
 
   it('flags a legacy skill with an amber dot on the trigger', () => {

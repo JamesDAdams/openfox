@@ -15,6 +15,7 @@ export type CustomizationsPage =
   | 'plugins'
   | 'canvases'
   | 'mcp'
+  | 'mcpSession'
   | 'skills'
   | 'instructions'
   | 'agents'
@@ -51,6 +52,7 @@ export function useCustomizationsCounts(workdir?: string, enabled = true): Custo
     plugins: plugins.length,
     canvases: undefined,
     mcp: (mcpServers ?? []).length,
+    mcpSession: (mcpServers ?? []).length,
     skills: skillCount,
     instructions: instructions?.length ?? 0,
     agents: agentCount,

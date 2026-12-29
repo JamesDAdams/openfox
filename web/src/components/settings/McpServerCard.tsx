@@ -37,6 +37,8 @@ interface McpServerCardProps {
   readOnly?: boolean
   /** Turn every tool of this server on or off at once. */
   onToggleAllTools?: (enabled: boolean) => void
+  /** Show the tools of this server without letting the caller toggle them. */
+  toolsReadOnly?: boolean
   /** Reconnect this server (re-runs tools/list). Hidden when the caller cannot act on it. */
   onReload?: () => Promise<void> | void
   /** Edit this server's configuration. */
@@ -62,6 +64,7 @@ export function McpServerCard({
   onEdit,
   onDelete,
   onToggleAllTools,
+  toolsReadOnly = false,
 }: McpServerCardProps) {
   const t = useT()
   const [expandedDescs, setExpandedDescs] = useState<Set<string>>(new Set())
@@ -76,6 +79,7 @@ export function McpServerCard({
       setReloading(false)
     }
   }
+  const activeTokens = tools.filter((tool) => tool.enabled).reduce((sum, tool) => sum + tool.estimatedTokens, 0)
   return (
     <div key={name} className="rounded border border-border bg-bg-tertiary overflow-hidden">
       <div className="flex items-start justify-between p-3 hover:bg-bg-primary/50 transition-colors">
@@ -87,13 +91,13 @@ export function McpServerCard({
             {server.source === 'apm' && <ApmBadge />}
             <span className="text-xs text-text-muted">{server.config.transport}</span>
             <span className="text-xs text-text-muted">
-              {t({ en: '({{count}} tools)', fr: '({{count}} outils)' }, { count: tools.length })}
+              {t(
+                { en: '({{active}}/{{count}} tools)', fr: '({{active}}/{{count}} outils)' },
+                { active: tools.filter((tool) => tool.enabled).length, count: tools.length },
+              )}
             </span>
             <span className="text-xs text-text-muted">
-              {t(
-                { en: '{{tokens}} tokens', fr: '{{tokens}} tokens' },
-                { tokens: formatTokens(server.estimatedTokens) },
-              )}
+              {t({ en: '{{tokens}} tokens', fr: '{{tokens}} tokens' }, { tokens: formatTokens(activeTokens) })}
             </span>
           </div>
           {server.config.description && (
@@ -156,7 +160,7 @@ export function McpServerCard({
             </div>
           ) : (
             <div className="space-y-1">
-              {!readOnly && onToggleAllTools ? (
+              {!readOnly && !toolsReadOnly && onToggleAllTools ? (
                 <div className="flex items-center justify-between pb-1 border-b border-border/40">
                   <span className="text-xs text-text-muted">{t({ en: 'All tools', fr: 'Tous les outils' })}</span>
                   <Toggle
@@ -200,7 +204,7 @@ export function McpServerCard({
                     <span className="text-xs text-text-muted mr-2 flex-shrink-0">
                       {formatTokens(tool.estimatedTokens)}
                     </span>
-                    {!readOnly && (
+                    {!readOnly && !toolsReadOnly && (
                       <Toggle enabled={tool.enabled} onClick={() => onToolToggle(tool.name)} label={tool.name} />
                     )}
                   </div>

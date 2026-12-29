@@ -698,7 +698,7 @@ describe('POST /api/workspace/config with MCP overrides', () => {
     await rm(testDir, { recursive: true, force: true })
   })
 
-  it('does not change session updated_at when saving MCP overrides', async () => {
+  it('stores project MCP overrides without touching existing conversations', async () => {
     const res = await fetch(`${baseUrl}/api/workspace/config?workdir=${encodeURIComponent(testDir)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -718,8 +718,9 @@ describe('POST /api/workspace/config with MCP overrides', () => {
 
     expect(session1.updated_at).toBe(FROZEN_TIME)
     expect(session2.updated_at).toBe(FROZEN_TIME)
-    expect(session1.mcp_disabled_servers).toBe(JSON.stringify(['server-1', 'server-2']))
-    expect(session2.mcp_disabled_servers).toBe(JSON.stringify(['server-1', 'server-2']))
+    // Existing conversations keep their own MCP config; new ones inherit the project's.
+    expect(session1.mcp_disabled_servers).toBeNull()
+    expect(session2.mcp_disabled_servers).toBeNull()
   })
 
   it('does not change session updated_at when clearing MCP overrides', async () => {

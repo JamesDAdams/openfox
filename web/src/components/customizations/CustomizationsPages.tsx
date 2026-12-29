@@ -41,6 +41,9 @@ import { PluginLogo } from '../shared/PluginLogo'
 import { TextDocModal } from '../shared/TextDocModal'
 import { mcpStatusColor, mcpStatusDot, mcpOAuthAvailable, formatTokens } from '../../lib/mcp-utils'
 import { useProjects } from '../../hooks/useProjects'
+import { useProjectMcpOverrides } from './useProjectMcpOverrides'
+import { useSessionMcpOverrides } from './useSessionMcpOverrides'
+import { useSessionScope } from '../../stores/session/session-scope'
 import { useProjectStore } from '../../stores/project'
 
 const DOCS_URL = 'https://github.com/JamesDAdams/openfox#readme'
@@ -456,8 +459,9 @@ export function McpServersPage({ workdir, onClose }: PageProps) {
   const t = useT()
   const { data: serversData, refresh } = useResource(projectMcpServersResource, workdir ?? '')
   const servers = serversData ?? []
+  const { isServerDisabled, isToolDisabled, setServerDisabled, setToolDisabled, setAllToolsDisabled } =
+    useProjectMcpOverrides(workdir)
   const [query, setQuery] = useState('')
-  const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [editing, setEditing] = useState<{ server: McpServerInfo | null; workdir?: string } | null>(null)
@@ -482,112 +486,11 @@ export function McpServersPage({ workdir, onClose }: PageProps) {
     })
   }
 
-  /** Writes the next list through the resource cache so the toggle moves without waiting for the round trip. */
-  const writeOptimistic = (server: McpServerInfo, mutate: (s: McpServerInfo) => McpServerInfo): McpServerInfo[] => {
-    const previous = servers
-    const next = servers.map((s) =>
-      s.name === server.name && (s.projectWorkdir ?? '') === (server.projectWorkdir ?? '') ? mutate(s) : s,
-    )
-    projectMcpServersResource.write(next, workdir ?? '')
-    return previous
-  }
-
-  const rollback = (previous: McpServerInfo[]) => projectMcpServersResource.write(previous, workdir ?? '')
-
-  const withServerTools = (server: McpServerInfo, tools: McpServerInfo['tools']): McpServerInfo => ({
-    ...server,
-    tools,
-    estimatedTokens: tools.filter((tool) => tool.enabled).reduce((sum, tool) => sum + tool.estimatedTokens, 0),
-  })
-
-  const toggleServer = async (server: McpServerInfo, disabled: boolean) => {
-    setError(null)
-    setBusy(server.name)
-    const previous = writeOptimistic(server, (s) => ({ ...s, config: { ...s.config, disabled } }))
-    try {
-      const scopeQuery = server.projectWorkdir ? `?workdir=${encodeURIComponent(server.projectWorkdir)}` : ''
-      const res = await authFetch(`/api/mcp/servers/${encodeURIComponent(server.name)}${scopeQuery}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ disabled }),
-      })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error((data as { error?: string }).error ?? t({ en: 'Toggle failed', fr: 'Échec de la bascule' }))
-      }
-      window.dispatchEvent(new CustomEvent('mcp-servers-changed'))
-      await refresh()
-    } catch (err) {
-      rollback(previous)
-      setError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setBusy(null)
-    }
-  }
-
   const reloadServer = async (server: McpServerInfo) => {
     setError(null)
     const result = await reloadMcpServer(server.name, server.projectWorkdir)
     if (!result.ok) setError(result.error ?? t({ en: 'Reload failed', fr: 'Échec du rechargement' }))
     await refresh()
-  }
-
-  const toggleTool = async (server: McpServerInfo, toolName: string, enabled: boolean) => {
-    setError(null)
-    const previous = writeOptimistic(server, (s) =>
-      withServerTools(
-        s,
-        s.tools.map((tool) => (tool.name === toolName ? { ...tool, enabled } : tool)),
-      ),
-    )
-    const scopeQuery = server.projectWorkdir ? `?workdir=${encodeURIComponent(server.projectWorkdir)}` : ''
-    try {
-      const res = await authFetch(
-        `/api/mcp/servers/${encodeURIComponent(server.name)}/tools/${encodeURIComponent(toolName)}${scopeQuery}`,
-        {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ enabled }),
-        },
-      )
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error((data as { error?: string }).error ?? t({ en: 'Toggle failed', fr: 'Échec de la bascule' }))
-      }
-      window.dispatchEvent(new CustomEvent('mcp-servers-changed'))
-      await refresh()
-    } catch (err) {
-      rollback(previous)
-      setError(err instanceof Error ? err.message : String(err))
-    }
-  }
-
-  const toggleAllTools = async (server: McpServerInfo, enabled: boolean) => {
-    setError(null)
-    const previous = writeOptimistic(server, (s) =>
-      withServerTools(
-        s,
-        s.tools.map((tool) => ({ ...tool, enabled })),
-      ),
-    )
-    const scopeQuery = server.projectWorkdir ? `?workdir=${encodeURIComponent(server.projectWorkdir)}` : ''
-    try {
-      const disabledTools = enabled ? [] : server.tools.map((tool) => tool.name)
-      const res = await authFetch(`/api/mcp/servers/${encodeURIComponent(server.name)}${scopeQuery}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ disabledTools }),
-      })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error((data as { error?: string }).error ?? t({ en: 'Toggle failed', fr: 'Échec de la bascule' }))
-      }
-      window.dispatchEvent(new CustomEvent('mcp-servers-changed'))
-      await refresh()
-    } catch (err) {
-      rollback(previous)
-      setError(err instanceof Error ? err.message : String(err))
-    }
   }
 
   const removeServer = async (server: McpServerInfo) => {
@@ -609,7 +512,7 @@ export function McpServersPage({ workdir, onClose }: PageProps) {
   }
 
   const renderServer = (server: McpServerInfo) => {
-    const disabled = server.config.disabled === true
+    const disabled = isServerDisabled(server)
     const status = disabled ? 'disabled' : server.status
     const key = `${server.projectWorkdir ?? ''}:${server.name}`
     return (
@@ -619,15 +522,11 @@ export function McpServersPage({ workdir, onClose }: PageProps) {
         expanded={expanded.has(key)}
         onToggleExpand={() => toggleExpand(key)}
         serverToggleEnabled={!disabled}
-        onServerToggle={() => {
-          if (busy !== server.name) void toggleServer(server, !disabled)
-        }}
+        onServerToggle={() => void setServerDisabled(server.name, !disabled)}
         onReload={() => reloadServer(server)}
-        tools={server.tools}
-        onToolToggle={(toolName) =>
-          void toggleTool(server, toolName, !server.tools.find((tool) => tool.name === toolName)?.enabled)
-        }
-        onToggleAllTools={(enabled) => void toggleAllTools(server, enabled)}
+        tools={server.tools.map((tool) => ({ ...tool, enabled: !isToolDisabled(server.name, tool.name) }))}
+        onToolToggle={(toolName) => void setToolDisabled(server.name, toolName, !isToolDisabled(server.name, toolName))}
+        onToggleAllTools={(enabled) => void setAllToolsDisabled(server, !enabled)}
         statusDot={mcpStatusDot(status)}
         statusColor={mcpStatusColor(status)}
         onEdit={() => setEditing({ server })}
@@ -649,7 +548,7 @@ export function McpServersPage({ workdir, onClose }: PageProps) {
   return (
     <div>
       <PageHeader
-        title={t({ en: 'MCP Servers', fr: 'Serveurs MCP' })}
+        title={t({ en: 'MCP Servers (project)', fr: 'Serveurs MCP (projet)' })}
         description={t({
           en: 'An open standard that lets AI use external tools and services. MCP servers provide tools for file operations, databases, APIs and more.',
           fr: 'Un standard ouvert qui permet à l’IA d’utiliser des outils et services externes. Les serveurs MCP fournissent des outils pour les fichiers, bases de données, API et plus.',
@@ -704,6 +603,72 @@ export function McpServersPage({ workdir, onClose }: PageProps) {
           userServers.map(renderServer)
         )}
       </Group>
+    </div>
+  )
+}
+
+// ── MCP Servers (current conversation) ──────────────────────────────────────
+
+export function McpSessionPage({ workdir, onClose }: PageProps) {
+  const t = useT()
+  const sessionId = useSessionScope()
+  const { servers, isServerDisabled, setServerDisabled } = useSessionMcpOverrides(sessionId ?? undefined, workdir)
+  const [query, setQuery] = useState('')
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+
+  const visible = findMatches(servers, query, (server) => `${server.name} ${server.config.description ?? ''}`)
+
+  const toggleExpand = (key: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title={t({ en: 'MCP Servers (conversation)', fr: 'Serveurs MCP (conversation)' })}
+        description={t({
+          en: 'MCP servers enabled for the current conversation only. Changes here do not touch the project settings.',
+          fr: 'Serveurs MCP activés pour la conversation en cours uniquement. Les modifications ici ne touchent pas aux réglages du projet.',
+        })}
+        onClose={onClose}
+      />
+      <SearchInput
+        value={query}
+        onChange={setQuery}
+        placeholder={t({ en: 'Search MCP servers...', fr: 'Rechercher des serveurs MCP...' })}
+      />
+      {!sessionId ? (
+        <EmptyState message={t({ en: 'No conversation selected.', fr: 'Aucune conversation sélectionnée.' })} />
+      ) : visible.length === 0 ? (
+        <EmptyState message={t({ en: 'No MCP servers configured.', fr: 'Aucun serveur MCP configuré.' })} />
+      ) : (
+        <div className="space-y-2">
+          {visible.map((server) => {
+            const disabled = isServerDisabled(server)
+            const key = `${server.projectWorkdir ?? ''}:${server.name}`
+            return (
+              <McpServerCard
+                key={key}
+                server={server}
+                expanded={expanded.has(key)}
+                onToggleExpand={() => toggleExpand(key)}
+                serverToggleEnabled={!disabled}
+                onServerToggle={() => void setServerDisabled(server, !disabled)}
+                tools={server.tools}
+                onToolToggle={() => {}}
+                toolsReadOnly
+                statusDot={mcpStatusDot(disabled ? 'disabled' : server.status)}
+                statusColor={mcpStatusColor(disabled ? 'disabled' : server.status)}
+              />
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
@@ -1439,6 +1404,8 @@ export function CustomizationsPageContent({
       return <CanvasesPage {...props} />
     case 'mcp':
       return <McpServersPage {...props} />
+    case 'mcpSession':
+      return <McpSessionPage {...props} />
     case 'skills':
       return <SkillsPage {...props} />
     case 'instructions':
