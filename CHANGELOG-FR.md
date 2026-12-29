@@ -1,5 +1,19 @@
 # Journal des modifications
 
+## 3.15.1 - 2026-12-29
+
+### Améliorations
+
+- **Sélecteur de modèles trié par prix** — les modèles et les favoris vont désormais du tarif de sortie le moins cher au plus cher, les modèles sans tarif en dernier ; les métadonnées de prix d’un plugin arrivent de nouveau jusqu’au client.
+- **Panneau de contrôle de la vue divisée sur une ligne** — le sélecteur de disposition est à côté du titre, le bouton nouvelle session passe sur l’en-tête Open panes, et la liste Others vit dans Open panes.
+- **Le résumé du panneau suit le panneau de contrôle** — la ligne espace de travail/branche/stats ne s’affiche que lorsque le panneau de contrôle est replié.
+
+### Corrections
+
+- **Workflows de projet à paramètres requis en vue divisée** — le rappel de lancement gardait un workdir périmé : le workflow partait sans son formulaire et échouait sur « Missing required parameters ».
+- **Blocs de sous-agents et leurs questions masqués** — la ligne d’activité compacte écartait les sous-agents ; les réafficher déclenchait une boucle de mise à jour React en vue divisée, corrigée en limitant les notifications du cache à la clé modifiée.
+- **Copier sur une image ne copiait rien** — le menu contextuel copiait le texte (vide) du message ; sur une image il propose maintenant « Copier l’image » et écrit un PNG dans le presse-papiers.
+
 ## 3.15.0 - 2026-12-28
 
 ### Nouveautés

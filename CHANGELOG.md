@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.15.1 - 2026-12-29
+
+### Enhancements
+
+- **Model picker sorted by price** — models and favorites now run from the cheapest output rate to the priciest, unpriced models last; plugin-supplied pricing metadata reaches the client again.
+- **Split-view control panel on one line** — the layout switch sits beside the title, the new-session button moves onto the Open panes header, and the Others list lives inside Open panes.
+- **Pane summary follows the control panel** — the embedded workspace/branch/stats row only shows once the control panel is collapsed.
+
+### Bug Fixes
+
+- **Project workflows with required parameters in split view** — the launch callback closed over a stale workdir, so the workflow started without its parameter form and failed with "Missing required parameters".
+- **Sub-agent blocks and their questions hidden** — the compact activity line dropped sub-agent runs; showing them again tripped a React update-depth loop in split view, fixed by scoping cache notifications to the key that changed.
+- **Copy on an image copied nothing** — the context menu copied the (empty) message text; on an image it now offers "Copy image" and writes a PNG to the clipboard.
+
 ## 3.15.0 - 2026-12-28
 
 ### Features
