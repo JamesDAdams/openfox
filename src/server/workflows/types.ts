@@ -21,6 +21,12 @@ export interface WorkflowMetadata {
   version: string
   color?: string
   parameters?: WorkflowParameter[]
+  /**
+   * MCP servers this workflow requires. Checked before the first step runs; any
+   * server that is missing, disabled, failing, or still holding unresolved
+   * `${VAR}` placeholders blocks the launch with an explicit message.
+   */
+  mcpServers?: string[]
   /** Derived on load: this workflow file was deployed by APM. */
   apm?: boolean
 }

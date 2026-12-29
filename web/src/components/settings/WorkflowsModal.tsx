@@ -113,6 +113,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
   }>({})
   const [formStartCondition, setFormStartCondition] = useState<WorkflowCondition>({ type: 'always' })
   const [formParameters, setFormParameters] = useState<WorkflowParameter[]>([])
+  const [mcpServersText, setMcpServersText] = useState('')
   const [formDestination, setFormDestination] = useState<'project' | 'user'>('user')
   const [formError, setFormError] = useState('')
   const [_saving, setSaving] = useState(false)
@@ -167,6 +168,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
         version: string
         color?: string
         parameters?: WorkflowParameter[]
+        mcpServers?: string[]
       }
       entryStep: string
       settings: { maxIterations: number }
@@ -187,6 +189,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
     setFormTerminalPositions(workflow.terminalPositions ?? {})
     setFormStartCondition(workflow.startCondition ?? { type: 'always' })
     setFormParameters(workflow.metadata.parameters ?? [])
+    setMcpServersText((workflow.metadata.mcpServers ?? []).join(', '))
     setFormError('')
     if (extra?.editingId !== undefined) setEditingId(extra.editingId)
     if (extra?.isReadOnly !== undefined) setIsReadOnly(extra.isReadOnly)
@@ -208,6 +211,12 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
       setFormError(t({ en: 'Name is required.', fr: 'Le nom est requis.' }))
       return false
     }
+    // The MCP field keeps the raw text while typing; parse it here so a save
+    // without blurring still picks up what was typed.
+    const mcpServers = mcpServersText
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean)
     if (formSteps.length === 0) {
       setFormError(t({ en: 'Add at least one step.', fr: 'Ajoutez au moins une étape.' }))
       return false
@@ -244,6 +253,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
         version: formVersion || '1.0.0',
         color: formColor,
         ...(formParameters.length > 0 ? { parameters: formParameters } : {}),
+        ...(mcpServers.length > 0 ? { mcpServers } : {}),
       },
       entryStep: entry,
       settings: { maxIterations: formMaxIterations },
@@ -342,6 +352,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
     setFormTerminalPositions({})
     setFormStartCondition({ type: 'always' })
     setFormParameters([])
+    setMcpServersText('')
     setFormDestination('user')
     setFormError('')
     setSelectedNodeKey(null)
@@ -642,6 +653,32 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
               >
                 {t({ en: '+ Add parameter', fr: '+ Ajouter un paramètre' })}
               </button>
+            </CollapsibleSection>
+          </div>
+        )}
+
+        {/* Required MCP servers */}
+        {!isReadOnly && (
+          <div className="mb-3 pb-3 border-b border-border">
+            <CollapsibleSection
+              title={t(
+                { en: 'Required MCP servers ({{n}})', fr: 'Serveurs MCP requis ({{n}})' },
+                { n: mcpServersText.split(',').filter((name) => name.trim()).length },
+              )}
+            >
+              <input
+                type="text"
+                value={mcpServersText}
+                onChange={(e) => setMcpServersText(e.target.value)}
+                placeholder={t({ en: 'jira, gitlab', fr: 'jira, gitlab' })}
+                className="w-full px-2 py-1 text-xs bg-bg-primary border border-border rounded"
+              />
+              <p className="mt-1 text-[10px] text-text-muted">
+                {t({
+                  en: 'Comma-separated. Checked before the first step — servers whose tools are listed in a step agent are checked too. A missing, disabled, failing or unresolved server blocks the launch.',
+                  fr: 'Séparés par des virgules. Vérifiés avant la première étape — les serveurs dont les outils figurent dans un agent d’étape le sont aussi. Un serveur absent, désactivé, en erreur ou non résolu bloque le lancement.',
+                })}
+              </p>
             </CollapsibleSection>
           </div>
         )}

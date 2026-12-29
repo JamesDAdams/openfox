@@ -33,6 +33,11 @@ export function setMcpManagerForTools(manager: McpManager): void {
   mcpManagerForTools = manager
 }
 
+/** Shared MCP manager, or null in contexts without one (tests, CLI helpers). */
+export function getMcpManagerForTools(): McpManager | null {
+  return mcpManagerForTools
+}
+
 export function setMcpConfigMode(mode: Mode): void {
   mcpConfigMode = mode
 }

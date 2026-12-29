@@ -18,6 +18,10 @@ import {
   normalizeWorkflowScope,
 } from '../workflows/registry.js'
 import { executeWorkflow } from '../workflows/executor.js'
+import { formatMcpPreflightError, preflightWorkflowMcpServers } from '../workflows/mcp-preflight.js'
+import { getMcpManagerForTools } from '../tools/mcp-config.js'
+import { getSessionDisabledServers } from '../mcp/session-overrides.js'
+import { loadAllAgentsDefault } from '../agents/registry.js'
 import { isParameterSatisfied, withParameterDefaults } from '../../shared/workflow-params.js'
 
 /**
@@ -67,6 +71,25 @@ export async function runOrchestrator(options: OrchestratorOptions): Promise<Orc
   if (missing.length > 0) {
     const names = missing.map((p) => p.label || p.id).join(', ')
     throw new Error(`Missing required parameter${missing.length > 1 ? 's' : ''}: ${names}`)
+  }
+
+  // Refuse to launch when a required MCP server is missing, disabled, failing,
+  // or still carrying unresolved `${VAR}` placeholders — a workflow that starts
+  // with a broken server only blocks later on a cryptic step failure.
+  // Skipped when resuming a step: the run is already past its first launch.
+  if (!options.resumeFromStep) {
+    const mcpManager = getMcpManagerForTools()
+    if (mcpManager) {
+      const issues = preflightWorkflowMcpServers({
+        workflow,
+        servers: mcpManager.getAllServers(session.workdir),
+        disabledServers: getSessionDisabledServers(options.sessionId),
+        agents: await loadAllAgentsDefault(session.workdir),
+      })
+      if (issues.length > 0) {
+        throw new Error(formatMcpPreflightError(workflow.metadata.name, issues))
+      }
+    }
   }
 
   logger.debug('Using workflow executor', {

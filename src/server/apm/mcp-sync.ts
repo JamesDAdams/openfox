@@ -9,9 +9,10 @@ import { readApmDisabledSet, readApmResolutionMap, resolutionKey } from './resol
 import { logger } from '../utils/logger.js'
 import { getApmScopePaths, parseApmLockfile } from './cli.js'
 import { getApmMcpOverrides } from './state.js'
+import { ENV_PLACEHOLDER_RE } from '../mcp/placeholders.js'
 
 function expandEnvPlaceholders(value: string): string {
-  return value.replace(/\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}|\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, (full, v1, v2) => {
+  return value.replace(ENV_PLACEHOLDER_RE, (full, v1, v2) => {
     const key = (v1 || v2) as string
     return process.env[key] ?? full
   })

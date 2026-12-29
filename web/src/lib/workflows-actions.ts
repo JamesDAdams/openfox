@@ -77,6 +77,7 @@ export interface WorkflowFull {
     version: string
     color?: string
     parameters?: WorkflowParameter[]
+    mcpServers?: string[]
   }
   entryStep: string
   settings: { maxIterations: number }

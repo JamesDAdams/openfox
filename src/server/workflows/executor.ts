@@ -331,6 +331,41 @@ async function runPluginStep(
 // Helper
 // ============================================================================
 
+const BLOCKED_DETAIL_MAX = 500
+
+/** Best-effort excerpt of what a step produced, for a blocked message. */
+function blockedStepDetail(outcome: StepOutcome | null): string {
+  if (!outcome) return ''
+  const parts: string[] = []
+  const exitCode = outcome.output['exitCode']
+  if (exitCode !== undefined) parts.push(`exit ${exitCode}`)
+  const text = (
+    outcome.output['error'] ??
+    outcome.output['stderr'] ??
+    outcome.output['content'] ??
+    outcome.output['stdout'] ??
+    ''
+  ).trim()
+  if (text) parts.push(text.length > BLOCKED_DETAIL_MAX ? `${text.slice(0, BLOCKED_DETAIL_MAX)}…` : text)
+  return parts.join(' — ')
+}
+
+/** Why a step routed itself to `$blocked`: name, result, and output excerpt. */
+export function blockedStepReason(step: { name: string }, outcome: StepOutcome | null): string {
+  const detail = blockedStepDetail(outcome)
+  return serverT(
+    {
+      en: 'Step "{{name}}" routed to $blocked with result "{{result}}"{{detail}}',
+      fr: 'L’étape « {{name}} » a été routée vers $blocked avec le résultat « {{result}} »{{detail}}',
+    },
+    {
+      name: step.name,
+      result: outcome?.result ?? '',
+      detail: detail ? `: ${detail}` : '',
+    },
+  )
+}
+
 function emitWorkflowMessage(
   eventStore: ReturnType<typeof getEventStore>,
   sessionId: string,
@@ -1103,7 +1138,7 @@ export async function executeWorkflow(
         )
       }
 
-      const reason = 'No matching transition'
+      const reason = fired ? blockedStepReason(step, stepOutcome) : 'No matching transition'
 
       emitWorkflowMessage(eventStore, sessionId, `Runner blocked: ${reason}`, currentWindowMessageOptions, onMessage)
 

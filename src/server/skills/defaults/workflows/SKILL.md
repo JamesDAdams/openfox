@@ -64,6 +64,7 @@ agent-authored workflows because the file is reviewable and committable.
     "description": "Loop: build, run tests, fix failures.",
     "version": "1.0.0",
     "color": "#3b82f6", // optional, UI accent
+    "mcpServers": ["jira"], // optional, MCP servers required to launch (see §2.1)
     "parameters": [
       // optional, prompted at launch
       {
@@ -93,12 +94,31 @@ agent-authored workflows because the file is reviewable and committable.
 | `metadata.description`   | string                | yes      | What the workflow does.                                                                      |
 | `metadata.version`       | string                | yes      | Semver-ish version string.                                                                   |
 | `metadata.color`         | string                | no       | Hex color for UI badges.                                                                     |
+| `metadata.mcpServers`    | `string[]`            | no       | MCP servers the workflow needs (see §2.1).                                                   |
 | `metadata.parameters`    | `WorkflowParameter[]` | no       | User inputs requested at launch (see §6.1).                                                  |
 | `entryStep`              | string                | yes      | ID of the step the workflow starts at.                                                       |
 | `settings.maxIterations` | number                | yes      | Hard cap on executor loop iterations. Exceeding it ⇒ `BLOCKED`. Default in the editor is 50. |
 | `steps`                  | `WorkflowStep[]`      | yes      | Non-empty. Order is display-only — execution follows transitions.                            |
 | `startCondition`         | `TransitionCondition` | no       | Gates workflow start on session metadata (default: `always`).                                |
 | `terminalPositions`      | `object`              | no       | Saved flow-diagram positions of the Start / Done pills. Omitted = automatic layout.          |
+
+### 2.1 Required MCP servers (`metadata.mcpServers`)
+
+A workflow can declare the MCP servers it needs:
+
+```jsonc
+"metadata": { "id": "us-to-mr", "mcpServers": ["jira", "gitlab"] }
+```
+
+Before the first step runs, the orchestrator checks every required server (declared ones,
+plus any server whose tools are listed in the `allowedTools` of the agents the steps use).
+The launch is refused with one explicit message — listing each faulty server and why — when
+a server is **not configured**, **disabled**, **not connected / in error**, or still holds an
+**unresolved `${VAR}` placeholder** in its env / args / url / headers.
+
+Use it for workflows whose steps shell out to scripts or agents that depend on a server:
+the failure then points at the MCP config instead of surfacing mid-run as a cryptic step
+error. Omit it for workflows that need no MCP server.
 
 ---
 
@@ -745,15 +765,17 @@ sees the per-child summary, then re-run the reviews.
 
 ## 10. Troubleshooting (authoring mistakes)
 
-| Symptom                                    | Likely cause                                                                                                                              |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Workflow doesn't appear at all             | File invalid (missing `metadata.id` or empty `steps`) or malformed JSON — loader skips it. Wrong filename (must be `{id}.workflow.json`). |
-| Stuck looping on one agent step            | Agent never calls `step_done()`. Add the instruction to the prompt.                                                                       |
-| "Runner blocked: No matching transition"   | No condition matched. Add an `always` fallback, or fix `step_result` strings / metadata field names to match exactly.                     |
-| Never leaves a step despite `step_result`  | Result string mismatch (case/whitespace) or wrong step's output is being inspected (`stepOutput` is the immediately-preceding step).      |
-| Blocked immediately at start               | `startCondition` (non-`always`) evaluated false against current session metadata.                                                         |
-| "Max iterations (N) reached"               | Loop lacks a terminating condition. Widen the escape conditions, not just `maxIterations`.                                                |
-| User step shows unexpected/missing buttons | Choices are derived only from `step_result` and `always` transitions of that step.                                                        |
-| Parallel step always returns `partial`     | Inspect `{{stepOutput.<childId>.result}}` per child and fix the failing child (`success` needs **all** children green).                   |
-| Missing child output in a later step       | `{{stepOutput.<childId>.<key>}}` — check the child `id` and key name; unknown keys render empty. Keys are flat (no nested map).           |
-| Parallel children run one at a time        | `maxConcurrency` is set to 1 — raise it or remove it (default runs all children at once).                                                 |
+| Symptom                                                 | Likely cause                                                                                                                                |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workflow doesn't appear at all                          | File invalid (missing `metadata.id` or empty `steps`) or malformed JSON — loader skips it. Wrong filename (must be `{id}.workflow.json`).   |
+| Stuck looping on one agent step                         | Agent never calls `step_done()`. Add the instruction to the prompt.                                                                         |
+| "Runner blocked: No matching transition"                | No condition matched. Add an `always` fallback, or fix `step_result` strings / metadata field names to match exactly.                       |
+| "Runner blocked: Step "X" routed to $blocked…"          | A transition to `$blocked` matched — the message carries the result and output excerpt of the step that stopped. Fix that step, then retry. |
+| "Workflow X cannot start — fix these MCP servers first" | MCP preflight refused the launch: a required server is missing, disabled, failing, or holds an unresolved `${VAR}`. Fix the MCP config.     |
+| Never leaves a step despite `step_result`               | Result string mismatch (case/whitespace) or wrong step's output is being inspected (`stepOutput` is the immediately-preceding step).        |
+| Blocked immediately at start                            | `startCondition` (non-`always`) evaluated false against current session metadata.                                                           |
+| "Max iterations (N) reached"                            | Loop lacks a terminating condition. Widen the escape conditions, not just `maxIterations`.                                                  |
+| User step shows unexpected/missing buttons              | Choices are derived only from `step_result` and `always` transitions of that step.                                                          |
+| Parallel step always returns `partial`                  | Inspect `{{stepOutput.<childId>.result}}` per child and fix the failing child (`success` needs **all** children green).                     |
+| Missing child output in a later step                    | `{{stepOutput.<childId>.<key>}}` — check the child `id` and key name; unknown keys render empty. Keys are flat (no nested map).             |
+| Parallel children run one at a time                     | `maxConcurrency` is set to 1 — raise it or remove it (default runs all children at once).                                                   |

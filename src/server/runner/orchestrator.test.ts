@@ -37,6 +37,26 @@ vi.mock('../workflows/executor.js', () => ({
   })),
 }))
 
+const { mockMcpManager, mockDisabledServers, mockAgents } = vi.hoisted(() => ({
+  mockMcpManager: { getAllServers: vi.fn(() => []) },
+  mockDisabledServers: { value: [] as string[] },
+  mockAgents: { value: [] as unknown[] },
+}))
+
+vi.mock('../tools/mcp-config.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../tools/mcp-config.js')>()
+  return { ...actual, getMcpManagerForTools: vi.fn(() => mockMcpManager) }
+})
+
+vi.mock('../mcp/session-overrides.js', () => ({
+  getSessionDisabledServers: vi.fn(() => mockDisabledServers.value),
+}))
+
+vi.mock('../agents/registry.js', () => ({
+  loadAllAgentsDefault: vi.fn(async () => mockAgents.value),
+  resolveDefaultAgentId: vi.fn(() => 'planner'),
+}))
+
 import { runOrchestrator } from './orchestrator.js'
 import { getRuntimeConfig } from '../runtime-config.js'
 import {
@@ -273,5 +293,80 @@ describe('runOrchestrator', () => {
     )
     expect(loadUserWorkflows).not.toHaveBeenCalled()
     expect(loadAllWorkflows).toHaveBeenCalled()
+  })
+
+  describe('MCP preflight', () => {
+    const workflowWithJira = {
+      metadata: {
+        id: 'default',
+        name: 'US to MR',
+        description: '',
+        version: '1',
+        mcpServers: ['jira'],
+      },
+      entryStep: 'build',
+      settings: { maxIterations: 50 },
+      steps: [{ id: 'build', name: 'Build', type: 'agent' as const, phase: 'build', transitions: [] }],
+    }
+
+    beforeEach(() => {
+      vi.mocked(loadAllWorkflows).mockResolvedValue([workflowWithJira as never])
+      vi.mocked(findWorkflowById).mockReturnValue(workflowWithJira as never)
+      mockDisabledServers.value = []
+      mockAgents.value = []
+      mockMcpManager.getAllServers.mockReturnValue([
+        {
+          name: 'jira',
+          config: { transport: 'stdio' },
+          status: 'connected',
+          tools: [],
+          estimatedTokens: 0,
+        },
+      ] as never)
+    })
+
+    it('launches when every required MCP server is connected and resolved', async () => {
+      await expect(runOrchestrator(mockOptions)).resolves.toBeDefined()
+      expect(executeWorkflow).toHaveBeenCalled()
+    })
+
+    it('refuses to launch when a required MCP server is missing, naming it', async () => {
+      mockMcpManager.getAllServers.mockReturnValue([] as never)
+
+      await expect(runOrchestrator(mockOptions)).rejects.toThrow(/jira.*not configured/s)
+      expect(executeWorkflow).not.toHaveBeenCalled()
+    })
+
+    it('refuses to launch when a required MCP server is disabled', async () => {
+      mockDisabledServers.value = ['jira']
+
+      await expect(runOrchestrator(mockOptions)).rejects.toThrow(/jira.*disabled/s)
+      expect(executeWorkflow).not.toHaveBeenCalled()
+    })
+
+    it('refuses to launch when a required MCP server holds unresolved ${VAR} placeholders', async () => {
+      mockMcpManager.getAllServers.mockReturnValue([
+        {
+          name: 'jira',
+          config: {
+            transport: 'stdio',
+            env: { JIRA_USERNAME: '${JIRA_USERNAME}', JIRA_API_TOKEN: '${JIRA_API_TOKEN}' },
+          },
+          status: 'connected',
+          tools: [],
+          estimatedTokens: 0,
+        },
+      ] as never)
+
+      await expect(runOrchestrator(mockOptions)).rejects.toThrow(/\$\{JIRA_API_TOKEN\}/)
+      expect(executeWorkflow).not.toHaveBeenCalled()
+    })
+
+    it('skips the preflight when resuming a step', async () => {
+      mockMcpManager.getAllServers.mockReturnValue([] as never)
+
+      await expect(runOrchestrator({ ...mockOptions, resumeFromStep: 'build' })).resolves.toBeDefined()
+      expect(executeWorkflow).toHaveBeenCalled()
+    })
   })
 })
