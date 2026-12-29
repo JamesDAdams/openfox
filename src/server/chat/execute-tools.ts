@@ -24,6 +24,9 @@ export interface ToolBatchContext {
   dangerLevel?: DangerLevel
   nightMode?: boolean
   isSubAgent?: boolean
+  /** True inside a workflow agent step: an accepted step_done ends the turn.
+   *  Otherwise step_done is a no-op and must not claim the step is complete. */
+  endsOnStepDone?: boolean
   turnMetrics: TurnMetrics
   signal?: AbortSignal | undefined
   onMessage?: ((msg: ServerMessage) => void) | undefined
@@ -253,6 +256,16 @@ export async function executeTools(
         toolResult = await ctx.toolRegistry.execute(toolCall.name, toolCall.arguments, toolContext)
       } catch (error) {
         toolResult = await handleToolExecutionError(error, ctx.sessionId, startTime)
+      }
+    }
+
+    // step_done is only meaningful inside a workflow step. In a plain chat turn
+    // the tool stays in the schema (stable tools hash for the KV cache) but must
+    // not tell the model it finished something — it would call it again and again.
+    if (toolCall.name === 'step_done' && !ctx.endsOnStepDone && toolResult.success) {
+      toolResult = {
+        ...toolResult,
+        output: 'There is no workflow step to complete here — keep working and answer the user.',
       }
     }
 

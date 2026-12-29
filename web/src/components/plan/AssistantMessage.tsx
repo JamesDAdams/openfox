@@ -68,7 +68,9 @@ export const AssistantMessage = memo(function AssistantMessage({
     imageSrc,
   )
 
-  if (elements.length === 0 && !hasThinking) return null
+  if (elements.length === 0 && !hasThinking && !message.partial && message.completeReason !== 'truncated') {
+    return null
+  }
 
   return (
     <div className="feed-item" onContextMenu={(e) => onContextMenu(e, !!sessionId)}>

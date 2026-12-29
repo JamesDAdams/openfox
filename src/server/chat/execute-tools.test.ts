@@ -344,6 +344,44 @@ describe('executeTools', () => {
     expect(result.stepDoneCalled).toBe(true)
   })
 
+  it('tells the model step_done did nothing outside a workflow step', async () => {
+    const append = vi.fn()
+    mockToolRegistry.execute = vi.fn().mockResolvedValue({
+      success: true,
+      output: 'Step completion signal recorded.',
+      durationMs: 0,
+      truncated: false,
+    })
+
+    const toolCalls: ToolCall[] = [{ id: 'call-1', name: 'step_done', arguments: {} }]
+
+    const result = await executeTools('msg-1', toolCalls, makeCtx(), append)
+
+    expect(result.toolMessages[0]?.content).toContain('no workflow step')
+    // The feed shows the honest result too, not "recorded"
+    const toolResults = append.mock.calls
+      .map((c: unknown[]) => c[0] as { type: string; data?: { result?: { output?: string } } })
+      .filter((e) => e.type === 'tool.result')
+    expect(toolResults[0]?.data?.result?.output).toContain('no workflow step')
+  })
+
+  it('keeps the real step_done result inside a workflow step', async () => {
+    const append = vi.fn()
+    mockToolRegistry.execute = vi.fn().mockResolvedValue({
+      success: true,
+      output: 'Step completion signal recorded.',
+      durationMs: 0,
+      truncated: false,
+    })
+
+    const toolCalls: ToolCall[] = [{ id: 'call-1', name: 'step_done', arguments: {} }]
+
+    const result = await executeTools('msg-1', toolCalls, makeCtx({ endsOnStepDone: true }), append)
+
+    expect(result.stepDoneCalled).toBe(true)
+    expect(result.toolMessages[0]?.content).toBe('Step completion signal recorded.')
+  })
+
   it('does not set stepDoneCalled when step_done fails', async () => {
     const append = vi.fn()
     mockToolRegistry.execute = vi.fn().mockResolvedValue({

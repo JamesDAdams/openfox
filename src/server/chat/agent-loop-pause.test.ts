@@ -77,9 +77,9 @@ async function waitUntil(predicate: () => boolean, timeoutMs = 5000, intervalMs 
   }
 }
 
-function makeStreamResult(toolCalls: unknown[]): unknown {
+function makeStreamResult(toolCalls: unknown[], content = ''): unknown {
   return {
-    content: '',
+    content,
     toolCalls,
     segments: [],
     usage: { promptTokens: 10, completionTokens: 5 },
@@ -146,8 +146,10 @@ describe('runTopLevelAgentLoop pause gate', () => {
 
     // Iteration 1: a tool batch, iteration 2: final answer (no tools)
     ;(consumeStreamGenerator as any)
-      .mockResolvedValueOnce(makeStreamResult([{ id: 'call-1', name: 'read_file', arguments: { path: 'a.ts' } }]))
-      .mockResolvedValue(makeStreamResult([]))
+      .mockResolvedValueOnce(
+        makeStreamResult([{ id: 'call-1', name: 'read_file', arguments: { path: 'a.ts' } }], 'checking a.ts'),
+      )
+      .mockResolvedValue(makeStreamResult([], 'final answer'))
 
     mockSessionManager = {
       requireSession: vi.fn().mockReturnValue({

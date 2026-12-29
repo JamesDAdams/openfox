@@ -415,4 +415,92 @@ describe('agent loop LLM failure handling', () => {
     const done = append.mock.calls.map((c: any[]) => c[0]).filter((e: any) => e?.type === 'message.done')
     expect(done).toHaveLength(1)
   })
+
+  function emptyResult(overrides?: Record<string, unknown>) {
+    return {
+      content: '',
+      toolCalls: [],
+      segments: [{ type: 'thinking' as const, content: 'thinking only' }],
+      usage: { promptTokens: 10, completionTokens: 5 },
+      timing: { ttft: 1, completionTime: 1, tps: 1, prefillTps: 1 },
+      aborted: false,
+      modelParams: { temperature: 0, topP: 1, topK: 1, maxTokens: 4096 },
+      finishReason: 'stop',
+      ...overrides,
+    }
+  }
+
+  function textResult(content: string) {
+    return emptyResult({ content, segments: [{ type: 'text' as const, content }] })
+  }
+
+  const eventsOf = (append: ReturnType<typeof vi.fn>) => append.mock.calls.map((c: any[]) => c[0])
+  const corrections = (append: ReturnType<typeof vi.fn>) =>
+    eventsOf(append).filter(
+      (e: any) => e?.type === 'message.start' && e?.data?.role === 'user' && e?.data?.messageKind === 'correction',
+    )
+
+  it('relances the model on an empty response instead of ending the turn silently', async () => {
+    ;(consumeStreamGenerator as any)
+      .mockResolvedValueOnce(emptyResult())
+      .mockResolvedValueOnce(textResult('here is the answer'))
+
+    const append = vi.fn()
+    const result = await runTopLevelAgentLoop(makeConfig({ append }), mockTurnMetrics)
+
+    expect(consumeStreamGenerator).toHaveBeenCalledTimes(2)
+    expect(corrections(append)).toHaveLength(1)
+    expect(result.failed).toBeUndefined()
+    const chatDone = eventsOf(append).filter((e: any) => e.type === 'chat.done')
+    expect(chatDone[chatDone.length - 1]?.data.reason).toBe('complete')
+  })
+
+  it('asks to continue (not "your answer was empty") when a response with text is content-filtered', async () => {
+    ;(consumeStreamGenerator as any)
+      .mockResolvedValueOnce(
+        emptyResult({
+          content: 'partial answer',
+          segments: [{ type: 'text' as const, content: 'partial answer' }],
+          finishReason: 'content_filter',
+        }),
+      )
+      .mockResolvedValueOnce(textResult('rest of the answer'))
+
+    const append = vi.fn()
+    await runTopLevelAgentLoop(makeConfig({ append }), mockTurnMetrics)
+
+    expect(consumeStreamGenerator).toHaveBeenCalledTimes(2)
+    const sent = corrections(append)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].data.content).toContain('content filter')
+    expect(sent[0].data.content).not.toContain('was empty')
+  })
+
+  it('reports chat.error + a failed turn after 3 empty responses', async () => {
+    ;(consumeStreamGenerator as any).mockResolvedValue(emptyResult())
+
+    const append = vi.fn()
+    const onMessage = vi.fn()
+    const result = await runTopLevelAgentLoop(makeConfig({ append, onMessage }), mockTurnMetrics)
+
+    // 1 initial attempt + 3 retries
+    expect(consumeStreamGenerator).toHaveBeenCalledTimes(4)
+    expect(corrections(append)).toHaveLength(3)
+    const errors = eventsOf(append).filter((e: any) => e.type === 'chat.error')
+    expect(errors).toHaveLength(1)
+    expect(errors[0].data.recoverable).toBe(true)
+    const chatDone = eventsOf(append).filter((e: any) => e.type === 'chat.done')
+    expect(chatDone[chatDone.length - 1]?.data.reason).toBe('error')
+    // Failed-turn contract: the Retry affordance + chat.retry guard both rely on it
+    expect(result.failed?.error).toContain('empty response')
+    expect(onMessage.mock.calls.map((c: any[]) => c[0]).some((m: any) => m?.type === 'chat.llm_retry_failed')).toBe(
+      true,
+    )
+    expect(hasRecentLLMFailure('test-session', 60_000)).toBe(true)
+    // Not an abort: nothing was interrupted, so no `partial` badge
+    const assistantDones = eventsOf(append).filter(
+      (e: any) => e.type === 'message.done' && e.data.messageId === assistantStarts(append)[0]?.data.messageId,
+    )
+    expect(assistantDones.every((e: any) => !e.data.partial)).toBe(true)
+  })
 })

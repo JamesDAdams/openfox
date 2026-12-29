@@ -496,6 +496,8 @@ export async function runAgentTurn(
   callbacks?: {
     injectKickoff?: () => void
     onToolExecuted?: (toolCall: ToolCall, toolResult: ToolResult) => void
+    /** True for a workflow agent step: an accepted step_done ends the turn. */
+    endsOnStepDone?: boolean
   },
 ): Promise<{ returnValueContent?: string; returnValueResult?: string; failed?: { error: string } }> {
   const allAgents = await loadAllAgentsDefault(options.sessionManager.getProjectWorkdir(options.sessionId))
@@ -637,6 +639,7 @@ export async function runAgentTurn(
       ...(options.initialCompacting ? { initialCompacting: true } : {}),
       ...(callbacks?.injectKickoff ? { injectKickoff: callbacks.injectKickoff } : {}),
       ...(callbacks?.onToolExecuted ? { onToolExecuted: callbacks.onToolExecuted } : {}),
+      ...(callbacks?.endsOnStepDone ? { endsOnStepDone: true } : {}),
       ...(options.llmRetryPolicy ? { llmRetryPolicy: options.llmRetryPolicy } : {}),
       ...(options.warmup ? { warmup: true } : {}),
     },

@@ -429,13 +429,33 @@ describe('agentLoop integration', () => {
       stepDoneCalled: true,
     })
 
-    await runTopLevelAgentLoop(makeConfig({ append }), turnMetrics)
+    await runTopLevelAgentLoop(makeConfig({ append, endsOnStepDone: true }), turnMetrics)
 
     // Should have called streamLLM only once (no second LLM call after step_done)
     expect(consumeStreamGenerator).toHaveBeenCalledTimes(1)
     // Should emit chat.done
     const chatDoneEvents = append.mock.calls.filter((args: unknown[]) => (args[0] as any).type === 'chat.done')
     expect(chatDoneEvents.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('a plain chat turn ignores step_done and keeps going', async () => {
+    const append = vi.fn()
+    const toolCall: ToolCall = { id: 'call-1', name: 'step_done', arguments: {} }
+
+    ;(consumeStreamGenerator as any)
+      .mockResolvedValueOnce(makeStreamResult({ toolCalls: [toolCall], finishReason: 'tool_calls' }))
+      .mockResolvedValueOnce(makeStreamResult({ content: 'Done', finishReason: 'stop' }))
+    ;(executeTools as any).mockResolvedValue({
+      toolMessages: [
+        { role: 'tool', content: 'Step completion signal recorded.', source: 'history', toolCallId: 'call-1' },
+      ],
+      stepDoneCalled: true,
+    })
+
+    await runTopLevelAgentLoop(makeConfig({ append }), turnMetrics)
+
+    // A stray step_done must not cut a non-workflow turn: the loop continues
+    expect(consumeStreamGenerator).toHaveBeenCalledTimes(2)
   })
 
   it('continues loop when step_done is not called', async () => {

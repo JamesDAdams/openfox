@@ -50,7 +50,13 @@ import { estimateToolResultTokens, isContextLengthError } from './token-budget.j
 import { loadAllAgentsDefault, getSubAgents } from '../agents/registry.js'
 import { createRetryLimiter, type RetryLimiter } from './retry-limiter.js'
 import { drainQueue } from './drain-queue.js'
-import { COMPACTION_PROMPT, CONTINUE_PROMPT, CONTINUE_AFTER_STREAM_ERROR_PROMPT } from './prompts.js'
+import {
+  COMPACTION_PROMPT,
+  CONTINUE_PROMPT,
+  CONTINUE_AFTER_STREAM_ERROR_PROMPT,
+  EMPTY_RESPONSE_CORRECTION_PROMPT,
+  CONTENT_FILTERED_CONTINUATION_PROMPT,
+} from './prompts.js'
 import { logger } from '../utils/logger.js'
 import { emitPluginHook } from '../plugins/hook-emitter.js'
 import { applyPluginMessageTransforms } from '../plugins/message-transforms.js'
@@ -196,6 +202,10 @@ export interface TopLevelLoopConfig {
   requireReturnValue?: boolean
   /** Maximum number of return_value nudges before giving up. Default 10. */
   maxReturnValueNudges?: number
+  /** Set for a workflow agent step: an accepted step_done ends the turn. In a
+   *  plain chat turn step_done is a no-op, so a stray call can never cut the
+   *  turn short. */
+  endsOnStepDone?: boolean
   /** Build conversation messages for the LLM, with image processing applied.
    *  Called each iteration to get fresh context. */
   getConversationMessages: () => Promise<RequestContextMessage[]>
@@ -215,6 +225,7 @@ export interface TopLevelLoopConfig {
 
 const MAX_TRUNCATION_RETRIES = 3
 const MAX_CONTEXT_LENGTH_RETRIES = 3
+const MAX_EMPTY_RESPONSE_RETRIES = 3
 const OUTPUT_RESERVE_TOKENS = 2048
 
 export async function runTopLevelAgentLoop(
@@ -236,6 +247,7 @@ export async function runTopLevelAgentLoop(
 
   const retryLimiter: RetryLimiter = createRetryLimiter(config.maxRetriesPerTurn ?? 10)
   let truncationRetryCount = 0
+  let emptyResponseRetryCount = 0
   let contextRetryCount = 0
   let pendingToolResultTokens = 0
   let returnValueContent: string | undefined
@@ -863,6 +875,9 @@ ${COMPACTION_PROMPT}`,
         if (config.subAgentMetadata) {
           batchContext.isSubAgent = true
         }
+        if (config.endsOnStepDone) {
+          batchContext.endsOnStepDone = true
+        }
         if (config.providerManager) {
           batchContext.providerManager = config.providerManager
         }
@@ -871,7 +886,7 @@ ${COMPACTION_PROMPT}`,
         batchContext.allowParallelSubAgents = getSetting(SETTINGS_KEYS.AGENT_ALLOW_PARALLEL_SUB_AGENTS) !== 'false'
         const batchResult = await executeTools(assistantMsgId, result.toolCalls, batchContext, append)
         pendingToolResultTokens = estimateToolResultTokens(batchResult.toolMessages)
-        if (batchResult.stepDoneCalled) {
+        if (batchResult.stepDoneCalled && config.endsOnStepDone) {
           emitDoneAndBreak(
             assistantMsgId,
             result.segments,
@@ -1050,6 +1065,66 @@ ${COMPACTION_PROMPT}`,
         append({ type: 'message.done', data: { messageId: nudgeMsgId } })
         continue
       }
+    }
+
+    // Empty response (no text and no tool call) or a content-filtered one.
+    // Ending the turn here stops the conversation silently — reasoning models
+    // do this often — so ask the model to answer instead, bounded, then report
+    // the failure through the standard failed-turn contract (Retry affordance).
+    const isEmptyResponse = !result.content?.trim()
+    if (isEmptyResponse || result.finishReason === 'content_filter') {
+      if (emptyResponseRetryCount < MAX_EMPTY_RESPONSE_RETRIES) {
+        emptyResponseRetryCount += 1
+        if (assistantMessageStarted) {
+          append(
+            createMessageDoneEvent(assistantMsgId, {
+              segments: result.segments,
+            }),
+          )
+        }
+        const emptyMsgId = crypto.randomUUID()
+        append(
+          createMessageStartEvent(
+            emptyMsgId,
+            'user',
+            isEmptyResponse ? EMPTY_RESPONSE_CORRECTION_PROMPT : CONTENT_FILTERED_CONTINUATION_PROMPT,
+            {
+              ...(currentWindowMessageOptions ?? {}),
+              isSystemGenerated: true,
+              messageKind: 'correction',
+              ...subAgentTags(),
+            },
+          ),
+        )
+        append({ type: 'message.done', data: { messageId: emptyMsgId } })
+        continue
+      }
+      const stats = turnMetrics.buildStats(statsIdentity, mode)
+      const giveUpError = serverT(
+        {
+          en: 'The model returned an empty response (no text, no tool call) — the turn was stopped after {{count}} retries.',
+          fr: 'Le modèle a renvoyé une réponse vide (aucun texte, aucun appel d’outil) — le tour a été arrêté après {{count}} tentatives.',
+        },
+        { count: MAX_EMPTY_RESPONSE_RETRIES },
+      )
+      if (assistantMessageStarted) {
+        append(
+          createMessageDoneEvent(assistantMsgId, {
+            segments: result.segments,
+            stats,
+          }),
+        )
+      }
+      append({
+        type: 'chat.error',
+        data: { error: giveUpError, recoverable: true },
+      })
+      append(createChatDoneEvent(assistantMsgId, 'error', stats, agentType))
+      if (!config.subAgentMetadata) {
+        recordLLMFailure(sessionId)
+        config.onMessage?.(createChatLLMRetryFailedMessage(giveUpError, MAX_EMPTY_RESPONSE_RETRIES))
+      }
+      return { failed: { error: giveUpError } }
     }
 
     const stats = turnMetrics.buildStats(statsIdentity, mode)

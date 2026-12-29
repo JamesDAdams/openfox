@@ -97,6 +97,42 @@ describe('AssistantMessage', () => {
     expect(html).not.toContain('Interrupted')
   })
 
+  it('renders the Aborted badge for an empty (content-less) partial assistant message', () => {
+    const html = renderToStaticMarkup(
+      <AssistantMessage
+        message={{
+          id: 'assistant-empty-partial',
+          role: 'assistant',
+          content: '',
+          timestamp: '2024-01-01T00:00:00.000Z',
+          tokenCount: 0,
+          isStreaming: false,
+          partial: true,
+        }}
+      />,
+    )
+
+    expect(html).toContain('Aborted')
+  })
+
+  it('renders the truncated notice for an empty (content-less) truncated assistant message', () => {
+    const html = renderToStaticMarkup(
+      <AssistantMessage
+        message={{
+          id: 'assistant-empty-truncated',
+          role: 'assistant',
+          content: '',
+          timestamp: '2024-01-01T00:00:00.000Z',
+          tokenCount: 0,
+          isStreaming: false,
+          completeReason: 'truncated',
+        }}
+      />,
+    )
+
+    expect(html).toContain('truncated')
+  })
+
   it('renders a collapsed toggle when showThinking is off', () => {
     thinkingBlockToggleMock.mockClear()
     render(

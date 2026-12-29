@@ -380,4 +380,10 @@ export const CONTINUE_PROMPT = 'Continue your previous response. Do NOT repeat w
 export const CONTINUE_AFTER_STREAM_ERROR_PROMPT =
   'The LLM stream was interrupted mid-response. Continue exactly where you left off — do not repeat what was already written.'
 
+export const EMPTY_RESPONSE_CORRECTION_PROMPT =
+  'Your last response was empty: neither text nor a tool call was produced. Continue the task now and answer the user, using a tool if you still need information.'
+
+export const CONTENT_FILTERED_CONTINUATION_PROMPT =
+  'Your last response was cut off by a content filter. Continue from where you left off, without repeating what you already wrote, and answer the user.'
+
 export const MAX_FORMAT_RETRIES = 10

@@ -784,6 +784,7 @@ export async function executeWorkflow(
                   stepDoneCalled = true
                 }
               },
+              endsOnStepDone: true,
             },
           )
         } catch (error) {
