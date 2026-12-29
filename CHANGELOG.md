@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.16.2 - 2026-12-29
+
+### Enhancements
+
+- **Workspace marker on open panes** — a pane running in a workspace shows a folder icon left of its title, and hovering it displays the workspace name.
+
 ## 3.16.1 - 2026-12-29
 
 ### Enhancements

@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.16.2 - 2026-12-29
+
+### Améliorations
+
+- **Repère d’espace de travail sur les panneaux ouverts** — un panneau lancé dans un espace de travail affiche une icône dossier à gauche de son titre, et son survol indique le nom de l’espace de travail.
+
 ## 3.16.1 - 2026-12-29
 
 ### Améliorations
