@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.16.1 - 2026-12-29
+
+### Enhancements
+
+- **Rename a conversation from the split view** — each open pane row in the control panel has a pencil button next to the close cross.
+
+### Bug Fixes
+
+- **Context size meter missing from the docked sidebar** — the sidebar section inside the split view control panel now shows the context usage meter again.
+- **APM "Check for updates" found nothing** — APM's Rich table output was read as a single column and self-hosted GitLab packages were checked over HTTPS, so every package stayed undetected; the table is parsed properly, the check retries over SSH when needed, and packages come back `up-to-date` or `Update available` with the new ref.
+- **APM "Update" button failed on a package** — the manifest entry was passed to `apm update`, which expects the canonical package key; the two are now mapped.
+
 ## 3.16.0 - 2026-12-29
 
 ### Features

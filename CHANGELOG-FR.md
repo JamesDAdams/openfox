@@ -1,5 +1,17 @@
 # Journal des modifications
 
+## 3.16.1 - 2026-12-29
+
+### Améliorations
+
+- **Renommer une conversation depuis la vue divisée** — chaque ligne de panneau ouvert du panneau de contrôle a un bouton crayon à côté de la croix de fermeture.
+
+### Corrections
+
+- **Indicateur de taille du contexte absent de la barre latérale ancrée** — la section barre latérale du panneau de contrôle de la vue divisée affiche de nouveau la jauge d’utilisation du contexte.
+- **« Vérifier les mises à jour » APM ne trouvait rien** — la sortie tableau Rich d’APM était lue comme une seule colonne et les paquets GitLab auto-hébergés étaient vérifiés en HTTPS, si bien qu’aucun paquet n’était détecté ; le tableau est correctement analysé, la vérification retente en SSH si besoin, et les paquets reviennent `up-to-date` ou `Update available` avec la nouvelle référence.
+- **Le bouton « Mettre à jour » APM échouait sur un paquet** — l’entrée du manifeste était passée à `apm update`, qui attend la clé canonique du paquet ; les deux sont désormais reliées.
+
 ## 3.16.0 - 2026-12-29
 
 ### Nouveautés
