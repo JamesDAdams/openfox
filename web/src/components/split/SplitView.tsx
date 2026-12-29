@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSessionStore } from '../../stores/session'
 import { SessionPane } from './SessionPane'
 import { SplitControlPanel } from './SplitControlPanel'
-import { readSplitLayoutMode, writeSplitLayoutMode } from '../../lib/splitPersistence'
+import { readClosedPaneIds, readSplitLayoutMode, writeSplitLayoutMode } from '../../lib/splitPersistence'
 import { useT } from '../../hooks/useT'
 
 interface SplitViewProps {
@@ -24,11 +24,20 @@ export function SplitView({ controlOpen = true }: SplitViewProps) {
 
   // Auto-open every running session as a pane when landing in the split view.
   // Once auto-opened, a session is remembered so closing its pane keeps it
-  // closed instead of reopening on the next session-list refresh.
+  // closed instead of reopening on the next session-list refresh — and so is a
+  // pane the user closed explicitly, which lives in localStorage because a ref
+  // is forgotten on every reload.
   const autoOpenedRef = useRef(new Set<string>())
   useEffect(() => {
+    // Panes the user closed explicitly are persisted by the store; a ref is
+    // forgotten on every reload, so ask localStorage instead.
+    const closed = new Set(readClosedPaneIds())
     const candidates = sessions.filter(
-      (session) => session.isRunning && !openSessionIds.includes(session.id) && !autoOpenedRef.current.has(session.id),
+      (session) =>
+        session.isRunning &&
+        !openSessionIds.includes(session.id) &&
+        !autoOpenedRef.current.has(session.id) &&
+        !closed.has(session.id),
     )
     if (candidates.length === 0) return
     const hadPanes = openSessionIds.length > 0

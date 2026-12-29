@@ -6,6 +6,9 @@ import {
   writeSplitLayout,
   readSplitLayoutMode,
   writeSplitLayoutMode,
+  readClosedPaneIds,
+  writeClosedPaneIds,
+  forgetClosedPane,
   SPLIT_ROUTE,
   HOME_ROUTE,
 } from './splitPersistence'
@@ -50,6 +53,18 @@ describe('splitPersistence', () => {
     expect(isSplitRoute()).toBe(false)
     history.replaceState(null, '', `/p/p1/s/s1?split=1`)
     expect(isSplitRoute()).toBe(false)
+  })
+
+  it('remembers closed panes across reloads and forgets them when reopened', () => {
+    expect(readClosedPaneIds()).toEqual([])
+    writeClosedPaneIds(['s1', 's2', 's1'])
+    expect(readClosedPaneIds()).toEqual(['s1', 's2'])
+    forgetClosedPane('s1')
+    expect(readClosedPaneIds()).toEqual(['s2'])
+    writeClosedPaneIds([])
+    expect(localStorage.getItem('openfox:split:closed')).toBeNull()
+    localStorage.setItem('openfox:split:closed', '{oops')
+    expect(readClosedPaneIds()).toEqual([])
   })
 
   it('persists the pane layout mode with a single default', () => {

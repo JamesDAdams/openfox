@@ -7,7 +7,7 @@ import { wsClient } from '../../lib/ws'
 import { useConfigStore } from '../config'
 import { projectsResource } from '../../lib/resources'
 import { useBackgroundProcessesStore } from '../background-processes'
-import { writeSplitLayout, isSplitRoute } from '../../lib/splitPersistence'
+import { writeSplitLayout, isSplitRoute, readClosedPaneIds, writeClosedPaneIds } from '../../lib/splitPersistence'
 import type { SessionState, SessionPane, PendingPathConfirmation } from './types'
 import { getBuffer, setFlushFn, cancelStreamingFlush, releaseStreamingBuffer } from './streamingBuffer'
 import {
@@ -609,6 +609,9 @@ export const useSessionStore = create<SessionState>((set, get) => {
 
     openPane: async (sessionId, opts = {}) => {
       const focus = opts.focus ?? false
+      // Opening a pane undoes a previous explicit close.
+      const closed = readClosedPaneIds()
+      if (closed.includes(sessionId)) writeClosedPaneIds(closed.filter((id) => id !== sessionId))
       set((s) => ({ openSessionIds: addToOrdered(s.openSessionIds, sessionId) }))
       await ensurePane(sessionId, focus)
       if (focus) {
@@ -620,6 +623,9 @@ export const useSessionStore = create<SessionState>((set, get) => {
     closePane: (sessionId) => {
       cancelStreamingFlush(sessionId)
       releaseStreamingBuffer(sessionId)
+      // Remember the explicit close: otherwise the split view auto-reopens every
+      // running session on reload (a component-level Set does not survive it).
+      writeClosedPaneIds([...readClosedPaneIds(), sessionId])
       set((s) => dropPane(s, sessionId))
       persistSplit()
     },

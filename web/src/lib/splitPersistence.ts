@@ -13,6 +13,9 @@ const SPLIT_KEY = 'openfox:split'
 // Versioned key: the pre-3.13.3 key holds 'columns' for anyone who opened the
 // split view, which would keep overriding the new single-pane default.
 const LAYOUT_KEY = 'openfox:split:layout:v2'
+// Sessions whose pane the user closed on purpose. The auto-open of running
+// sessions skips them, otherwise a reload reopens every closed pane.
+const CLOSED_KEY = 'openfox:split:closed'
 
 export type SplitLayoutMode = 'single' | 'columns' | 'grid'
 
@@ -67,4 +70,32 @@ export function writeSplitLayout(layout: SplitLayout | null) {
     return
   }
   localStorage.setItem(SPLIT_KEY, JSON.stringify(layout))
+}
+
+/** Sessions whose pane the user closed explicitly (survives a reload). */
+export function readClosedPaneIds(): string[] {
+  if (typeof localStorage === 'undefined') return []
+  const raw = localStorage.getItem(CLOSED_KEY)
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function writeClosedPaneIds(ids: string[]) {
+  if (typeof localStorage === 'undefined') return
+  if (ids.length === 0) {
+    localStorage.removeItem(CLOSED_KEY)
+    return
+  }
+  localStorage.setItem(CLOSED_KEY, JSON.stringify([...new Set(ids)].slice(-500)))
+}
+
+/** Forget that a pane was closed: the session is open again. */
+export function forgetClosedPane(sessionId: string) {
+  const next = readClosedPaneIds().filter((id) => id !== sessionId)
+  writeClosedPaneIds(next)
 }

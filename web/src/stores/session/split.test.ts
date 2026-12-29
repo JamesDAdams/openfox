@@ -8,10 +8,15 @@ const fetchMock = vi.fn(() =>
   Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true }), status: 200 }),
 )
 vi.stubGlobal('fetch', fetchMock)
+const lsStore = new Map<string, string>()
 vi.stubGlobal('localStorage', {
-  getItem: vi.fn(() => null),
-  setItem: vi.fn(),
-  removeItem: vi.fn(),
+  getItem: vi.fn((key: string) => lsStore.get(key) ?? null),
+  setItem: vi.fn((key: string, value: string) => {
+    lsStore.set(key, value)
+  }),
+  removeItem: vi.fn((key: string) => {
+    lsStore.delete(key)
+  }),
 })
 
 const { wsSendMock, wsSubscribeMock, wsConnectMock, wsDisconnectMock, wsStatusMock } = vi.hoisted(() => ({
@@ -167,6 +172,19 @@ describe('split view store', () => {
     const state = useSessionStore.getState()
     expect(state.panes['s1']?.messages).toHaveLength(1)
     expect(state.messages).toHaveLength(1)
+  })
+
+  it('closePane pins the session closed across reloads, openPane clears it', async () => {
+    lsStore.clear()
+    const useSessionStore = await loadSessionStore()
+    mockSessionApis()
+
+    await useSessionStore.getState().enterSplitView(['s1', 's2'], 's1')
+    useSessionStore.getState().closePane('s1')
+    expect(JSON.parse(localStorage.getItem('openfox:split:closed') ?? '[]')).toEqual(['s1'])
+
+    await useSessionStore.getState().openPane('s1')
+    expect(JSON.parse(localStorage.getItem('openfox:split:closed') ?? '[]')).toEqual([])
   })
 
   it('closePane removes the pane and focuses the survivor', async () => {

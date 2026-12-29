@@ -207,6 +207,17 @@ describe('SplitView', () => {
     expect(openPaneMock).not.toHaveBeenCalled()
   })
 
+  it('does not reopen a pane the user closed before a reload', () => {
+    localStorage.setItem('openfox:split:closed', JSON.stringify(['r1']))
+    storeState.sessions = [
+      { id: 'r1', projectId: 'p1', isRunning: true, updatedAt: '2024-01-02' },
+      { id: 'r2', projectId: 'p1', isRunning: true, updatedAt: '2024-01-03' },
+    ]
+    render(<SplitView />)
+    expect(openPaneMock).toHaveBeenCalledTimes(1)
+    expect(openPaneMock).toHaveBeenCalledWith('r2', { focus: true })
+  })
+
   it('refreshes the session list on mount, on an interval and when the tab refocuses', () => {
     vi.useFakeTimers()
     storeState.openSessionIds = ['s1']
