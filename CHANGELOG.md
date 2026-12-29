@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.17.2 - 2026-12-29
+
+### Bug Fixes
+
+- **Closed split panes no longer come back after a reload** — closing a pane's cross now remembers the choice (localStorage), so the split view's auto-open of running sessions skips it until you open that pane again.
+
 ## 3.17.1 - 2026-12-29
 
 ### Enhancements

@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.17.2 - 2026-12-29
+
+### Corrections
+
+- **Les panneaux fermés de la vue divisée ne reviennent plus après un rechargement** — la croix d’un panneau mémorise désormais le choix (localStorage), l’ouverture automatique des sessions en cours l’ignore donc jusqu’à ce que vous rouvriez ce panneau.
+
 ## 3.17.1 - 2026-12-29
 
 ### Améliorations
