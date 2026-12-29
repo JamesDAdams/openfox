@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.16.0 - 2026-12-29
+
+### Features
+
+- **Two MCP tabs in Customizations** — MCP Servers (project) keeps the project configuration, MCP Servers (conversation) shows the servers of the current conversation with its own switches.
+- **MCP config per conversation** — each conversation owns its MCP switches; a new conversation inherits the project configuration at creation, and later project changes no longer overwrite existing conversations.
+- **Customizations MCP switches follow the project** — the hover panel and the MCP page read and write the same `mcpOverrides` as project settings, so both always agree.
+
+### Enhancements
+
+- **Hover panel stays open** — the gap between the Customizations button and its panel is part of the hover area, so moving the mouse up no longer closes it.
+- **Server icons and tool totals in the hover panel** — each MCP server shows its icon, its active tool count and its token total; disabled servers hide the totals.
+- **Active/total tool counts on MCP cards** — the card header reads `(1/63 tools)` alongside the tokens of the active tools.
+- **Customizations hover covers MCP servers** — the panel lists the conversation's servers with a switch each and opens the conversation MCP tab on click.
+
+### Bug Fixes
+
+- **MCP switches showed enabled while project settings had them off** — the panel only read its own session list; it now uses the project overrides as the baseline.
+- **MCP token total stuck at zero** — the card showed a server-side total computed from server settings only; it now adds up the tools actually enabled.
+
 ## 3.15.1 - 2026-12-29
 
 ### Enhancements

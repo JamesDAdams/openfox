@@ -1,5 +1,25 @@
 # Journal des modifications
 
+## 3.16.0 - 2026-12-29
+
+### Nouveautés
+
+- **Deux onglets MCP dans Customizations** — MCP Servers (projet) garde la configuration du projet, MCP Servers (conversation) montre les serveurs de la conversation en cours avec ses propres interrupteurs.
+- **Config MCP par conversation** — chaque conversation possède ses interrupteurs MCP ; une nouvelle conversation hérite de la configuration du projet à sa création, et les modifications ultérieures du projet n’écrasent plus les conversations existantes.
+- **Les interrupteurs MCP de Customizations suivent le projet** — le panneau au survol et la page MCP lisent et écrivent les mêmes `mcpOverrides` que les réglages du projet, les deux concordent toujours.
+
+### Améliorations
+
+- **Le panneau au survol reste ouvert** — l’espace entre le bouton Customizations et son panneau fait partie de la zone de survol, remonter la souris ne le ferme plus.
+- **Icônes et totaux d’outils dans le panneau au survol** — chaque serveur MCP affiche son icône, le nombre d’outils actifs et son total de tokens ; un serveur désactivé masque les totaux.
+- **Compteurs outils actifs/total sur les cartes MCP** — l’en-tête lit `(1/63 tools)` à côté des tokens des outils actifs.
+- **Le survol de Customizations couvre les serveurs MCP** — le panneau liste les serveurs de la conversation avec un interrupteur chacun et ouvre l’onglet MCP conversation au clic.
+
+### Corrections
+
+- **Les interrupteurs MCP paraissaient actifs alors que le projet les désactivait** — le panneau ne lisait que sa propre liste de session ; il utilise désormais les surcharges du projet comme référence.
+- **Total de tokens MCP bloqué à zéro** — la carte affichait un total calculé côté serveur à partir des seuls réglages du serveur ; il additionne maintenant les outils réellement activés.
+
 ## 3.15.1 - 2026-12-29
 
 ### Améliorations
