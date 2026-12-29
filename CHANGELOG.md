@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.17.1 - 2026-12-29
+
+### Enhancements
+
+- **Encrypted Relay plugin in the registry** — the Plugins tab now lists `openfox-relay`, the end-to-end encrypted relay that forwards questions, confirmations and workflow steps to a self-hosted relay and a mobile web app.
+
 ## 3.17.0 - 2026-12-29
 
 ### Features

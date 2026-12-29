@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.17.1 - 2026-12-29
+
+### Améliorations
+
+- **Le plugin Encrypted Relay dans le registre** — l’onglet Plugins liste désormais `openfox-relay`, le relais chiffré de bout en bout qui transfère questions, confirmations et étapes de workflow vers un relais auto-hébergé et une web app mobile.
+
 ## 3.17.0 - 2026-12-29
 
 ### Nouveautés
