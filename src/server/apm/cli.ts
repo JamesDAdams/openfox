@@ -110,7 +110,10 @@ function parseVersionText(stdout: string): string | undefined {
   return match?.[1]
 }
 
-async function buildApmEnv(extraGitLabHosts: string[] = []): Promise<Record<string, string>> {
+async function buildApmEnv(
+  extraGitLabHosts: string[] = [],
+  extraEnv: Record<string, string> = {},
+): Promise<Record<string, string>> {
   const proxyEnv = await buildProxyEnv()
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(process.env)) {
@@ -120,6 +123,10 @@ async function buildApmEnv(extraGitLabHosts: string[] = []): Promise<Record<stri
   // Ensure APM never drops into CI frozen mode when OpenFox runs under CI=true.
   delete env['CI']
   env['APM_NON_INTERACTIVE'] = '1'
+  // Rich tables fold/crop to the terminal width; APM's "Package" cell gets
+  // truncated to `owner/repo…`, which breaks matching against the manifest.
+  env['COLUMNS'] = '1000'
+  Object.assign(env, extraEnv)
 
   // Self-hosted GitLab hosts: APM needs them to resolve nested namespaces and
   // to use GitLab token auth instead of treating the whole path as one repo.
@@ -172,8 +179,9 @@ async function runApmCommand(
   cwd: string,
   timeoutMs: number,
   extraGitLabHosts: string[] = [],
+  extraEnv: Record<string, string> = {},
 ): Promise<ApmExecResult> {
-  const env = await buildApmEnv(extraGitLabHosts)
+  const env = await buildApmEnv(extraGitLabHosts, extraEnv)
   const fn = execOverride ?? defaultExec
   return fn(binPath, args, { cwd, timeoutMs, env })
 }
@@ -860,15 +868,20 @@ export function parseOutdatedOutput(stdout: string): CachedOutdatedEntry[] {
   const entries: CachedOutdatedEntry[] = []
   const lines = trimmed.split(/\r?\n/)
   for (const rawLine of lines) {
-    const line = rawLine.trim()
+    // Rich tables (APM's default renderer) wrap rows in box drawing chars.
+    const line = rawLine
+      .replace(/[│┃]/g, '|')
+      .replace(/[┏┓┗┛┡┩└┘┌┐├┤─━═┳┻╇┿]/g, ' ')
+      .trim()
     if (!line) continue
-    if (line.startsWith('[*]') || line.startsWith('Package ') || line.startsWith('---') || line.startsWith('===')) {
-      continue
-    }
+    // Log lines (`[!] 1 outdated dependency found`, `[i] ...`) are not rows.
+    if (/^\[[!ix*]\]/.test(line)) continue
+    if (line.startsWith('Package ') || line.startsWith('---') || line.startsWith('===')) continue
     const cols = line
-      .split(/\s{2,}|\t|\s*\|\s*/)
+      .split(/\s{2,}|\t|\|/)
       .map((c) => c.trim())
       .filter(Boolean)
+    if (cols[0] === 'Package') continue
     if (cols.length >= 2) {
       const statusToken = cols.find((c) => c === 'outdated' || c === 'up-to-date' || c === 'unknown' || c === 'skipped')
       if (statusToken) {
@@ -899,6 +912,13 @@ export function parseOutdatedOutput(stdout: string): CachedOutdatedEntry[] {
   return entries
 }
 
+/** Map a manifest entry to the token `apm update <pkg>` accepts (its canonical key). */
+function resolveUpdateTarget(pkgRef: string, manifest: ParsedApmManifest | null): string {
+  const normalized = normalizeApmRepoKey(pkgRef)
+  const declared = manifest?.dependencies.find((d) => d.raw === pkgRef || d.repoKey === normalized)
+  return declared?.repoKey ?? pkgRef
+}
+
 export async function checkApmOutdated(scope: ApmScope, workdir?: string): Promise<ApmOutdatedCache> {
   const checkedAt = new Date().toISOString()
   const { execCwd, lockfilePath } = getApmScopePaths(scope, workdir)
@@ -925,7 +945,8 @@ export async function checkApmOutdated(scope: ApmScope, workdir?: string): Promi
   const args = ['outdated']
   if (scope === 'global') args.push('-g')
   const manifest = await parseApmManifest(getApmScopePaths(scope, workdir).manifestPath)
-  const gitlabHosts = await detectGitLabHosts((manifest?.dependencies ?? []).map((d) => d.raw))
+  const declared = manifest?.dependencies ?? []
+  const gitlabHosts = await detectGitLabHosts(declared.map((d) => d.raw))
 
   const res = await runApmCommand(binary.path, args, execCwd, 60_000, gitlabHosts)
   setApmLastCheckedAt(scope, checkedAt, workdir)
@@ -937,7 +958,23 @@ export async function checkApmOutdated(scope: ApmScope, workdir?: string): Promi
     return errCache
   }
 
-  const packages = parseOutdatedOutput(res.stdout)
+  let packages = parseOutdatedOutput(res.stdout)
+
+  // APM's lockfile does not record the transport, so `apm outdated` checks
+  // ssh:// deps over HTTPS and reports them as `unknown` when the host only
+  // allows SSH. Retry once forcing SSH and take that pass when it resolved
+  // every dependency (an empty list means "all up to date").
+  const declaresSsh = declared.some((d) => /^ssh:\/\//i.test(d.raw))
+  if (declaresSsh && packages.some((p) => p.status === 'unknown')) {
+    const retry = await runApmCommand(binary.path, args, execCwd, 60_000, gitlabHosts, {
+      APM_GIT_PROTOCOL: 'ssh',
+    })
+    if (retry.exitCode === 0) {
+      const retryPackages = parseOutdatedOutput(retry.stdout)
+      if (!retryPackages.some((p) => p.status === 'unknown')) packages = retryPackages
+    }
+  }
+
   const outdatedCount = packages.filter((p) => p.status === 'outdated').length
   const cache: ApmOutdatedCache = { checkedAt, packages, outdatedCount }
   setCachedOutdated(scope, cache, workdir)
@@ -965,8 +1002,9 @@ export async function updateApmPackages(
 
   const args = ['update', '--yes']
   if (scope === 'global') args.push('-g')
-  if (pkgRef) args.push(validateApmPackageRef(pkgRef))
   const manifest = await parseApmManifest(manifestPath)
+  const updateTarget = pkgRef ? resolveUpdateTarget(pkgRef, manifest) : undefined
+  if (updateTarget) args.push(validateApmPackageRef(updateTarget))
   const gitlabHosts = await detectGitLabHosts([
     ...(pkgRef ? [pkgRef] : []),
     ...(manifest?.dependencies ?? []).map((d) => d.raw),
@@ -1092,6 +1130,8 @@ export async function getApmStatus(scope: ApmScope, workdir?: string): Promise<A
       outdatedByKey.get(declared.repoKey) ??
       outdatedByKey.get(repoUrl) ??
       (locked?.marketplaceRef ? outdatedByKey.get(locked.marketplaceRef) : undefined)
+    // A successful check that listed nothing for this dep means it is current.
+    const status = outdated ?? (cached && !cached.error ? { status: 'up-to-date' as const } : undefined)
 
     dependencies.push({
       ref: declared.raw,
@@ -1106,7 +1146,7 @@ export async function getApmStatus(scope: ApmScope, workdir?: string): Promise<A
       workflows: classified.workflows,
       mcpServers: depMcpServers,
       deployedFiles,
-      ...(outdated ? { status: outdated.status, updateAvailable: outdated.status === 'outdated' } : {}),
+      ...(status ? { status: status.status, updateAvailable: status.status === 'outdated' } : {}),
       ...(outdated?.latest ? { latestRef: outdated.latest } : {}),
       ...depDisabled(disabledKeys, classified, depMcpServers),
     })

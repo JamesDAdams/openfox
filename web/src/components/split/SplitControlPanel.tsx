@@ -9,7 +9,9 @@ import { useSidebarStore } from '../../stores/sidebar'
 import { SETTINGS_KEYS } from '../../lib/resources'
 import { ResizeHandle } from '../shared/ResizeHandle'
 import { SessionSidebar } from '../plan/SessionSidebar'
-import { ChevronUpIcon, ChevronDownIcon, XCloseIcon, PlusIcon } from '../shared/icons'
+import { ChevronUpIcon, ChevronDownIcon, XCloseIcon, PlusIcon, PencilIcon } from '../shared/icons'
+import { Modal } from '../shared/Modal'
+import { ModalFooter } from '../shared/ModalFooter'
 import { SplitNewSessionModal } from './SplitNewSessionModal'
 import type { SplitLayoutMode } from '../../lib/splitPersistence'
 import type { SessionSummary } from '@shared/types.js'
@@ -35,6 +37,7 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
   const t = useT()
   const [newSessionOpen, setNewSessionOpen] = useState(false)
   const [otherCollapsed, setOtherCollapsed] = useState(true)
+  const [renameTarget, setRenameTarget] = useState<{ sessionId: string; value: string } | null>(null)
   const openSessionIds = useSessionStore((state) => state.openSessionIds)
   const focusedSessionId = useSessionStore((state) => state.focusedSessionId ?? state.currentSession?.id)
   const panes = useSessionStore((state) => state.panes)
@@ -260,6 +263,18 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation()
+                            setRenameTarget({ sessionId, value: title })
+                          }}
+                          className="p-0.5 rounded hover:bg-bg-secondary text-text-muted hover:text-text-primary"
+                          title={t({ en: 'Rename session', fr: 'Renommer la session' })}
+                          aria-label={t({ en: 'Rename session', fr: 'Renommer la session' })}
+                        >
+                          <PencilIcon className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
                             closePane(sessionId)
                           }}
                           className="p-0.5 rounded hover:bg-bg-secondary text-text-muted hover:text-text-primary"
@@ -307,12 +322,48 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
           {moveRightToLeft && focusedSessionId && (
             <div className="px-3 pt-3 pb-4 border-t border-border" data-testid="split-docked-session-sidebar">
               <SessionScopeProvider value={focusedSessionId}>
-                <SessionSidebar workdir={focusedWorkdir} hideContext />
+                <SessionSidebar workdir={focusedWorkdir} />
               </SessionScopeProvider>
             </div>
           )}
         </div>
         <SplitNewSessionModal isOpen={newSessionOpen} onClose={() => setNewSessionOpen(false)} />
+        <Modal
+          isOpen={renameTarget !== null}
+          onClose={() => setRenameTarget(null)}
+          title={t({ en: 'Rename session', fr: 'Renommer la session' })}
+          size="sm"
+          footer={
+            <ModalFooter
+              onCancel={() => setRenameTarget(null)}
+              onSave={() => {
+                const name = renameTarget?.value.trim()
+                if (!renameTarget || !name) return
+                void useSessionStore.getState().renameSession(renameTarget.sessionId, name)
+                setRenameTarget(null)
+              }}
+              saving={false}
+              saveDisabled={!renameTarget?.value.trim()}
+              saveLabel={t({ en: 'Rename', fr: 'Renommer' })}
+            />
+          }
+        >
+          <input
+            type="text"
+            value={renameTarget?.value ?? ''}
+            onChange={(e) => setRenameTarget((t0) => (t0 ? { ...t0, value: e.target.value } : t0))}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return
+              const name = renameTarget?.value.trim()
+              if (!renameTarget || !name) return
+              void useSessionStore.getState().renameSession(renameTarget.sessionId, name)
+              setRenameTarget(null)
+            }}
+            onFocus={(e) => e.target.select()}
+            className="w-full px-3 py-2 text-sm text-text-primary bg-bg-tertiary border border-border rounded focus:outline-none focus:ring-1 focus:ring-accent-primary"
+            autoFocus
+          />
+        </Modal>
       </aside>
     </>
   )

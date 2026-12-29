@@ -191,6 +191,24 @@ describe('parseOutdatedOutput', () => {
     expect(entries).toHaveLength(1)
     expect(entries[0]).toMatchObject({ packageKey: 'acme/skills', status: 'outdated', latest: 'v1.4.1' })
   })
+
+  it('parses Rich table rows and ignores log/summary lines', () => {
+    const entries = parseOutdatedOutput(
+      [
+        '',
+        '                                   Dependency Status                            ',
+        '┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━',
+        '┃ Package              ┃ Current    ┃ Latest     ┃ Status       ┃ Source        ',
+        '┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━',
+        '│ anthropics/claude-code │ v2.1.95    │ v2.1.358   │ outdated     │ git tags      ',
+        '└──────────────────────┴────────────┴────────────┴──────────────┴───────────────',
+        '[!] 1 outdated dependency found',
+      ].join('\n'),
+    )
+    expect(entries).toEqual([
+      { packageKey: 'anthropics/claude-code', status: 'outdated', current: 'v2.1.95', latest: 'v2.1.358' },
+    ])
+  })
 })
 
 describe('CLI invocation', () => {
@@ -357,6 +375,48 @@ describe('CLI invocation', () => {
     const cache = await checkApmOutdated('project', tempDir)
     expect(cache.outdatedCount).toBe(1)
     expect(invocations).toBe(1)
+  })
+
+  it('retries apm outdated over ssh when an ssh:// dep resolves as unknown', async () => {
+    await writeFile(
+      join(tempDir, 'apm.yml'),
+      [
+        'name: proj',
+        'version: 1.0.0',
+        'targets: [claude]',
+        'dependencies:',
+        '  apm:',
+        '    - git: ssh://git@git.example.com/group/repo.git',
+        '      path: common',
+      ].join('\n'),
+    )
+    await writeFile(join(tempDir, 'apm.lock.yaml'), 'lockfile_version: "1"\ndependencies: []\n')
+    const seenEnvs: Array<Record<string, string>> = []
+    setApmRunnerForTests({
+      binary: { available: true, path: 'apm', version: '0.34.0' },
+      exec: async (_bin, _args, opts) => {
+        seenEnvs.push(opts.env)
+        const sshForced = opts.env['APM_GIT_PROTOCOL'] === 'ssh'
+        return {
+          stdout: sshForced
+            ? [
+                '┃ Package                                            ┃ Current  ┃ Latest   ┃ Status       ┃ Source       ┃',
+                '│ git.example.com/group/repo/common │ (default) │ c0f901d0 │ outdated │ git branch │',
+              ].join('\n')
+            : [
+                '┃ Package                                            ┃ Current  ┃ Latest   ┃ Status       ┃ Source       ┃',
+                '│ git.example.com/group/repo/common │ (none) │ - │ unknown │ │',
+              ].join('\n'),
+          stderr: '',
+          exitCode: 0,
+        }
+      },
+    })
+    const cache = await checkApmOutdated('project', tempDir)
+    expect(seenEnvs).toHaveLength(2)
+    expect(seenEnvs[1]!['APM_GIT_PROTOCOL']).toBe('ssh')
+    expect(cache.outdatedCount).toBe(1)
+    expect(cache.packages[0]).toMatchObject({ status: 'outdated', latest: 'c0f901d0' })
   })
 
   it('installs with default target when the project has no harness signal', async () => {

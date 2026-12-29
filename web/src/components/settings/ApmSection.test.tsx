@@ -89,6 +89,7 @@ describe('ApmSection', () => {
     expect(screen.getByRole('button', { name: 'Check for updates' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Update all' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Add repository' })).toBeTruthy()
+    expect(screen.getByText(/Update available/)).toBeTruthy()
   })
 
   it('submits a git repo install request', async () => {
