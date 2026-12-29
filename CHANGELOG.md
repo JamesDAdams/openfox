@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.17.0 - 2026-12-29
+
+### Features
+
+- **MCP preflight at workflow launch** — a workflow can declare the MCP servers it needs (`metadata.mcpServers`); before the first step, every required server (declared or inferred from the step agents' tools) is checked, and the launch is refused with one message naming each faulty server and why.
+
+### Enhancements
+
+- **Required MCP servers field in the workflow editor** — a comma-separated list saved with the workflow, for workflows whose steps depend on an MCP server.
+
+### Bug Fixes
+
+- **"Runner blocked: No matching transition" on a step that routed to `$blocked`** — the message now names the step, its result and its output excerpt (exit code, stderr); `No matching transition` is kept for a genuine dead end.
+
 ## 3.16.3 - 2026-12-29
 
 ### Bug Fixes

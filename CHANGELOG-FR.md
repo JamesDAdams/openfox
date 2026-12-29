@@ -1,5 +1,19 @@
 # Journal des modifications
 
+## 3.17.0 - 2026-12-29
+
+### Nouveautés
+
+- **Préflight MCP au lancement d’un workflow** — un workflow peut déclarer les serveurs MCP dont il a besoin (`metadata.mcpServers`) ; avant la première étape, chaque serveur requis (déclaré ou déduit des outils des agents des étapes) est vérifié, et le lancement est refusé avec un message unique nommant chaque serveur fautif et la raison.
+
+### Améliorations
+
+- **Champ « Serveurs MCP requis » dans l’éditeur de workflow** — une liste séparée par des virgules enregistrée avec le workflow, pour les workflows dont les étapes dépendent d’un serveur MCP.
+
+### Corrections
+
+- **« Runner blocked: No matching transition » sur une étape routée vers `$blocked`** — le message nomme désormais l’étape, son résultat et un extrait de sa sortie (code de sortie, stderr) ; `No matching transition` est conservé pour un vrai cul-de-sac.
+
 ## 3.16.3 - 2026-12-29
 
 ### Corrections
