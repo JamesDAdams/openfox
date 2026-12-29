@@ -1128,6 +1128,7 @@ export const SETTINGS_KEYS = {
   DISPLAY_MODEL_FAVORITES: 'display.modelFavorites',
   DISPLAY_SHOW_PROVIDER_NAME: 'display.showProviderName',
   DISPLAY_MOBILE_FULLSCREEN_COMPOSER: 'display.mobileFullscreenComposer',
+  DISPLAY_MIC_BUTTON: 'display.micButton',
   DISPLAY_SHOW_PROJECTS_ABOVE_SESSIONS: 'display.showProjectsAboveSessions',
   DISPLAY_MOVE_RIGHT_SIDEBAR_TO_LEFT: 'display.moveRightSidebarToLeft',
   DISPLAY_SIDEBAR_LEFT_EDGE_HOVER: 'display.sidebarLeftEdgeHover',
@@ -1196,6 +1197,7 @@ export const DISPLAY_SETTINGS_KEYS = [
   SETTINGS_KEYS.DISPLAY_DANGER_LEVEL_DISPLAY_MODE,
   SETTINGS_KEYS.DISPLAY_DANGER_LEVEL_AUTO_LIST,
   SETTINGS_KEYS.DISPLAY_DANGER_LEVEL_AUTO_LIST_THRESHOLD,
+  SETTINGS_KEYS.DISPLAY_MIC_BUTTON,
 ] as const
 
 export async function fetchChangelog(since?: string, locale?: string): Promise<string> {

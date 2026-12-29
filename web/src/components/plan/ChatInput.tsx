@@ -19,7 +19,9 @@ import { PromptHistoryList } from '../shared/PromptHistory.js'
 import { RunningIndicator } from '../shared/RunningIndicator'
 import { ScriptQuestionBanner } from '../shared/ScriptQuestionBanner'
 import { AutoScrollToggle } from '../shared/AutoScrollToggle'
-import { PauseIcon, PlayIcon, SearchIcon, SendIcon, StopIcon, XCloseIcon } from '../shared/icons'
+import { PauseIcon, PlayIcon, SearchIcon, SendIcon, StopIcon, XCloseIcon, MicIcon } from '../shared/icons'
+import { insertTranscript } from '../../lib/speech/speech'
+import { useSpeechToText } from '../../hooks/useSpeechToText'
 import { WorkflowBar } from './WorkflowBar'
 import { processFile } from '../../lib/file-processing.js'
 import { mimeTypeToExtension, isSupportedMimeType } from '../../lib/attachment-utils.js'
@@ -131,6 +133,7 @@ export function ChatInput({
   const currentProject = useCurrentProject()
   const perSessionMcpEnabled = useSetting(SETTINGS_KEYS.FEATURES_PER_SESSION_MCP, 'false').value === 'true'
   const fullscreenComposer = useSetting(SETTINGS_KEYS.DISPLAY_MOBILE_FULLSCREEN_COMPOSER, 'false').value === 'true'
+  const showMicButtonSetting = useSetting(SETTINGS_KEYS.DISPLAY_MIC_BUTTON, 'true').value === 'true'
   const stopGeneration = useSessionStore((state) => state.stopGeneration)
   const pauseGeneration = useSessionStore((state) => state.pauseGeneration)
   const resumeGeneration = useSessionStore((state) => state.resumeGeneration)
@@ -613,6 +616,55 @@ export function ChatInput({
     [setInput, showHistory, closeHistory, sessionId, currentSession, activeSlashParams],
   )
 
+  // Latest input, for callbacks that outlive the render (speech-to-text lands seconds later).
+  const inputRef = useRef(input)
+  inputRef.current = input
+
+  // Where dictation was inserted: the text as it was before, and the caret.
+  // Live partials replace only that segment, so typing meanwhile survives.
+  const speechAnchorRef = useRef<{ base: string; pos: number; result: string } | null>(null)
+
+  const applySpeechText = useCallback(
+    (spoken: string) => {
+      const current = inputRef.current
+      let anchor = speechAnchorRef.current
+      if (!anchor || anchor.result !== current) {
+        anchor = { base: current, pos: cursorPosRef.current || current.length, result: current }
+        speechAnchorRef.current = anchor
+      }
+      if (!spoken) {
+        anchor.result = anchor.base
+        setInput(anchor.base)
+        return
+      }
+      const { text, cursor } = insertTranscript(anchor.base, spoken, anchor.pos)
+      anchor.result = text
+      setInput(text)
+      cursorPosRef.current = cursor
+    },
+    [setInput],
+  )
+
+  const handleTranscript = useCallback(
+    (transcript: string) => {
+      applySpeechText(transcript)
+      speechAnchorRef.current = null
+      if (!isTouch) focusTextareaAt(textareaRef.current, cursorPosRef.current)
+    },
+    [applySpeechText, isTouch],
+  )
+
+  const {
+    state: speechState,
+    toggle: handleMicToggle,
+    supported: speechSupported,
+  } = useSpeechToText({
+    onTranscript: handleTranscript,
+    onError: setErrorMessage,
+    onPartial: applySpeechText,
+  })
+  const showMicButton = showMicButtonSetting && speechSupported
+
   const handleSelect = useCallback((e: React.MouseEvent<HTMLTextAreaElement>) => {
     cursorPosRef.current = (e.target as HTMLTextAreaElement).selectionStart
   }, [])
@@ -643,6 +695,49 @@ export function ChatInput({
     />
   )
 
+  const micButton = ({ mobile = false }: { mobile?: boolean } = {}) => {
+    const label =
+      speechState === 'recording'
+        ? t({ en: 'Stop recording — click to transcribe', fr: 'Arrêter et transcrire' })
+        : speechState === 'downloading'
+          ? t({
+              en: 'Downloading the speech model… click to cancel',
+              fr: 'Téléchargement du modèle vocal… cliquer pour annuler',
+            })
+          : speechState === 'transcribing'
+            ? t({ en: 'Transcribing… click to cancel', fr: 'Transcription… cliquer pour annuler' })
+            : t({
+                en: 'Dictate with the microphone (speech model downloaded on first use, ~33 MB)',
+                fr: 'Dicter avec le microphone (modèle vocal téléchargé à la première utilisation, ~33 Mo)',
+              })
+    return (
+      <button
+        type="button"
+        onClick={handleMicToggle}
+        data-testid={mobile ? 'chat-mic-button-touch' : 'chat-mic-button'}
+        title={label}
+        aria-label={label}
+        {...(mobile ? { onMouseDown: keepComposerFocus } : {})}
+        className={`flex items-center justify-center px-1.5 py-2 rounded-l border-r transition-colors ${
+          speechState === 'recording'
+            ? 'bg-accent-error/20 text-accent-error hover:bg-accent-error/30 border-black/10 dark:border-white/10'
+            : 'bg-bg-secondary text-text-muted hover:text-text-primary hover:bg-bg-tertiary border-border/50'
+        }`}
+      >
+        {speechState === 'idle' ? (
+          <MicIcon className="w-4 h-4" />
+        ) : speechState === 'recording' ? (
+          <MicIcon className="w-4 h-4 animate-pulse" />
+        ) : (
+          <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" className="opacity-30" />
+            <path d="M21 12a9 9 0 0 0 -9 -9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+          </svg>
+        )}
+      </button>
+    )
+  }
+
   const sendButton = ({ mobile = false }: { mobile?: boolean } = {}) => (
     <button
       type="button"
@@ -650,7 +745,7 @@ export function ChatInput({
       disabled={!input.trim() && attachments.length === 0}
       data-testid={mobile ? 'chat-send-button-touch' : 'chat-send-button'}
       {...(mobile ? { 'aria-label': t({ en: 'Send', fr: 'Envoyer' }), onMouseDown: keepComposerFocus } : {})}
-      className={`rounded-l bg-accent-primary/20 text-sm text-accent-primary font-medium hover:bg-accent-primary/30 disabled:opacity-30 disabled:cursor-not-allowed transition-colors ${
+      className={`${showMicButton ? '' : 'rounded-l'} bg-accent-primary/20 text-sm text-accent-primary font-medium hover:bg-accent-primary/30 disabled:opacity-30 disabled:cursor-not-allowed transition-colors ${
         mobile ? 'flex items-center justify-center px-4 py-2' : 'px-4 py-1.5'
       }`}
     >
@@ -882,6 +977,7 @@ export function ChatInput({
                 </div>
               )}
               <div className="flex items-center">
+                {showMicButton && micButton()}
                 {sendButton()}
                 {moreMenu()}
               </div>
@@ -894,6 +990,7 @@ export function ChatInput({
                 </div>
               )}
               <div className="flex items-center">
+                {showMicButton && micButton({ mobile: true })}
                 {sendButton({ mobile: true })}
                 {moreMenu({ mobile: true })}
               </div>

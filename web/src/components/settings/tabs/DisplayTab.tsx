@@ -201,6 +201,15 @@ const COMPOSER_TOGGLES: ToggleDefinition[] = [
     },
     defaultValue: 'false',
   },
+  {
+    key: SETTINGS_KEYS.DISPLAY_MIC_BUTTON,
+    label: { en: 'Microphone button in the composer', fr: 'Bouton microphone dans la zone de saisie' },
+    description: {
+      en: 'Dictate messages with on-device speech recognition (tinyasr, WebAssembly). The speech model is downloaded once (~33 MB) the first time you use it.',
+      fr: 'Dictez vos messages avec une reconnaissance vocale locale (tinyasr, WebAssembly). Le modèle vocal est téléchargé une seule fois (~33 Mo) à la première utilisation.',
+    },
+    defaultValue: 'true',
+  },
 ]
 
 export function DisplayTab() {
@@ -228,6 +237,7 @@ export function DisplayTab() {
   const maxVisibleItems = useSetting(SETTINGS_KEYS.DISPLAY_MAX_VISIBLE_ITEMS, '300')
   const storedLocale = useSetting(SETTINGS_KEYS.DISPLAY_LOCALE, 'automatic')
   const fullscreenComposer = useSetting(SETTINGS_KEYS.DISPLAY_MOBILE_FULLSCREEN_COMPOSER, 'false')
+  const micButton = useSetting(SETTINGS_KEYS.DISPLAY_MIC_BUTTON, 'true')
   const isLoading = showThinking.loading
 
   const [maxItemsLocal, setMaxItemsLocal] = useState(maxVisibleItems.value)
@@ -263,6 +273,7 @@ export function DisplayTab() {
     [SETTINGS_KEYS.DISPLAY_FEED_VIRTUALIZATION]: feedVirtualization.value,
     [SETTINGS_KEYS.DISPLAY_SHOW_SYNTAX_HIGHLIGHTING]: syntaxHighlighting.value,
     [SETTINGS_KEYS.DISPLAY_MOBILE_FULLSCREEN_COMPOSER]: fullscreenComposer.value,
+    [SETTINGS_KEYS.DISPLAY_MIC_BUTTON]: micButton.value,
   }
 
   const [local, setLocal] = useState<Record<string, boolean>>(() =>
