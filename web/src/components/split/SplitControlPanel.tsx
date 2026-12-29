@@ -9,7 +9,9 @@ import { useSidebarStore } from '../../stores/sidebar'
 import { SETTINGS_KEYS } from '../../lib/resources'
 import { ResizeHandle } from '../shared/ResizeHandle'
 import { SessionSidebar } from '../plan/SessionSidebar'
-import { ChevronUpIcon, ChevronDownIcon, XCloseIcon, PlusIcon, PencilIcon } from '../shared/icons'
+import { ChevronUpIcon, ChevronDownIcon, XCloseIcon, PlusIcon, PencilIcon, FolderIcon } from '../shared/icons'
+import { Tooltip } from '../shared/Tooltip'
+import { pathBasename } from '../../lib/path'
 import { Modal } from '../shared/Modal'
 import { ModalFooter } from '../shared/ModalFooter'
 import { SplitNewSessionModal } from './SplitNewSessionModal'
@@ -215,6 +217,7 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
                 {openSessionIds.map((sessionId, index) => {
                   const focused = sessionId === focusedSessionId
                   const title = sessionLabel(sessionId, panes[sessionId]?.session?.metadata?.title)
+                  const workspace = panes[sessionId]?.session?.workspace
                   return (
                     <li
                       key={sessionId}
@@ -229,6 +232,19 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
                           focused ? 'bg-accent-primary' : 'bg-text-muted/40'
                         }`}
                       />
+                      {workspace ? (
+                        <Tooltip
+                          position="right"
+                          content={t({
+                            en: `Workspace: ${pathBasename(workspace)}`,
+                            fr: `Espace de travail : ${pathBasename(workspace)}`,
+                          })}
+                        >
+                          <span data-testid={`pane-workspace-icon-${sessionId}`} data-workspace={workspace}>
+                            <FolderIcon className="w-3 h-3 text-accent-primary shrink-0" />
+                          </span>
+                        </Tooltip>
+                      ) : null}
                       <span className="text-sm text-text-primary truncate flex-1 min-w-0" title={title}>
                         {title}
                       </span>

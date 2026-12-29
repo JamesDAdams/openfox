@@ -141,6 +141,24 @@ describe('SplitControlPanel', () => {
     expect(closePaneMock).toHaveBeenCalledWith('s1')
   })
 
+  it('shows a workspace icon with a hover tooltip on workspace panes only', async () => {
+    storeState.openSessionIds = ['s1', 's2']
+    storeState.focusedSessionId = 's1'
+    storeState.panes = {
+      s1: { ...pane('s1', 'First'), session: { ...pane('s1', 'First').session, workspace: '/tmp/ws-feature-a' } },
+      s2: pane('s2', 'Second'),
+    }
+    renderPanel()
+
+    const icon = screen.getByTestId('pane-workspace-icon-s1')
+    expect(icon.getAttribute('data-workspace')).toBe('/tmp/ws-feature-a')
+    expect(screen.queryByTestId('pane-workspace-icon-s2')).toBeNull()
+
+    fireEvent.mouseEnter(icon.parentElement!)
+    const tooltip = await screen.findByRole('tooltip')
+    expect(tooltip.textContent).toContain('ws-feature-a')
+  })
+
   it('lists every session in a single others section inside open panes, newest first', () => {
     storeState.openSessionIds = []
     storeState.panes = {}
