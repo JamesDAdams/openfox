@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## 3.19.0 - 2026-12-30
+
+### Nouveautés
+
+- **Onglets Commandes, Workflows et Scripts dans Personnalisations** — la modale Personnalisations liste désormais les commandes, workflows et scripts avec la présentation de leurs gestionnaires, groupés Espace de travail puis Utilisateur, avec les badges Plugin et APM.
+- **Prise en charge APM pour les commandes et les scripts** — les commandes et scripts déployés par APM sont détectés depuis le lockfile et marqués du badge APM, listés dans la carte de leur paquet avec un interrupteur par élément et soumis à la détection de conflits d’ID comme les compétences et les agents.
+
+### Améliorations
+
+- **Badge APM des workflows corrigé** — les workflows déployés par APM sont désormais marqués aussi sur la route de liste des workflows, le badge apparaît donc en dehors du lanceur de workflows.
+
 ## 3.18.1 - 2026-12-30
 
 ### Corrections

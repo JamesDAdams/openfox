@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.19.0 - 2026-12-30
+
+### Features
+
+- **Commands, Workflows and Scripts tabs in Customizations** — the Customizations modal now lists commands, workflows and scripts with the same layout as their managers, grouped Workspace then User, with the Plugin and APM badges.
+- **APM support for commands and scripts** — APM-deployed commands and scripts are detected from the lockfile and tagged with the APM badge, listed in their package card with a per-item toggle and checked for ID conflicts like skills and agents.
+
+### Enhancements
+
+- **APM workflow badge fixed** — workflows deployed by APM are now tagged on the workflow list route too, so the badge shows up outside the workflow runner.
+
 ## 3.18.1 - 2026-12-30
 
 ### Bug Fixes
