@@ -221,7 +221,10 @@ issue="${1:-{{issue}}}"
    verbatim through the platform shell in the session workdir.
 6. **Quote paths** and use `set -euo pipefail` for multi-line scripts.
 7. **Never hardcode secrets.** Read them from the environment
-   (`${JIRA_TOKEN:?}`), never inline them in the file — scripts are committed.
+   (`${JIRA_TOKEN:?}`), never inline them in the file — scripts are committed. A script
+   that reads MCP servers from JSON should honour `OPENFOX_MCP_CONFIG`: OpenFox sets it to
+   a private file holding the session's resolved servers (the `.openfox/mcp.json` copy
+   keeps `${VAR}` placeholders; the values live in the database).
 8. **Make failures loud.** Exit non-zero with a message on `stderr`; the workflow step
    branches on success/failure, so a silent `exit 0` defeats it.
 9. **Declare inputs.** Either inline as `{{placeholders}}` (plain required text) or

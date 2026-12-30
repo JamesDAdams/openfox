@@ -5,10 +5,16 @@
  * which needs to know which session to ask in and how to authenticate against
  * the local API. Those three values are exactly what we inject here — nothing
  * else leaks from the server process into the script's environment.
+ *
+ * `OPENFOX_MCP_CONFIG` points at a file holding the session's resolved MCP
+ * servers, so a script that reads MCP config from JSON gets the same values
+ * the running servers use (the project's `.openfox/mcp.json` keeps `${VAR}`
+ * placeholders; the real values live in the DB).
  */
 
 import { currentSessionToken, requiresAuth } from '../auth.js'
 import { getServerBaseUrl } from '../server-info.js'
+import { buildMcpConfigEnv } from '../mcp/script-config.js'
 
 export const SCRIPT_ASK_ENV = {
   serverUrl: 'OPENFOX_SERVER_URL',
@@ -22,18 +28,17 @@ export const SCRIPT_ASK_ENV = {
  * then simply cannot ask a question — the CLI reports that clearly).
  */
 export async function buildScriptEnv(sessionId: string): Promise<Record<string, string>> {
+  const env: Record<string, string> = {}
+
   const baseUrl = getServerBaseUrl()
-  if (!baseUrl) return {}
-
-  const env: Record<string, string> = {
-    [SCRIPT_ASK_ENV.serverUrl]: baseUrl,
-    [SCRIPT_ASK_ENV.sessionId]: sessionId,
+  if (baseUrl) {
+    env[SCRIPT_ASK_ENV.serverUrl] = baseUrl
+    env[SCRIPT_ASK_ENV.sessionId] = sessionId
+    if (requiresAuth()) {
+      const token = await currentSessionToken()
+      if (token) env[SCRIPT_ASK_ENV.sessionToken] = token
+    }
   }
 
-  if (requiresAuth()) {
-    const token = await currentSessionToken()
-    if (token) env[SCRIPT_ASK_ENV.sessionToken] = token
-  }
-
-  return env
+  return { ...env, ...(await buildMcpConfigEnv(sessionId)) }
 }

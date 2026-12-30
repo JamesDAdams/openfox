@@ -13,6 +13,7 @@ import {
 import { terminateProcessTree } from '../utils/process-tree.js'
 import { stripTailPipe } from './shell-tail.js'
 import { AGENT_ORIGIN_ENV, PRUNE_NOT_ALLOWED_MESSAGE, referencesPruneEndpoint } from '../backup/prune-guard.js'
+import { buildMcpConfigEnv } from '../mcp/script-config.js'
 
 /**
  * Check if a command performs a Git mutation that changes branches or workspace state.
@@ -156,7 +157,8 @@ export const runCommandTool = createTool<RunCommandArgs>(
     const execCommand = tailInfo ? tailInfo.command : args.command
 
     const execStart = Date.now()
-    const result = await executeCommand(execCommand, workingDir, timeout, context.signal, context.onProgress)
+    const mcpEnv = await buildMcpConfigEnv(context.sessionId)
+    const result = await executeCommand(execCommand, workingDir, timeout, context.signal, context.onProgress, mcpEnv)
 
     let output = ''
 
@@ -226,8 +228,12 @@ async function executeCommand(
   timeout: number,
   signal?: AbortSignal,
   onProgress?: (message: string) => void,
+  extraEnv?: Record<string, string>,
 ): Promise<CommandResult> {
-  const proc = await spawnShellProcess(command, cwd, signal, true, { [AGENT_ORIGIN_ENV]: '1' })
+  const proc = await spawnShellProcess(command, cwd, signal, true, {
+    [AGENT_ORIGIN_ENV]: '1',
+    ...(extraEnv ?? {}),
+  })
   return new Promise((resolve, reject) => {
     if (checkAborted(signal)) {
       reject(new Error('Command aborted before execution'))
