@@ -2,10 +2,12 @@ import type { Message, ToolCall } from '@shared/types.js'
 
 export type { Message, ToolCall }
 
-// Display item: either a single message, a grouped sub-agent run, or a context window divider
+// Display item: either a single message, a grouped sub-agent run, a grouped
+// script run (command + output of one `.script.md` execution), or a context divider
 export type DisplayItem =
   | { type: 'message'; message: Message }
   | { type: 'subagent'; subAgentId: string; subAgentType: string; messages: Message[] }
+  | { type: 'script'; scriptRunId: string; scriptName: string; messages: Message[] }
   | { type: 'context-divider'; windowSequence: number }
 
 /**
@@ -29,12 +31,15 @@ export function groupMessages(messages: Message[], previousItems: DisplayItem[] 
   // Create identity maps from previous items
   const previousItemsByMessageId = new Map<string, DisplayItem>()
   const previousItemsBySubAgentId = new Map<string, DisplayItem>()
+  const previousScriptItems = new Map<string, DisplayItem>()
 
   for (const item of previousItems) {
     if (item.type === 'message') {
       previousItemsByMessageId.set(item.message.id, item)
     } else if (item.type === 'subagent') {
       previousItemsBySubAgentId.set(item.subAgentId, item)
+    } else if (item.type === 'script') {
+      previousScriptItems.set(item.scriptRunId, item)
     }
   }
 
@@ -110,6 +115,31 @@ export function groupMessages(messages: Message[], previousItems: DisplayItem[] 
         windowBuckets.set(msg.subAgentId, bucket)
       }
       bucket.messages.push(msg)
+    } else if (msg.metadata?.scriptRunId) {
+      // Command + output of one script run collapse into a single card, like a
+      // sub-agent panel. Consecutive messages share the id, so drain pending
+      // sub-agent buckets first (the script card comes after them).
+      flushWindowBuckets()
+      const scriptRunId = msg.metadata.scriptRunId
+      const previousItem = previousScriptItems.get(scriptRunId)
+      const last = items[items.length - 1]
+      if (last?.type === 'script' && last.scriptRunId === scriptRunId) {
+        last.messages.push(msg)
+      } else {
+        items.push({
+          type: 'script',
+          scriptRunId,
+          scriptName: msg.metadata.name,
+          messages: [msg],
+        })
+      }
+      const current = items[items.length - 1]
+      if (previousItem?.type === 'script' && current?.type === 'script' && current.scriptRunId === scriptRunId) {
+        const same =
+          previousItem.messages.length === current.messages.length &&
+          previousItem.messages.every((m, j) => m === current.messages[j])
+        if (same) items[items.length - 1] = previousItem
+      }
     } else {
       // Regular message — flush pending buckets first so groups appear
       // before the next non-sub-agent message

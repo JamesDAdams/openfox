@@ -4,11 +4,7 @@ import { isCriterionTool } from '../shared/CriteriaGroupDisplay'
 import { groupConsecutiveCriteria, messageToElements, type DisplayElement } from './message-elements.js'
 import { deriveToolCallStatus } from '../../lib/toolStatus.js'
 
-export type ActivityFeedItem =
-  | { type: 'activity'; id: string; messages: Message[] }
-  | { type: 'message'; message: Message }
-  | { type: 'subagent'; subAgentId: string; subAgentType: string; messages: Message[] }
-  | { type: 'context-divider'; windowSequence: number }
+export type ActivityFeedItem = DisplayItem | { type: 'activity'; id: string; messages: Message[] }
 
 // Widgets that need user interaction stay visible even when the activity line
 // is collapsed.

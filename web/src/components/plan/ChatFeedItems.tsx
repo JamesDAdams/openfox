@@ -6,6 +6,7 @@ import { AssistantMessage } from './AssistantMessage'
 import { ActivityLine } from './ActivityLine'
 import { groupActivityTurns, type ActivityFeedItem } from './activity-turn'
 import { SubAgentContainer } from './SubAgentContainer'
+import { ScriptRunContainer } from './ScriptRunContainer'
 import { FeedDivider } from './FeedDivider'
 import { FEED_REVEAL_EVENT } from './feed-window'
 import { useDisplaySettings } from '../../hooks/useDisplaySettings'
@@ -64,6 +65,7 @@ type FeedRenderItem = DisplayItem | ActivityFeedItem
 function itemKey(item: FeedRenderItem): string {
   if (item.type === 'context-divider') return `ctx-${item.windowSequence}`
   if (item.type === 'subagent') return item.messages[0]?.id ?? item.subAgentId
+  if (item.type === 'script') return `script-${item.scriptRunId}`
   if (item.type === 'activity') return `activity-${item.id}`
   return item.message.id
 }
@@ -375,6 +377,19 @@ export const ChatFeedItems = memo(function ChatFeedItems({
                 subAgentId={item.subAgentId}
                 isStreaming={groupIsStreaming}
               />
+            </div>
+          )
+        }
+
+        if (item.type === 'script') {
+          return (
+            <div
+              key={itemKey(item)}
+              data-item-index={displayIndex}
+              className="px-2 @md:px-4"
+              style={itemContainmentStyle}
+            >
+              <ScriptRunContainer scriptName={item.scriptName} messages={item.messages} />
             </div>
           )
         }

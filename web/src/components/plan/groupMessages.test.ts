@@ -327,3 +327,53 @@ describe('groupMessages identity preservation', () => {
     })
   })
 })
+
+describe('script runs', () => {
+  const run = (id: string, messageKind: 'auto-prompt' | 'correction', content: string, runId = 'run-1') =>
+    createMessage(id, 'user', content, {
+      isSystemGenerated: true,
+      messageKind,
+      metadata: { type: 'script', name: 'Jira — get issue', color: '#22c55e', scriptRunId: runId },
+    })
+
+  it('groups the command and its output into one script item', () => {
+    const command = run('s-1', 'auto-prompt', 'Running script jira-get-issue')
+    const output = run('s-2', 'correction', 'Exit code: 0')
+    const items = groupMessages([command, output])
+
+    expect(items).toEqual([
+      {
+        type: 'script',
+        scriptRunId: 'run-1',
+        scriptName: 'Jira — get issue',
+        messages: [command, output],
+      },
+    ])
+  })
+
+  it('keeps two runs apart and preserves order with surrounding messages', () => {
+    const before = createMessage('u-0', 'user', 'go')
+    const first = [run('s-1', 'auto-prompt', 'cmd 1', 'run-1'), run('s-2', 'correction', 'out 1', 'run-1')]
+    const middle = createMessage('u-1', 'user', 'next')
+    const second = [run('s-3', 'auto-prompt', 'cmd 2', 'run-2'), run('s-4', 'correction', 'out 2', 'run-2')]
+
+    const items = groupMessages([before, ...first, middle, ...second])
+
+    expect(items.map((i) => (i.type === 'message' ? i.message.id : i.type))).toEqual(['u-0', 'script', 'u-1', 'script'])
+    const runs = items.filter((i) => i.type === 'script')
+    expect(runs.map((r) => r.scriptRunId)).toEqual(['run-1', 'run-2'])
+    expect(runs.map((r) => r.messages.length)).toEqual([2, 2])
+  })
+
+  it('keeps a pending script run out of a following sub-agent bucket', () => {
+    const command = run('s-1', 'auto-prompt', 'cmd')
+    const sub = createMessage('a-1', 'assistant', 'result', {
+      subAgentId: 'agent-a',
+      subAgentType: 'explorer',
+    })
+
+    const items = groupMessages([command, sub])
+
+    expect(items.map((i) => i.type)).toEqual(['script', 'subagent'])
+  })
+})

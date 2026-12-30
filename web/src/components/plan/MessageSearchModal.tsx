@@ -75,6 +75,7 @@ export function formatTimestamp(iso: string): string {
 function getTimestamp(item: DisplayItem): string | undefined {
   if (item.type === 'message') return item.message.timestamp
   if (item.type === 'subagent') return item.messages[0]?.timestamp
+  if (item.type === 'script') return item.messages[0]?.timestamp
   return undefined
 }
 
@@ -134,6 +135,7 @@ export function getItemLabel(item: DisplayItem): string {
     return preview.length < cleanContent.length ? `${preview}...` : preview
   }
   if (item.type === 'subagent') return `Sub-agent: ${item.subAgentType}`
+  if (item.type === 'script') return `Script: ${item.scriptName}`
   return ''
 }
 

@@ -30,18 +30,33 @@ interface RunScriptOptions {
  * Append a message to the session and push `session_updated` so every client
  * subscribed to that session re-renders the conversation.
  */
+/** Message metadata for one script run: command and output share `scriptRunId`, so
+ * the chat feed groups them into a single card. */
+export function scriptMessageMetadata(
+  scriptRunId: string,
+  name: string,
+): {
+  type: 'script'
+  name: string
+  color: string
+  scriptRunId: string
+} {
+  return { type: 'script', name, color: SCRIPT_MESSAGE_COLOR, scriptRunId }
+}
+
 function appendMessage(
   sessionManager: SessionManager,
   sessionId: string,
   content: string,
   messageKind: 'auto-prompt' | 'correction',
+  metadata: { type: 'script'; name: string; color: string; scriptRunId: string },
 ): void {
   sessionManager.addMessage(sessionId, {
     role: 'user',
     content,
     isSystemGenerated: true,
     messageKind,
-    metadata: { type: 'script', name: 'Script', color: SCRIPT_MESSAGE_COLOR },
+    metadata,
   })
   // `addMessage` only emits `message_added`; the WebSocket layer rebuilds the
   // conversation from `session_updated`, which is what this emits.
@@ -55,6 +70,7 @@ function appendMessage(
 export async function runScriptInSession(options: RunScriptOptions): Promise<ScriptRunResult> {
   const { sessionManager, sessionId, script, command } = options
   const workdir = sessionManager.getEffectiveWorkdir(sessionId)
+  const metadata = scriptMessageMetadata(crypto.randomUUID(), script.metadata.name ?? script.metadata.id)
 
   const runningContent = serverT(
     {
@@ -63,7 +79,7 @@ export async function runScriptInSession(options: RunScriptOptions): Promise<Scr
     },
     { name: script.metadata.id, command },
   )
-  appendMessage(sessionManager, sessionId, runningContent, 'auto-prompt')
+  appendMessage(sessionManager, sessionId, runningContent, 'auto-prompt', metadata)
 
   // Scripts may ask the human a question mid-run (`openfox ask ...`). The
   // helper needs the server URL, the target session and — when a password is
@@ -85,7 +101,7 @@ export async function runScriptInSession(options: RunScriptOptions): Promise<Scr
         { code: result.exitCode, output: output.slice(0, 10000) },
       )
     : serverT({ en: 'Exit code: {{code}}', fr: 'Code de sortie : {{code}}' }, { code: result.exitCode })
-  appendMessage(sessionManager, sessionId, outputContent, 'correction')
+  appendMessage(sessionManager, sessionId, outputContent, 'correction', metadata)
 
   return result
 }

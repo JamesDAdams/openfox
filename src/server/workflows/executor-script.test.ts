@@ -11,19 +11,26 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { WorkflowDefinition } from './types.js'
 import type { OrchestratorOptions } from '../runner/types.js'
 
-vi.mock('../events/index.js', () => ({
-  getEventStore: () => ({
+const { eventStoreMock } = vi.hoisted(() => ({
+  eventStoreMock: {
     append: vi.fn(),
     getLatestSeq: vi.fn(() => 0),
     getEvents: vi.fn(() => []),
     deleteEventsAfterSeq: vi.fn(),
-  }),
+  },
+}))
+
+vi.mock('../events/index.js', () => ({
+  getEventStore: () => eventStoreMock,
   getCurrentContextWindowId: vi.fn(() => undefined),
 }))
 
 vi.mock('../chat/orchestrator.js', () => ({
   runAgentTurn: vi.fn(async () => ({ returnValueResult: 'completed', returnValueContent: '' })),
-  createMessageStartEvent: vi.fn(() => ({ type: 'message.start', data: {} })),
+  createMessageStartEvent: vi.fn((id: string, role: string, content: string, options?: object) => ({
+    type: 'message.start',
+    data: { messageId: id, role, content, ...(options ?? {}) },
+  })),
   TurnMetrics: class TurnMetrics {
     start = vi.fn()
     end = vi.fn()
@@ -169,5 +176,39 @@ describe('shell step backed by a stored script', () => {
 
     expect(vi.mocked(executeShellCommand).mock.calls[0]![0]).toBe('echo inline')
     expect(vi.mocked(findScriptById)).not.toHaveBeenCalled()
+  })
+
+  it('tags the command and output messages as one script run', async () => {
+    const { options } = makeHarness()
+    vi.mocked(findScriptById).mockReturnValue({
+      metadata: { id: 'jira-setup', name: 'Jira setup' },
+      command: 'echo hi',
+    })
+    const { getEventStore } = await import('../events/index.js')
+    const append = vi.mocked(getEventStore().append)
+
+    await executeWorkflow(scriptWorkflow(), options)
+
+    const metadata = append.mock.calls
+      .map(([, event]) => (event as { data?: { metadata?: Record<string, unknown> } }).data?.metadata)
+      .filter((m) => m?.['type'] === 'script') as Array<Record<string, unknown>>
+    expect(metadata).toHaveLength(2)
+    expect(metadata[0]!['scriptRunId']).toBeTruthy()
+    expect(metadata[1]!['scriptRunId']).toBe(metadata[0]!['scriptRunId'])
+    expect(metadata[0]!['color']).toBe('#22c55e')
+  })
+
+  it('leaves an inline shell step tagged as a workflow message', async () => {
+    const { options } = makeHarness()
+    const { getEventStore } = await import('../events/index.js')
+    const append = vi.mocked(getEventStore().append)
+
+    await executeWorkflow(scriptWorkflow({ scriptId: undefined, command: 'echo inline' }), options)
+
+    const types = append.mock.calls
+      .map(([, event]) => (event as { data?: { metadata?: { type?: string } } }).data?.metadata?.type)
+      .filter(Boolean)
+    expect(types.length).toBeGreaterThan(0)
+    expect(types.every((t) => t === 'workflow')).toBe(true)
   })
 })

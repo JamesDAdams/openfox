@@ -542,6 +542,8 @@ export interface Message {
     workspaceName?: string
     skillId?: string
     skillPrompt?: string
+    /** Groups the command and output messages of one script run. */
+    scriptRunId?: string
   } // For auto-prompt messages
 }
 

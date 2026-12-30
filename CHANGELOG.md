@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.20.0 - 2026-12-30
+
+### Features
+
+- **Script runs read like sub-agent panels** — the command and output of one script (workflow shell step or manual run) now collapse into a single bordered card with the script name in the header and an Expand toggle, instead of two loose yellow system messages. Shell steps that reference a script (`scriptId`) take the script card style; inline shell commands keep the workflow prompt.
+
 ## 3.19.1 - 2026-12-30
 
 ### Bug Fixes

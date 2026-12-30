@@ -20,10 +20,9 @@ function splitFence(content: string): { text: string; code: string | null } {
 }
 
 /**
- * Renders a script run in the conversation: the resolved command (green) and
- * its output with the exit code (yellow), matching how workflow shell steps
- * appear. The fenced code block is extracted so it renders as code instead of
- * literal backticks.
+ * Renders one message of a script run: the resolved command and its output
+ * with the exit code. The fenced code block is extracted so it renders as code
+ * instead of literal backticks.
  */
 export function ScriptRunCard({ message, variant }: ScriptRunCardProps) {
   const t = useT()

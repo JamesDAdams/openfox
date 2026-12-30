@@ -961,7 +961,7 @@ export function createMessageStartEvent(
     subAgentType?: string
     isSystemGenerated?: boolean
     messageKind?: 'correction' | 'auto-prompt' | 'context-reset' | 'task-completed' | 'workflow-started' | 'command'
-    metadata?: { type: string; name: string; color: string }
+    metadata?: { type: string; name: string; color: string; scriptRunId?: string }
   },
 ): TurnEvent {
   return {

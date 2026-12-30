@@ -21,8 +21,11 @@ import { executeShellCommand } from '../workflows/shell.js'
 import { buildScriptEnv } from './env.js'
 
 function makeSessionManager() {
-  const added: { content: string; messageKind?: string; metadata?: { type: string; name: string; color: string } }[] =
-    []
+  const added: {
+    content: string
+    messageKind?: string
+    metadata?: { type: string; name: string; color: string; scriptRunId?: string }
+  }[] = []
   return {
     added,
     getEffectiveWorkdir: vi.fn(() => '/tmp/wd'),
@@ -75,6 +78,22 @@ describe('runScriptInSession', () => {
       expect(message.metadata?.type).toBe('script')
       expect(message.metadata?.color).toBe(SCRIPT_MESSAGE_COLOR)
     }
+  })
+
+  it('tags both messages with the same script run id so the feed groups them', async () => {
+    const sm = makeSessionManager()
+
+    await runScriptInSession({
+      sessionManager: sm as never,
+      sessionId: 's1',
+      script,
+      command: 'echo hi',
+      params: {},
+    })
+
+    const ids = sm.added.map((m) => m.metadata?.scriptRunId)
+    expect(ids[0]).toBeTruthy()
+    expect(ids[1]).toBe(ids[0])
   })
 
   it('shows only the resolved command, never the raw parameter list', async () => {

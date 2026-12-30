@@ -20,6 +20,7 @@ import { getToolRegistryForAgent } from '../tools/index.js'
 import { executeShellCommand } from './shell.js'
 import { buildScriptEnv } from '../scripts/env.js'
 import { loadAllScripts, findScriptById } from '../scripts/registry.js'
+import { scriptMessageMetadata } from '../scripts/run.js'
 import { getGlobalConfigDir } from '../../cli/paths.js'
 import { getRuntimeConfig } from '../runtime-config.js'
 import { serverT } from '../i18n.js'
@@ -243,6 +244,11 @@ export async function runShellChild(child: ShellChildStep, deps: RunChildDeps): 
   const timeout = child.timeout ?? 60_000
   const successCodes = child.successExitCodes ?? [0]
 
+  // A script-backed step renders like a manual script run (script card, green)
+  // instead of a raw workflow prompt; both messages share one run id.
+  const scriptMetadata = child.scriptId
+    ? scriptMessageMetadata(crypto.randomUUID(), label ?? child.scriptId)
+    : { type: 'workflow', name: 'Workflow', color: '#f59e0b' }
   const runningContent = label
     ? serverT(
         { en: 'Running ({{label}}): `{{command}}`', fr: 'Exécution ({{label}}) : `{{command}}`' },
@@ -256,7 +262,7 @@ export async function runShellChild(child: ShellChildStep, deps: RunChildDeps): 
       ...(windowOptions ?? {}),
       isSystemGenerated: true,
       messageKind: 'auto-prompt',
-      metadata: { type: 'workflow', name: 'Workflow', color: '#f59e0b' },
+      metadata: scriptMetadata,
     }),
   )
   if (onMessage) {
@@ -268,7 +274,7 @@ export async function runShellChild(child: ShellChildStep, deps: RunChildDeps): 
         timestamp: new Date().toISOString(),
         isSystemGenerated: true,
         messageKind: 'auto-prompt',
-        metadata: { type: 'workflow', name: 'Workflow', color: '#f59e0b' },
+        metadata: scriptMetadata,
       }),
     )
   }
@@ -313,6 +319,7 @@ export async function runShellChild(child: ShellChildStep, deps: RunChildDeps): 
       ...(windowOptions ?? {}),
       isSystemGenerated: true,
       messageKind: 'correction',
+      metadata: scriptMetadata,
     }),
   )
   eventStore.append(sessionId, { type: 'message.done', data: { messageId: outputMsgId } })
@@ -325,6 +332,7 @@ export async function runShellChild(child: ShellChildStep, deps: RunChildDeps): 
         timestamp: new Date().toISOString(),
         isSystemGenerated: true,
         messageKind: 'correction',
+        metadata: scriptMetadata,
       }),
     )
   }

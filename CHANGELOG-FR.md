@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.20.0 - 2026-12-30
+
+### Nouveautés
+
+- **Les exécutions de script ressemblent aux panneaux de sous-agent** — la commande et la sortie d’un script (étape shell de workflow ou lancement manuel) sont regroupées dans une seule carte encadrée, avec le nom du script en en-tête et un bouton Développer, au lieu de deux messages système jaunes séparés. Les étapes shell qui référencent un script (`scriptId`) prennent le style de la carte script ; les commandes shell en ligne gardent l’invite de workflow.
+
 ## 3.19.1 - 2026-12-30
 
 ### Corrections
