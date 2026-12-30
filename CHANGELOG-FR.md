@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.18.1 - 2026-12-30
+
+### Corrections
+
+- **Les scripts de workflow n’échouent plus sur les `${VAR}` non résolues** — un script qui lit les serveurs MCP dans un fichier JSON recevait les littéraux `${JIRA_USERNAME}` / `${JIRA_API_TOKEN}` de `.openfox/mcp.json` ; OpenFox écrit désormais les serveurs résolus de la session dans un fichier privé et pointe `OPENFOX_MCP_CONFIG` dessus (et le passe aussi aux commandes shell).
+
 ## 3.18.0 - 2026-12-29
 
 ### Nouveautés

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.18.1 - 2026-12-30
+
+### Bug Fixes
+
+- **Workflow scripts no longer fail on unresolved `${VAR}` placeholders** — a script that reads MCP servers from a JSON file got `.openfox/mcp.json`'s `${JIRA_USERNAME}` / `${JIRA_API_TOKEN}` literals; OpenFox now writes the session's resolved servers to a private file and points `OPENFOX_MCP_CONFIG` at it (and passes it to shell commands too).
+
 ## 3.18.0 - 2026-12-29
 
 ### Features
