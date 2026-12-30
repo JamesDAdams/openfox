@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.19.1 - 2026-12-30
+
+### Bug Fixes
+
+- **APM ID conflicts gone after relocation** — once APM content is moved under `.openfox/`, the package card listed every deployed skill, agent and script as an "ID conflict" with an existing project item, even though both sides were the same APM file. A project item whose bytes still match the sha256 APM recorded in the lockfile's `deployed_file_hashes` is now recognised as APM's own copy; only a same-ID file the user edited or wrote themselves raises a conflict.
+
 ## 3.19.0 - 2026-12-30
 
 ### Features

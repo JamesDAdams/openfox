@@ -265,6 +265,7 @@ interface RawLockDep {
   virtual_path?: unknown
   package_type?: unknown
   deployed_files?: unknown
+  deployed_file_hashes?: unknown
   local_path?: unknown
   source?: unknown
   marketplace_plugin_name?: unknown
@@ -281,6 +282,8 @@ export interface ParsedApmLockfile {
     packageType?: string | undefined
     host?: string | undefined
     deployedFiles: string[]
+    /** sha256 (`sha256:…`) APM recorded per deployed file, when the lockfile has them. */
+    deployedFileHashes: Record<string, string>
     localPath?: string | undefined
     marketplaceRef?: string | undefined
   }[]
@@ -437,6 +440,14 @@ export async function parseApmLockfile(lockfilePath: string): Promise<ParsedApmL
         ...(typeof d.host === 'string' ? { host: d.host } : {}),
         ...(typeof d.package_type === 'string' ? { packageType: d.package_type } : {}),
         deployedFiles: Array.isArray(d.deployed_files) ? d.deployed_files.map(String) : [],
+        deployedFileHashes:
+          d.deployed_file_hashes && typeof d.deployed_file_hashes === 'object' && !Array.isArray(d.deployed_file_hashes)
+            ? Object.fromEntries(
+                Object.entries(d.deployed_file_hashes as Record<string, unknown>).filter(
+                  (entry): entry is [string, string] => typeof entry[1] === 'string',
+                ),
+              )
+            : {},
         ...(typeof d.local_path === 'string' ? { localPath: d.local_path } : {}),
         ...(marketplaceRef ? { marketplaceRef } : {}),
       }

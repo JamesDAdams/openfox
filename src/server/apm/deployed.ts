@@ -59,6 +59,22 @@ async function collectScope(lockfilePath: string, bases: string[], out: ApmDeplo
 }
 
 /**
+ * sha256 digests APM recorded for the files it deployed in a project lockfile.
+ * After relocation the APM copies live under `.openfox/`, so a project item is
+ * APM's own copy when its bytes still match one of these digests.
+ */
+export async function readApmDeployedHashes(options: { workdir?: string | undefined } = {}): Promise<Set<string>> {
+  const out = new Set<string>()
+  const workdir = options.workdir?.trim()
+  if (!workdir) return out
+  const lockfile = await parseApmLockfile(join(workdir, 'apm.lock.yaml'))
+  for (const dep of lockfile?.dependencies ?? []) {
+    for (const hash of Object.values(dep.deployedFileHashes)) out.add(hash)
+  }
+  return out
+}
+
+/**
  * What APM deployed for a scope: IDs (used for the badge, so a skill/agent copy
  * is still recognised as APM-provided) and absolute paths (used to tell an
  * APM-deployed file from a pre-existing user one when resolving conflicts).

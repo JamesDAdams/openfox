@@ -240,4 +240,57 @@ describe('detectApmConflicts', () => {
     setApmMcpServersProvider(() => [{ name: 'jira', source: 'apm' }])
     expect(await detect({ skills: [], agents: [], workflows: [], mcpServers: ['jira'] })).toEqual([])
   })
+
+  it('does not report a relocated APM copy as an existing project item', async () => {
+    const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises')
+    const { join } = await import('node:path')
+    const { tmpdir } = await import('node:os')
+    const { createHash } = await import('node:crypto')
+    const dir = await mkdtemp(join(tmpdir(), 'apm-conflicts-relocated-test-'))
+    const sha = (body: string): string => `sha256:${createHash('sha256').update(body).digest('hex')}`
+    const write = async (rel: string, body: string): Promise<void> => {
+      const file = join(dir, rel)
+      await mkdir(join(file, '..'), { recursive: true })
+      await writeFile(file, body)
+    }
+    try {
+      const skillBody = '---\nname: gtec-testing\ndescription: d\n---\n\nPrompt.\n'
+      // What relocation leaves on disk: the APM copies, moved under .openfox/.
+      await write('.openfox/skills/gtec-testing/SKILL.md', skillBody)
+      await writeFile(
+        join(dir, 'apm.lock.yaml'),
+        [
+          'lockfile_version: "1"',
+          'dependencies:',
+          '  - repo_url: acme/common',
+          '    name: common',
+          '    deployed_files:',
+          '      - .agents/skills/gtec-testing/SKILL.md',
+          '    deployed_file_hashes:',
+          `      .agents/skills/gtec-testing/SKILL.md: ${sha(skillBody)}`,
+        ].join('\n'),
+      )
+
+      const { setApmMcpServersProvider, detectApmConflicts: detect } = await import('./conflicts.js')
+      setApmMcpServersProvider(() => [])
+      expect(
+        await detect({ skills: ['gtec-testing'], agents: [], workflows: [], mcpServers: [], workdir: dir }),
+      ).toEqual([])
+
+      // A user file with that ID (different bytes) is a real conflict.
+      await write('.openfox/skills/gtec-testing/SKILL.md', `${skillBody}Mine.\n`)
+      const conflicts = await detect({
+        skills: ['gtec-testing'],
+        agents: [],
+        workflows: [],
+        mcpServers: [],
+        workdir: dir,
+      })
+      expect(conflicts).toEqual([
+        expect.objectContaining({ kind: 'skill', apmId: 'gtec-testing', existingSource: 'project-openfox' }),
+      ])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 })

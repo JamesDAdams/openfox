@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.19.1 - 2026-12-30
+
+### Corrections
+
+- **Plus de faux conflits d’ID APM après la relocalisation** — une fois le contenu APM déplacé sous `.openfox/`, la carte du paquet listait chaque compétence, agent et script déployé comme un « conflit d’identifiants » avec un élément du projet existant, alors que les deux côtés étaient le même fichier APM. Un élément de projet dont les octets correspondent encore au sha256 inscrit par APM dans `deployed_file_hashes` du lockfile est désormais reconnu comme la copie APM elle-même ; seul un fichier de même ID modifié ou écrit par l’utilisateur déclenche un conflit.
+
 ## 3.19.0 - 2026-12-30
 
 ### Nouveautés
