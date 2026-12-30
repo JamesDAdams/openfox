@@ -22,6 +22,8 @@ vi.mock('../db/settings.js', () => {
 import { readApmDeployedIds } from './deployed.js'
 import { loadAllSkills } from '../skills/registry.js'
 import { loadProjectAgents, saveAgent } from '../agents/registry.js'
+import { loadAllCommands } from '../commands/registry.js'
+import { loadAllScripts } from '../scripts/registry.js'
 
 let tempDir: string
 
@@ -128,6 +130,48 @@ describe('APM origin tagging', () => {
 
     const raw = await readFile(join(configDir, 'agents', 'auditor.agent.md'), 'utf-8')
     expect(raw).not.toContain('apm:')
+  })
+
+  it('tags commands deployed by APM, in prompt or command folders', async () => {
+    const configDir = join(tempDir, 'config')
+    const projectDir = join(tempDir, 'project')
+    await writeLockfile(projectDir, ['.github/prompts/git-status-all.prompt.md'])
+    await mkdir(join(projectDir, '.openfox', 'commands'), { recursive: true })
+    await writeFile(
+      join(projectDir, '.openfox', 'commands', 'git-status-all.command.md'),
+      '---\nid: git-status-all\nname: Git Status All\n---\n\nRun git status.\n',
+    )
+    await writeFile(
+      join(projectDir, '.openfox', 'commands', 'hand-written.command.md'),
+      '---\nid: hand-written\nname: Hand written\n---\n\nMine.\n',
+    )
+
+    const commands = await loadAllCommands(configDir, projectDir)
+    const byId = new Map(commands.map((command) => [command.metadata.id, command]))
+
+    expect(byId.get('git-status-all')?.metadata.apm).toBe(true)
+    expect(byId.get('hand-written')?.metadata.apm).toBeUndefined()
+  })
+
+  it('tags scripts deployed by APM', async () => {
+    const configDir = join(tempDir, 'config')
+    const projectDir = join(tempDir, 'project')
+    await writeLockfile(projectDir, ['.openfox/scripts/jira-setup.script.md'])
+    await mkdir(join(projectDir, '.openfox', 'scripts'), { recursive: true })
+    await writeFile(
+      join(projectDir, '.openfox', 'scripts', 'jira-setup.script.md'),
+      '---\nid: jira-setup\nname: Jira setup\n---\necho jira\n',
+    )
+    await writeFile(
+      join(projectDir, '.openfox', 'scripts', 'mine.script.md'),
+      '---\nid: mine\nname: Mine\n---\necho mine\n',
+    )
+
+    const scripts = await loadAllScripts(configDir, projectDir)
+    const byId = new Map(scripts.map((script) => [script.metadata.id, script]))
+
+    expect(byId.get('jira-setup')?.metadata.apm).toBe(true)
+    expect(byId.get('mine')?.metadata.apm).toBeUndefined()
   })
 })
 

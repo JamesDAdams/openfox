@@ -140,7 +140,7 @@ describe('parseApmLockfile', () => {
 })
 
 describe('classifyDeployedFiles', () => {
-  it('classifies skills, agents and workflows regardless of target folder', () => {
+  it('classifies skills, agents, workflows, commands and scripts regardless of target folder', () => {
     expect(
       classifyDeployedFiles([
         '.agents/skills/hello/SKILL.md',
@@ -149,12 +149,17 @@ describe('classifyDeployedFiles', () => {
         '.github/agents/reviewer.agent.md',
         '.claude/agents/debugger.md',
         '.claude/workflows/deploy.workflow.json',
+        '.github/prompts/release-notes.prompt.md',
+        '.claude/commands/git-status-all.md',
+        '.openfox/scripts/jira-setup.script.md',
         'README.md',
       ]),
     ).toEqual({
       skills: ['hello', 'review'],
       agents: ['debugger', 'reviewer', 'tester'],
       workflows: ['deploy'],
+      commands: ['git-status-all', 'release-notes'],
+      scripts: ['jira-setup'],
     })
   })
 })

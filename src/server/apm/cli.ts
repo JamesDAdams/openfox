@@ -473,10 +473,20 @@ export async function parseApmLockfile(lockfilePath: string): Promise<ParsedApmL
   }
 }
 
-export function classifyDeployedFiles(files: string[]): { skills: string[]; agents: string[]; workflows: string[] } {
+export interface ClassifiedDeployedFiles {
+  skills: string[]
+  agents: string[]
+  workflows: string[]
+  commands: string[]
+  scripts: string[]
+}
+
+export function classifyDeployedFiles(files: string[]): ClassifiedDeployedFiles {
   const skills = new Set<string>()
   const agents = new Set<string>()
   const workflows = new Set<string>()
+  const commands = new Set<string>()
+  const scripts = new Set<string>()
   for (const filePath of files) {
     const normalized = filePath.replace(/\\/g, '/')
     const skillMatch = normalized.match(/(?:^|\/)skills\/([^/]+)\/SKILL\.md$/)
@@ -489,6 +499,16 @@ export function classifyDeployedFiles(files: string[]): { skills: string[]; agen
       workflows.add(workflowMatch[1])
       continue
     }
+    const commandMatch = normalized.match(/(?:^|\/)(?:commands?|prompts?)\/([^/]+?)(?:\.(?:command|prompt))?\.md$/)
+    if (commandMatch?.[1]) {
+      commands.add(commandMatch[1])
+      continue
+    }
+    const scriptMatch = normalized.match(/(?:^|\/)scripts?\/([^/]+?)(?:\.script)?\.md$/)
+    if (scriptMatch?.[1]) {
+      scripts.add(scriptMatch[1])
+      continue
+    }
     const agentMatch = normalized.match(/(?:^|\/)agents\/([^/]+?)(?:\.agent)?\.md$/)
     if (agentMatch?.[1]) {
       agents.add(agentMatch[1])
@@ -498,6 +518,8 @@ export function classifyDeployedFiles(files: string[]): { skills: string[]; agen
     skills: Array.from(skills).sort(),
     agents: Array.from(agents).sort(),
     workflows: Array.from(workflows).sort(),
+    commands: Array.from(commands).sort(),
+    scripts: Array.from(scripts).sort(),
   }
 }
 
@@ -1029,11 +1051,11 @@ export async function updateApmPackages(
 
 function depDisabled(
   disabledKeys: Set<string>,
-  classified: { skills: string[]; agents: string[]; workflows: string[] },
+  classified: ClassifiedDeployedFiles,
   mcpServers: string[],
 ): { disabled?: string[] } {
   const keys: string[] = []
-  const add = (kind: 'skill' | 'agent' | 'workflow' | 'mcp', ids: string[]) => {
+  const add = (kind: 'skill' | 'agent' | 'workflow' | 'command' | 'script' | 'mcp', ids: string[]) => {
     for (const id of ids) {
       const key = apmItemKey(kind, id)
       if (disabledKeys.has(key)) keys.push(key)
@@ -1042,6 +1064,8 @@ function depDisabled(
   add('skill', classified.skills)
   add('agent', classified.agents)
   add('workflow', classified.workflows)
+  add('command', classified.commands)
+  add('script', classified.scripts)
   add('mcp', mcpServers)
   return keys.length > 0 ? { disabled: keys } : {}
 }
@@ -1101,6 +1125,8 @@ export async function getApmStatus(scope: ApmScope, workdir?: string): Promise<A
   const allSkills = new Set<string>()
   const allAgents = new Set<string>()
   const allWorkflows = new Set<string>()
+  const allCommands = new Set<string>()
+  const allScripts = new Set<string>()
 
   for (const declared of manifest?.dependencies ?? []) {
     const locked = lockedByRepo.get(declared.repoKey) ?? lockedByRepo.get(declared.raw)
@@ -1113,6 +1139,8 @@ export async function getApmStatus(scope: ApmScope, workdir?: string): Promise<A
     for (const s of classified.skills) allSkills.add(s)
     for (const a of classified.agents) allAgents.add(a)
     for (const w of classified.workflows) allWorkflows.add(w)
+    for (const c of classified.commands) allCommands.add(c)
+    for (const s of classified.scripts) allScripts.add(s)
 
     const depMcpServers = Object.entries(lockfile?.mcpConfigProvenance ?? {})
       .filter(([, prov]) => {
@@ -1144,6 +1172,8 @@ export async function getApmStatus(scope: ApmScope, workdir?: string): Promise<A
       skills: classified.skills,
       agents: classified.agents,
       workflows: classified.workflows,
+      commands: classified.commands,
+      scripts: classified.scripts,
       mcpServers: depMcpServers,
       deployedFiles,
       ...(status ? { status: status.status, updateAvailable: status.status === 'outdated' } : {}),
@@ -1160,6 +1190,8 @@ export async function getApmStatus(scope: ApmScope, workdir?: string): Promise<A
     for (const s of classified.skills) allSkills.add(s)
     for (const a of classified.agents) allAgents.add(a)
     for (const w of classified.workflows) allWorkflows.add(w)
+    for (const c of classified.commands) allCommands.add(c)
+    for (const s of classified.scripts) allScripts.add(s)
     const outdated = outdatedByKey.get(key) ?? outdatedByKey.get(locked.repoUrl)
     dependencies.push({
       ref: locked.marketplaceRef ?? locked.repoUrl,
@@ -1172,6 +1204,8 @@ export async function getApmStatus(scope: ApmScope, workdir?: string): Promise<A
       skills: classified.skills,
       agents: classified.agents,
       workflows: classified.workflows,
+      commands: classified.commands,
+      scripts: classified.scripts,
       mcpServers: [],
       deployedFiles: locked.deployedFiles,
       ...(outdated ? { status: outdated.status, updateAvailable: outdated.status === 'outdated' } : {}),
@@ -1189,6 +1223,8 @@ export async function getApmStatus(scope: ApmScope, workdir?: string): Promise<A
         skills: dep.skills,
         agents: dep.agents,
         workflows: dep.workflows,
+        commands: dep.commands,
+        scripts: dep.scripts,
         mcpServers: dep.mcpServers,
         workdir,
       })
@@ -1215,6 +1251,8 @@ export async function getApmStatus(scope: ApmScope, workdir?: string): Promise<A
     skills: Array.from(allSkills).sort(),
     agents: Array.from(allAgents).sort(),
     workflows: Array.from(allWorkflows).sort(),
+    commands: Array.from(allCommands).sort(),
+    scripts: Array.from(allScripts).sort(),
     mcpServers,
     outdatedCount,
     ...(cached?.error ? { error: cached.error } : {}),

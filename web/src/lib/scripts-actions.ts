@@ -15,6 +15,8 @@ export interface ScriptInfo {
    * from the command's `{{placeholders}}`.
    */
   inputs?: WorkflowParameter[]
+  /** Deployed by the APM CLI. */
+  apm?: boolean
 }
 
 export interface ScriptFull {

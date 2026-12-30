@@ -12,6 +12,8 @@ export interface CommandMetadata {
   parameters?: CommandParameter[]
   /** Set when the command is contributed by a plugin (its package name). */
   pluginId?: string
+  /** Derived on load: this command file was deployed by APM. */
+  apm?: boolean
 }
 
 export interface CommandDefinition {

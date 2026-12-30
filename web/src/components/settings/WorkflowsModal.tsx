@@ -50,6 +50,8 @@ interface WorkflowsModalProps {
   initialEditId?: string | null
   /** Project root workdir this modal was opened from — scopes project workflows shown and saved. */
   projectDir?: string
+  /** Render the workflow list inline instead of inside a modal (Customizations page). */
+  embedded?: boolean
 }
 
 function toSlug(name: string): string {
@@ -72,7 +74,7 @@ const selectClass =
 
 const DEFAULT_STEPS: WorkflowStep[] = []
 
-export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: WorkflowsModalProps) {
+export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir, embedded = false }: WorkflowsModalProps) {
   const t = useT()
   const locale = useLocaleStore((state) => state.locale)
   const { data: workflowsData, loading } = useResource(workflowsResource, projectDir)
@@ -1035,68 +1037,81 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
     )
   }
 
-  return (
-    <Modal isOpen={isOpen} onClose={onClose} title={t({ en: 'Workflows', fr: 'Workflows' })} size="lg">
-      <CRUDListHeader
-        description={t({
-          en: 'Workflows define multi-step agentic processes with branching transitions.',
-          fr: 'Les workflows définissent des processus agentiques en plusieurs étapes avec des transitions conditionnelles.',
-        })}
-        onNew={handleNew}
-        loading={loading}
-        hasItems={defaults.length > 0 || userItems.length > 0 || projectItems.length > 0}
-      >
-        <div className="space-y-4">
-          <WorkflowListSection
-            title={t({ en: 'Built-in', fr: 'Intégrés' })}
-            items={defaults}
-            renderActions={(wf) => (
-              <>
-                <EditButton onClick={() => handleView(wf.id, 'builtin')}>
-                  <EyeIcon />
-                </EditButton>
-                <DuplicateIcon onClick={() => handleDuplicate(wf.id)} />
-              </>
-            )}
-          />
-          <WorkflowListSection
-            title={t({ en: 'Custom', fr: 'Personnalisés' })}
-            items={userItems}
-            renderActions={(wf) => (
-              <>
-                <EditButton onClick={() => handleEdit(wf.id, 'user')}>
-                  <span className="text-[10px]">{t({ en: 'Edit', fr: 'Modifier' })}</span>
-                </EditButton>
-                <DuplicateIcon onClick={() => handleDuplicate(wf.id, 'user')} />
-                {isConfirming(`user:${wf.id}`, 'delete') ? (
-                  <ConfirmButton onConfirm={() => handleDelete(wf.id, 'user')} onCancel={clearConfirm} />
-                ) : (
-                  <DeleteIcon onClick={() => requestDelete(`user:${wf.id}`)} />
-                )}
-              </>
-            )}
-          />
-          {projectItems.length > 0 && (
+  const listBody = (
+    <CRUDListHeader
+      description={t({
+        en: 'Workflows define multi-step agentic processes with branching transitions.',
+        fr: 'Les workflows définissent des processus agentiques en plusieurs étapes avec des transitions conditionnelles.',
+      })}
+      onNew={handleNew}
+      loading={loading}
+      hasItems={defaults.length > 0 || userItems.length > 0 || projectItems.length > 0}
+    >
+      <div className="space-y-4">
+        {(() => {
+          const sections = [
+            {
+              key: 'project',
+              title: embedded ? t({ en: 'Workspace', fr: 'Espace de travail' }) : t({ en: 'Project', fr: 'Projet' }),
+              scope: 'project' as WorkflowScope,
+              items: projectItems,
+            },
+            {
+              key: 'user',
+              title: embedded ? t({ en: 'User', fr: 'Utilisateur' }) : t({ en: 'Custom', fr: 'Personnalisés' }),
+              scope: 'user' as WorkflowScope,
+              items: userItems,
+            },
+            {
+              key: 'builtin',
+              title: t({ en: 'Built-in', fr: 'Intégrés' }),
+              scope: 'builtin' as WorkflowScope,
+              items: defaults,
+            },
+          ]
+          return (embedded ? sections : [sections[2]!, sections[1]!, sections[0]!]).map((section) => (
             <WorkflowListSection
-              title={t({ en: 'Project', fr: 'Projet' })}
-              items={projectItems}
-              renderActions={(wf) => (
-                <>
-                  <EditButton onClick={() => handleEdit(wf.id, 'project')}>
-                    <span className="text-[10px]">{t({ en: 'Edit', fr: 'Modifier' })}</span>
-                  </EditButton>
-                  <DuplicateIcon onClick={() => handleDuplicate(wf.id, 'project')} />
-                  {isConfirming(`project:${wf.id}`, 'delete') ? (
-                    <ConfirmButton onConfirm={() => handleDelete(wf.id, 'project')} onCancel={clearConfirm} />
-                  ) : (
-                    <DeleteIcon onClick={() => requestDelete(`project:${wf.id}`)} />
-                  )}
-                </>
-              )}
+              key={section.key}
+              title={section.title}
+              items={section.items}
+              renderActions={(wf) =>
+                section.scope === 'builtin' ? (
+                  <>
+                    <EditButton onClick={() => handleView(wf.id, 'builtin')}>
+                      <EyeIcon />
+                    </EditButton>
+                    <DuplicateIcon onClick={() => handleDuplicate(wf.id)} />
+                  </>
+                ) : (
+                  <>
+                    <EditButton onClick={() => handleEdit(wf.id, section.scope)}>
+                      <span className="text-[10px]">{t({ en: 'Edit', fr: 'Modifier' })}</span>
+                    </EditButton>
+                    <DuplicateIcon onClick={() => handleDuplicate(wf.id, section.scope)} />
+                    {isConfirming(`${section.scope}:${wf.id}`, 'delete') ? (
+                      <ConfirmButton onConfirm={() => handleDelete(wf.id, section.scope)} onCancel={clearConfirm} />
+                    ) : (
+                      <DeleteIcon onClick={() => requestDelete(`${section.scope}:${wf.id}`)} />
+                    )}
+                  </>
+                )
+              }
             />
-          )}
-        </div>
-      </CRUDListHeader>
-    </Modal>
+          ))
+        })()}
+      </div>
+    </CRUDListHeader>
+  )
+
+  return (
+    <>
+      {embedded ? (
+        listBody
+      ) : (
+        <Modal isOpen={isOpen} onClose={onClose} title={t({ en: 'Workflows', fr: 'Workflows' })} size="lg">
+          {listBody}
+        </Modal>
+      )}
+    </>
   )
 }

@@ -12,6 +12,9 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import matter from 'gray-matter'
 import { pathExists, loadItemsFromDir, saveItemToDir, deleteItemFromDir } from '../shared/item-loader.js'
+import { readApmDeployedIds } from '../apm/deployed.js'
+import { readApmDisabledSet } from '../apm/resolve.js'
+import { apmItemKey } from '../../shared/apm.js'
 import type { ScriptDefinition } from './types.js'
 
 const __bundleDir = dirname(fileURLToPath(import.meta.url))
@@ -43,12 +46,32 @@ export async function loadDefaultScripts(): Promise<ScriptDefinition[]> {
   return loadScriptsFromDir(DEFAULTS_DIR_ALT)
 }
 
+/** Tag scripts whose id APM deployed. */
+function markApmScripts(
+  scripts: ScriptDefinition[],
+  deployedIds: Set<string>,
+  disabled: Set<string> = new Set(),
+): ScriptDefinition[] {
+  if (deployedIds.size === 0) return scripts
+  return scripts
+    .filter((script) => !disabled.has(apmItemKey('script', script.metadata.id)))
+    .map((script) =>
+      deployedIds.has(script.metadata.id) ? { ...script, metadata: { ...script.metadata, apm: true } } : script,
+    )
+}
+
 export async function loadUserScripts(configDir: string): Promise<ScriptDefinition[]> {
-  return loadScriptsFromDir(getScriptsDir(configDir))
+  const scripts = await loadScriptsFromDir(getScriptsDir(configDir))
+  return markApmScripts(scripts, (await readApmDeployedIds()).scripts, readApmDisabledSet())
 }
 
 export async function loadProjectScripts(projectDir: string): Promise<ScriptDefinition[]> {
-  return loadScriptsFromDir(getProjectScriptsDir(projectDir))
+  const scripts = await loadScriptsFromDir(getProjectScriptsDir(projectDir))
+  return markApmScripts(
+    scripts,
+    (await readApmDeployedIds({ workdir: projectDir })).scripts,
+    readApmDisabledSet(projectDir),
+  )
 }
 
 export async function loadAllScripts(configDir: string, projectDir?: string): Promise<ScriptDefinition[]> {

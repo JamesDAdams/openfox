@@ -12,6 +12,9 @@ import {
   instructionsResource,
   agentToolsResource,
   pluginRegistryResource,
+  commandsResource,
+  workflowsResource,
+  scriptsResource,
 } from '../../lib/resources'
 
 const authFetchMock = vi.fn(async (_url: string, _options?: RequestInit) => ({ ok: true, json: async () => ({}) }))
@@ -155,8 +158,69 @@ describe('CustomizationsModal', () => {
     expect(screen.getByTestId('customizations-tab-instructions')).toBeTruthy()
     expect(screen.getByTestId('customizations-tab-agents')).toBeTruthy()
     expect(screen.getByTestId('customizations-tab-hooks')).toBeTruthy()
+    expect(screen.getByTestId('customizations-tab-commands')).toBeTruthy()
+    expect(screen.getByTestId('customizations-tab-workflows')).toBeTruthy()
+    expect(screen.getByTestId('customizations-tab-scripts')).toBeTruthy()
     expect(screen.getByTestId('customizations-tab-tools')).toBeTruthy()
     expect(screen.queryByTestId('customizations-tab-migrations')).toBeNull()
+  })
+
+  it('groups commands by Workspace and User, tagging plugin commands', () => {
+    commandsResource.write(
+      {
+        defaults: [],
+        userItems: [{ id: 'git-status-all', name: 'Git Status All', pluginId: 'openfox-git' }],
+        projectItems: [{ id: 'release', name: 'Release NPM' }],
+      },
+      '/tmp/proj',
+    )
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="commands" />)
+    expect(screen.getAllByText('Workspace').length).toBeGreaterThan(1)
+    expect(screen.getByText('User')).toBeTruthy()
+    expect(screen.getByText('Release NPM')).toBeTruthy()
+    expect(screen.getByText('Git Status All')).toBeTruthy()
+    expect(screen.getByText('Plugin')).toBeTruthy()
+  })
+
+  it('groups workflows by Workspace and User and shows the APM badge', () => {
+    workflowsResource.write(
+      {
+        defaults: [],
+        userItems: [
+          {
+            id: 'k8s-audit',
+            name: 'Kubernetes Audit',
+            description: 'Inspect pods',
+            version: '1',
+            scope: 'user',
+            apm: true,
+          },
+        ],
+        projectItems: [
+          { id: 'local', name: 'Local Flow', description: 'Project flow', version: '1', scope: 'project' },
+        ],
+        activeWorkflowId: 'default',
+      },
+      '/tmp/proj',
+    )
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="workflows" />)
+    expect(screen.getByText('Local Flow')).toBeTruthy()
+    expect(screen.getByText('Kubernetes Audit')).toBeTruthy()
+    expect(screen.getAllByText('APM').length).toBeGreaterThan(1)
+  })
+
+  it('groups scripts by Workspace and User', () => {
+    scriptsResource.write(
+      {
+        defaults: [],
+        userItems: [{ id: 'jira-setup', name: 'Jira Setup', description: 'Sets up Jira' }],
+        projectItems: [{ id: 'build', name: 'Build', description: 'Builds the app' }],
+      },
+      '/tmp/proj',
+    )
+    render(<CustomizationsModal isOpen onClose={vi.fn()} workdir="/tmp/proj" initialPage="scripts" />)
+    expect(screen.getByText('Build')).toBeTruthy()
+    expect(screen.getByText('Jira Setup')).toBeTruthy()
   })
 
   it('has two MCP tabs: project config and current conversation', () => {

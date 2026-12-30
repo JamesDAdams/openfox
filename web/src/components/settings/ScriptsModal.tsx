@@ -23,11 +23,11 @@ import {
   DuplicateIcon,
   DestinationSelector,
   NameIdFields,
-  CRUDListScaffold,
-  ItemsHeader,
   useCRUDForm,
 } from './crud-kit'
 import { CRUDEditModal } from './CRUDEditModal'
+import { CrudListBody } from './CrudListBody'
+import { ApmBadge } from './ApmBadge'
 import { useT } from '../../hooks/useT'
 
 interface ScriptsModalProps {
@@ -38,6 +38,8 @@ interface ScriptsModalProps {
   projectDir?: string
   /** Session whose conversation receives the run output. Omit to run silently. */
   sessionId?: string
+  /** Render the script list inline instead of inside a modal (Customizations page). */
+  embedded?: boolean
 }
 
 type ScriptFormData = {
@@ -70,7 +72,14 @@ function toScript(full: ScriptFull): ScriptFormData {
   }
 }
 
-export function ScriptsModal({ isOpen, onClose, initialEditId, projectDir, sessionId }: ScriptsModalProps) {
+export function ScriptsModal({
+  isOpen,
+  onClose,
+  initialEditId,
+  projectDir,
+  sessionId,
+  embedded = false,
+}: ScriptsModalProps) {
   const t = useT()
   const { data: scriptsData, loading } = useResource(scriptsResource, projectDir)
   const defaults = scriptsData?.defaults ?? []
@@ -241,7 +250,10 @@ export function ScriptsModal({ isOpen, onClose, initialEditId, projectDir, sessi
         className="flex items-center justify-between p-3 rounded border border-border bg-bg-tertiary"
       >
         <div className="min-w-0 flex-1 mr-3">
-          <div className="text-text-primary text-sm font-medium">{script.name}</div>
+          <div className="flex items-center gap-2">
+            <span className="text-text-primary text-sm font-medium">{script.name}</span>
+            {script.apm ? <ApmBadge /> : null}
+          </div>
           {script.description && <div className="text-text-muted text-xs truncate">{script.description}</div>}
         </div>
         <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -347,44 +359,48 @@ export function ScriptsModal({ isOpen, onClose, initialEditId, projectDir, sessi
     )
   }
 
+  const listBody = (
+    <CrudListBody
+      embedded={embedded}
+      description={t({
+        en: 'Scripts are reusable shell commands you can launch without any LLM call.',
+        fr: 'Les scripts sont des commandes shell réutilisables, lançables sans aucun appel LLM.',
+      })}
+      onNew={handleNew}
+      loading={loading}
+      loadingLabel={t({ en: 'Loading scripts...', fr: 'Chargement des scripts...' })}
+      emptyLabel={t({ en: 'No scripts created yet.', fr: 'Aucun script créé pour l’instant.' })}
+      defaults={defaults}
+      userItems={userItems}
+      projectItems={projectItems}
+      renderItems={renderScriptItems}
+      builtInLabel={t({ en: 'Built-in', fr: 'Intégrés' })}
+    />
+  )
+
+  const runModal = pendingRun && (
+    <ScriptParamModal
+      scriptName={pendingRun.name}
+      parameters={pendingRun.parameters}
+      onCancel={() => setPendingRun(null)}
+      onConfirm={(params) => {
+        const script = { id: pendingRun.id, name: pendingRun.name } as ScriptInfo
+        setPendingRun(null)
+        void handleRun(script, params)
+      }}
+    />
+  )
+
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={t({ en: 'Scripts', fr: 'Scripts' })} size="lg">
-      <CRUDListScaffold
-        description={t({
-          en: 'Scripts are reusable shell commands you can launch without any LLM call.',
-          fr: 'Les scripts sont des commandes shell réutilisables, lançables sans aucun appel LLM.',
-        })}
-        onNew={handleNew}
-        loading={loading}
-        hasItems={defaults.length > 0 || userItems.length > 0 || projectItems.length > 0}
-        loadingLabel={t({ en: 'Loading scripts...', fr: 'Chargement des scripts...' })}
-        emptyLabel={t({ en: 'No scripts created yet.', fr: 'Aucun script créé pour l’instant.' })}
-      >
-        {defaults.length > 0 && (
-          <ItemsHeader label={t({ en: 'Built-in', fr: 'Intégrés' })}>{renderScriptItems(defaults)}</ItemsHeader>
-        )}
-
-        {userItems.length > 0 && <ItemsHeader>{renderScriptItems(userItems)}</ItemsHeader>}
-
-        {projectItems.length > 0 && (
-          <div className="mt-4">
-            <ItemsHeader label={t({ en: 'Project', fr: 'Projet' })}>{renderScriptItems(projectItems)}</ItemsHeader>
-          </div>
-        )}
-      </CRUDListScaffold>
-
-      {pendingRun && (
-        <ScriptParamModal
-          scriptName={pendingRun.name}
-          parameters={pendingRun.parameters}
-          onCancel={() => setPendingRun(null)}
-          onConfirm={(params) => {
-            const script = { id: pendingRun.id, name: pendingRun.name } as ScriptInfo
-            setPendingRun(null)
-            void handleRun(script, params)
-          }}
-        />
+    <>
+      {embedded ? (
+        listBody
+      ) : (
+        <Modal isOpen={isOpen} onClose={onClose} title={t({ en: 'Scripts', fr: 'Scripts' })} size="lg">
+          {listBody}
+        </Modal>
       )}
-    </Modal>
+      {runModal}
+    </>
   )
 }

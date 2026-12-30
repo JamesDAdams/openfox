@@ -29,7 +29,16 @@ export function readApmDisabledSet(workdir?: string): Set<string> {
 }
 
 function deployedIdSet(deployed: ApmDeployedScope, kind: Exclude<ApmItemKind, 'mcp'>): Set<string> {
-  const key = kind === 'skill' ? 'skills' : kind === 'agent' ? 'agents' : 'workflows'
+  const key =
+    kind === 'skill'
+      ? 'skills'
+      : kind === 'agent'
+        ? 'agents'
+        : kind === 'workflow'
+          ? 'workflows'
+          : kind === 'command'
+            ? 'commands'
+            : 'scripts'
   return deployed.ids[key]
 }
 

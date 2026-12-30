@@ -20,6 +20,8 @@ export interface ScriptMetadata {
    * (select / boolean / textarea / number) with defaults and options.
    */
   inputs?: WorkflowParameter[]
+  /** Derived on load: this script file was deployed by APM. */
+  apm?: boolean
 }
 
 export interface ScriptDefinition {

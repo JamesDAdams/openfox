@@ -27,6 +27,9 @@ import { toggleSkill, updateSkill, type SkillFull, type SkillInfo } from '../../
 import { setPluginEnabled, installPlugin } from '../../lib/plugin-actions'
 import { openSettings, type Tab as SettingsTab } from '../settings/GlobalSettingsModal'
 import { AgentsModal } from '../settings/AgentsModal'
+import { CommandsModal } from '../settings/CommandsModal'
+import { WorkflowsModal } from '../settings/WorkflowsModal'
+import { ScriptsModal } from '../settings/ScriptsModal'
 import { SkillEditModal, type SkillEditValues } from '../settings/SkillEditModal'
 import { AutoSkillsList } from '../settings/AutoSkillsList'
 import { McpOAuthPanel } from '../settings/tabs/ToolsTab'
@@ -948,6 +951,33 @@ export function AgentsPage({ workdir, onClose }: PageProps) {
   )
 }
 
+// ── Commands / Workflows / Scripts ──────────────────────────────────────────
+
+export function CommandsPage({ workdir, onClose }: PageProps) {
+  return (
+    <div>
+      <CommandsModal isOpen onClose={onClose} projectDir={workdir} embedded />
+    </div>
+  )
+}
+
+export function WorkflowsPage({ workdir, onClose }: PageProps) {
+  return (
+    <div>
+      <WorkflowsModal isOpen onClose={onClose} projectDir={workdir} embedded />
+    </div>
+  )
+}
+
+export function ScriptsPage({ workdir, onClose }: PageProps) {
+  const sessionId = useSessionScope()
+  return (
+    <div>
+      <ScriptsModal isOpen onClose={onClose} projectDir={workdir} sessionId={sessionId ?? undefined} embedded />
+    </div>
+  )
+}
+
 // ── Hooks (placeholder) ─────────────────────────────────────────────────────
 
 export function HooksPage({ onClose }: PageProps) {
@@ -1414,6 +1444,12 @@ export function CustomizationsPageContent({
       return <AgentsPage {...props} />
     case 'hooks':
       return <HooksPage {...props} />
+    case 'commands':
+      return <CommandsPage {...props} />
+    case 'workflows':
+      return <WorkflowsPage {...props} />
+    case 'scripts':
+      return <ScriptsPage {...props} />
     case 'tools':
       return <ToolsPage {...props} />
     case 'workspace':

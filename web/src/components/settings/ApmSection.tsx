@@ -104,6 +104,8 @@ export function ApmSection({ scope, workdir }: ApmSectionProps) {
       { kind: 'skill' as const, label: t({ en: 'Skills', fr: 'Compétences' }), ids: dep.skills },
       { kind: 'agent' as const, label: t({ en: 'Agents', fr: 'Agents' }), ids: dep.agents },
       { kind: 'workflow' as const, label: t({ en: 'Workflows', fr: 'Workflows' }), ids: dep.workflows ?? [] },
+      { kind: 'command' as const, label: t({ en: 'Commands', fr: 'Commandes' }), ids: dep.commands ?? [] },
+      { kind: 'script' as const, label: t({ en: 'Scripts', fr: 'Scripts' }), ids: dep.scripts ?? [] },
       { kind: 'mcp' as const, label: t({ en: 'MCP servers', fr: 'Serveurs MCP' }), ids: dep.mcpServers },
     ].filter((group) => group.ids.length > 0)
     if (groups.length === 0) return null
@@ -361,6 +363,22 @@ export function ApmSection({ scope, workdir }: ApmSectionProps) {
                         <span>
                           {t({ en: '{{count}} agent(s)', fr: '{{count}} agent(s)' }, { count: dep.agents.length })}
                         </span>
+                        {(dep.commands ?? []).length > 0 ? (
+                          <span>
+                            {t(
+                              { en: '{{count}} command(s)', fr: '{{count}} commande(s)' },
+                              { count: (dep.commands ?? []).length },
+                            )}
+                          </span>
+                        ) : null}
+                        {(dep.scripts ?? []).length > 0 ? (
+                          <span>
+                            {t(
+                              { en: '{{count}} script(s)', fr: '{{count}} script(s)' },
+                              { count: (dep.scripts ?? []).length },
+                            )}
+                          </span>
+                        ) : null}
                         <span>
                           {t(
                             { en: '{{count}} MCP server(s)', fr: '{{count}} serveur(s) MCP' },

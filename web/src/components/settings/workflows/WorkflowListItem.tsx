@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useT } from '../../../hooks/useT'
+import { ApmBadge } from '../ApmBadge'
 
 interface WorkflowListItemProps {
   name: string
@@ -7,10 +8,11 @@ interface WorkflowListItemProps {
   color: string
   description?: string
   isBuiltIn?: boolean
+  apm?: boolean
   actions: ReactNode
 }
 
-export function WorkflowListItem({ name, id, color, description, isBuiltIn, actions }: WorkflowListItemProps) {
+export function WorkflowListItem({ name, id, color, description, isBuiltIn, apm, actions }: WorkflowListItemProps) {
   const t = useT()
   return (
     <div className="flex items-center justify-between bg-bg-secondary rounded-lg p-4 border border-border">
@@ -24,6 +26,7 @@ export function WorkflowListItem({ name, id, color, description, isBuiltIn, acti
               {t({ en: 'Built-in', fr: 'Intégré' })}
             </span>
           )}
+          {apm && <ApmBadge />}
         </div>
         {description && <p className="text-text-secondary text-xs mt-0.5 truncate">{description}</p>}
       </div>
@@ -34,7 +37,7 @@ export function WorkflowListItem({ name, id, color, description, isBuiltIn, acti
 
 interface WorkflowListSectionProps {
   title: string
-  items: Array<{ id: string; name: string; color?: string; description?: string }>
+  items: Array<{ id: string; name: string; color?: string; description?: string; apm?: boolean }>
   renderActions: (item: { id: string }) => ReactNode
 }
 
@@ -51,6 +54,7 @@ export function WorkflowListSection({ title, items, renderActions }: WorkflowLis
             id={item.id}
             color={item.color ?? '#3b82f6'}
             description={item.description}
+            apm={item.apm}
             actions={renderActions(item)}
           />
         ))}

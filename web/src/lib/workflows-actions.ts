@@ -26,6 +26,8 @@ export interface WorkflowInfo {
   parameters?: WorkflowParameter[]
   /** Which scope this definition lives in (server-annotated). */
   scope: WorkflowScope
+  /** Deployed by the APM CLI. */
+  apm?: boolean
 }
 
 /** A child of a `parallel` step (sub_agent or shell only) */

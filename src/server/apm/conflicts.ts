@@ -56,6 +56,14 @@ async function existingIds(
     if (root) dirs.push({ dir: join(root, 'workflows'), suffix: '.workflow.json', source: 'global-openfox' })
     if (workdir)
       dirs.push({ dir: join(workdir, '.openfox', 'workflows'), suffix: '.workflow.json', source: 'project-openfox' })
+  } else if (kind === 'command') {
+    if (root) dirs.push({ dir: join(root, 'commands'), suffix: '.command.md', source: 'global-openfox' })
+    if (workdir)
+      dirs.push({ dir: join(workdir, '.openfox', 'commands'), suffix: '.command.md', source: 'project-openfox' })
+  } else if (kind === 'script') {
+    if (root) dirs.push({ dir: join(root, 'scripts'), suffix: '.script.md', source: 'global-openfox' })
+    if (workdir)
+      dirs.push({ dir: join(workdir, '.openfox', 'scripts'), suffix: '.script.md', source: 'project-openfox' })
   }
   const out: Array<{ id: string; source: string }> = []
   for (const entry of dirs) {
@@ -74,6 +82,8 @@ export async function detectApmConflicts(options: {
   skills: string[]
   agents: string[]
   workflows: string[]
+  commands?: string[]
+  scripts?: string[]
   mcpServers: string[]
   workdir?: string | undefined
 }): Promise<ApmConflict[]> {
@@ -82,11 +92,13 @@ export async function detectApmConflicts(options: {
     skill: options.skills,
     agent: options.agents,
     workflow: options.workflows,
+    command: options.commands ?? [],
+    script: options.scripts ?? [],
     mcp: options.mcpServers,
   }
 
   const conflicts: ApmConflict[] = []
-  for (const kind of ['skill', 'agent', 'workflow', 'mcp'] as ApmItemKind[]) {
+  for (const kind of ['skill', 'agent', 'workflow', 'command', 'script', 'mcp'] as ApmItemKind[]) {
     const apmIds = new Map(apmByKind[kind].map((id) => [normalizeApmId(id), id]))
     if (apmIds.size === 0) continue
     const existing =

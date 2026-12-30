@@ -19,11 +19,11 @@ import {
   DuplicateIcon,
   DestinationSelector,
   NameIdFields,
-  CRUDListScaffold,
-  ItemsHeader,
   useCRUDForm,
 } from './crud-kit'
 import { CRUDEditModal } from './CRUDEditModal'
+import { CrudListBody } from './CrudListBody'
+import { ApmBadge } from './ApmBadge'
 import { useT } from '../../hooks/useT'
 
 interface CommandsModalProps {
@@ -32,6 +32,8 @@ interface CommandsModalProps {
   initialEditId?: string | null
   /** Project root workdir this modal was opened from — scopes project commands shown and saved. */
   projectDir?: string
+  /** Render the command list inline instead of inside a modal (Customizations page). */
+  embedded?: boolean
 }
 
 type CommandFormData = {
@@ -65,7 +67,7 @@ function ViewButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-export function CommandsModal({ isOpen, onClose, initialEditId, projectDir }: CommandsModalProps) {
+export function CommandsModal({ isOpen, onClose, initialEditId, projectDir, embedded = false }: CommandsModalProps) {
   const t = useT()
   const { data: commandsData, loading } = useResource(commandsResource, projectDir)
   const defaults = commandsData?.defaults ?? []
@@ -431,6 +433,7 @@ export function CommandsModal({ isOpen, onClose, initialEditId, projectDir }: Co
                 {t({ en: 'Plugin', fr: 'Plugin' })}
               </span>
             ) : null}
+            {command.apm ? <ApmBadge /> : null}
           </div>
         </div>
 
@@ -447,47 +450,52 @@ export function CommandsModal({ isOpen, onClose, initialEditId, projectDir }: Co
       </div>
     ))
 
-  return (
-    <Modal isOpen={isOpen} onClose={onClose} title={t({ en: 'Commands', fr: 'Commandes' })} size="lg">
-      <CRUDListScaffold
-        description={t({
-          en: 'Commands are pre-defined messages you can send with a single click.',
-          fr: 'Les commandes sont des messages prédéfinis que vous pouvez envoyer en un seul clic.',
-        })}
-        onNew={handleNew}
-        loading={loading}
-        hasItems={defaults.length > 0 || userItems.length > 0 || projectItems.length > 0}
-        loadingLabel={t({ en: 'Loading commands...', fr: 'Chargement des commandes...' })}
-        emptyLabel={t({ en: 'No commands created yet.', fr: 'Aucune commande créée pour l’instant.' })}
+  const renderDefaultCommandItems = (items: CommandInfo[]) =>
+    items.map((command) => (
+      <div
+        key={command.id}
+        className="flex items-center justify-between p-3 rounded border border-border bg-bg-tertiary"
       >
-        {defaults.length > 0 && (
-          <ItemsHeader label={t({ en: 'Built-in', fr: 'Intégrées' })}>
-            {defaults.map((command) => (
-              <div
-                key={command.id}
-                className="flex items-center justify-between p-3 rounded border border-border bg-bg-tertiary"
-              >
-                <div className="min-w-0 flex-1 mr-3">
-                  <span className="text-text-primary text-sm font-medium">{command.name}</span>
-                </div>
+        <div className="min-w-0 flex-1 mr-3">
+          <span className="text-text-primary text-sm font-medium">{command.name}</span>
+        </div>
 
-                <div className="flex items-center gap-1.5 flex-shrink-0">
-                  <ViewButton onClick={() => handleViewDefault(command.id)} />
-                  <DuplicateIcon onClick={() => handleDuplicate(command.id)} />
-                </div>
-              </div>
-            ))}
-          </ItemsHeader>
-        )}
+        <div className="flex items-center gap-1.5 flex-shrink-0">
+          <ViewButton onClick={() => handleViewDefault(command.id)} />
+          <DuplicateIcon onClick={() => handleDuplicate(command.id)} />
+        </div>
+      </div>
+    ))
 
-        {userItems.length > 0 && <ItemsHeader>{renderCommandItems(userItems)}</ItemsHeader>}
+  const listBody = (
+    <CrudListBody
+      embedded={embedded}
+      description={t({
+        en: 'Commands are pre-defined messages you can send with a single click.',
+        fr: 'Les commandes sont des messages prédéfinis que vous pouvez envoyer en un seul clic.',
+      })}
+      onNew={handleNew}
+      loading={loading}
+      loadingLabel={t({ en: 'Loading commands...', fr: 'Chargement des commandes...' })}
+      emptyLabel={t({ en: 'No commands created yet.', fr: 'Aucune commande créée pour l’instant.' })}
+      defaults={defaults}
+      userItems={userItems}
+      projectItems={projectItems}
+      renderItems={renderCommandItems}
+      renderBuiltIn={renderDefaultCommandItems}
+      builtInLabel={t({ en: 'Built-in', fr: 'Intégrées' })}
+    />
+  )
 
-        {projectItems.length > 0 && (
-          <div className="mt-4">
-            <ItemsHeader label={t({ en: 'Project', fr: 'Projet' })}>{renderCommandItems(projectItems)}</ItemsHeader>
-          </div>
-        )}
-      </CRUDListScaffold>
-    </Modal>
+  return (
+    <>
+      {embedded ? (
+        listBody
+      ) : (
+        <Modal isOpen={isOpen} onClose={onClose} title={t({ en: 'Commands', fr: 'Commandes' })} size="lg">
+          {listBody}
+        </Modal>
+      )}
+    </>
   )
 }

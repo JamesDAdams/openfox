@@ -7,6 +7,8 @@ export interface ApmDeployedIds {
   skills: Set<string>
   agents: Set<string>
   workflows: Set<string>
+  commands: Set<string>
+  scripts: Set<string>
 }
 
 export interface ApmDeployedScope {
@@ -15,7 +17,13 @@ export interface ApmDeployedScope {
 }
 
 function emptyIds(): ApmDeployedIds {
-  return { skills: new Set(), agents: new Set(), workflows: new Set() }
+  return {
+    skills: new Set(),
+    agents: new Set(),
+    workflows: new Set(),
+    commands: new Set(),
+    scripts: new Set(),
+  }
 }
 
 export function normalizePathVariants(target: string): string[] {
@@ -36,6 +44,8 @@ async function collectScope(lockfilePath: string, bases: string[], out: ApmDeplo
     for (const id of classified.skills) out.ids.skills.add(id)
     for (const id of classified.agents) out.ids.agents.add(id)
     for (const id of classified.workflows) out.ids.workflows.add(id)
+    for (const id of classified.commands) out.ids.commands.add(id)
+    for (const id of classified.scripts) out.ids.scripts.add(id)
     for (const file of dep.deployedFiles) {
       if (isAbsolute(file)) {
         for (const path of normalizePathVariants(file)) out.paths.add(path)

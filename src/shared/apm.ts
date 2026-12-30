@@ -2,7 +2,7 @@ export type ApmScope = 'global' | 'project'
 
 export type ApmOutdatedStatus = 'up-to-date' | 'outdated' | 'unknown' | 'skipped'
 
-export type ApmItemKind = 'skill' | 'agent' | 'workflow' | 'mcp'
+export type ApmItemKind = 'skill' | 'agent' | 'workflow' | 'command' | 'script' | 'mcp'
 
 export type ApmResolution = 'apm' | 'existing'
 
@@ -50,6 +50,8 @@ export interface ApmDependencyItem {
   skills: string[]
   agents: string[]
   workflows: string[]
+  commands: string[]
+  scripts: string[]
   mcpServers: string[]
   deployedFiles: string[]
   status?: ApmOutdatedStatus | undefined
@@ -76,6 +78,8 @@ export interface ApmStatus {
   skills: string[]
   agents: string[]
   workflows: string[]
+  commands: string[]
+  scripts: string[]
   mcpServers: ApmMcpSummary[]
   outdatedCount: number
   error?: string | undefined

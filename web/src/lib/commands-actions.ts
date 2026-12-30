@@ -11,6 +11,8 @@ export interface CommandInfo {
   parameters?: CommandParameter[]
   /** Set when the command is contributed by a plugin (its package name). */
   pluginId?: string
+  /** Deployed by the APM CLI. */
+  apm?: boolean
 }
 
 export interface CommandFull {

@@ -11,6 +11,9 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import matter from 'gray-matter'
 import { pathExists, getDefaultIds, loadItemsFromDir, saveItemToDir, deleteItemFromDir } from '../shared/item-loader.js'
+import { readApmDeployedIds } from '../apm/deployed.js'
+import { readApmDisabledSet } from '../apm/resolve.js'
+import { apmItemKey } from '../../shared/apm.js'
 import type { CommandDefinition } from './types.js'
 
 const __bundleDir = dirname(fileURLToPath(import.meta.url))
@@ -40,13 +43,28 @@ export async function loadDefaultCommands(): Promise<CommandDefinition[]> {
   return defaults
 }
 
+/** Tag commands whose id APM deployed, mirroring `markApmSkills`. */
+function markApmCommands(
+  commands: CommandDefinition[],
+  deployedIds: Set<string>,
+  disabled: Set<string> = new Set(),
+): CommandDefinition[] {
+  if (deployedIds.size === 0) return commands
+  return commands
+    .filter((command) => !disabled.has(apmItemKey('command', command.metadata.id)))
+    .map((command) =>
+      deployedIds.has(command.metadata.id) ? { ...command, metadata: { ...command.metadata, apm: true } } : command,
+    )
+}
+
 export async function loadUserCommands(configDir: string): Promise<CommandDefinition[]> {
   const userCommands = await loadItemsFromDir<CommandDefinition>(getCommandsDir(configDir), {
     extension: COMMAND_EXTENSION,
     logName: 'command',
   })
-  if (pluginCommandsOverride.length === 0) return userCommands
-  const byId = new Map(userCommands.map((command) => [command.metadata.id, command]))
+  const marked = markApmCommands(userCommands, (await readApmDeployedIds()).commands, readApmDisabledSet())
+  if (pluginCommandsOverride.length === 0) return marked
+  const byId = new Map(marked.map((command) => [command.metadata.id, command]))
   for (const command of pluginCommandsOverride) {
     if (!byId.has(command.metadata.id)) byId.set(command.metadata.id, command)
   }
@@ -54,10 +72,15 @@ export async function loadUserCommands(configDir: string): Promise<CommandDefini
 }
 
 export async function loadProjectCommands(projectDir: string): Promise<CommandDefinition[]> {
-  return loadItemsFromDir<CommandDefinition>(getProjectCommandsDir(projectDir), {
+  const commands = await loadItemsFromDir<CommandDefinition>(getProjectCommandsDir(projectDir), {
     extension: COMMAND_EXTENSION,
     logName: 'command',
   })
+  return markApmCommands(
+    commands,
+    (await readApmDeployedIds({ workdir: projectDir })).commands,
+    readApmDisabledSet(projectDir),
+  )
 }
 
 let pluginCommandsOverride: CommandDefinition[] = []

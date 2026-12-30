@@ -69,7 +69,13 @@ describe('readApmResolutionMap', () => {
 
 describe('resolveApmItems', () => {
   const deployed = (paths: string[], skills: string[] = []) => ({
-    ids: { skills: new Set(skills), agents: new Set<string>(), workflows: new Set<string>() },
+    ids: {
+      skills: new Set(skills),
+      agents: new Set<string>(),
+      workflows: new Set<string>(),
+      commands: new Set<string>(),
+      scripts: new Set<string>(),
+    },
     paths: new Set(paths),
   })
 
@@ -179,6 +185,16 @@ describe('detectApmConflicts', () => {
         join(dir, '.openfox', 'workflows', 'us-to-mr.workflow.json'),
         JSON.stringify({ metadata: { id: 'us-to-mr', name: 'US to MR', description: '', version: '1' }, steps: [] }),
       )
+      await mkdir(join(dir, '.openfox', 'commands'), { recursive: true })
+      await writeFile(
+        join(dir, '.openfox', 'commands', 'git-status-all.command.md'),
+        '---\nid: git-status-all\nname: Git Status All\n---\n\nRun git status.\n',
+      )
+      await mkdir(join(dir, '.openfox', 'scripts'), { recursive: true })
+      await writeFile(
+        join(dir, '.openfox', 'scripts', 'jira-setup.script.md'),
+        '---\nid: jira-setup\nname: Jira setup\n---\necho jira\n',
+      )
 
       const { detectApmConflicts, setApmMcpServersProvider } = await import('./conflicts.js')
       setApmMcpServersProvider(() => [
@@ -189,6 +205,8 @@ describe('detectApmConflicts', () => {
         skills: ['gtec-testing'],
         agents: [],
         workflows: ['US-to-MR'],
+        commands: ['Git-Status-All'],
+        scripts: ['jira-setup'],
         mcpServers: ['jira'],
         workdir: dir,
       })
@@ -202,6 +220,13 @@ describe('detectApmConflicts', () => {
             resolution: 'existing',
           }),
           expect.objectContaining({ kind: 'workflow', normalizedId: 'ustomr', resolution: 'existing' }),
+          expect.objectContaining({
+            kind: 'command',
+            normalizedId: 'gitstatusall',
+            existingId: 'git-status-all',
+            resolution: 'existing',
+          }),
+          expect.objectContaining({ kind: 'script', normalizedId: 'jirasetup', resolution: 'existing' }),
           expect.objectContaining({ kind: 'mcp', normalizedId: 'jira', existingId: 'Jira', resolution: 'existing' }),
         ]),
       )

@@ -112,11 +112,18 @@ function resolveItemTarget(res: Response, rawBody: unknown): ItemTarget | null {
   const resolved = resolveBodyScope(res, body)
   if (!resolved.ok) return null
   const kind = body['kind']
-  if (kind !== 'skill' && kind !== 'agent' && kind !== 'workflow' && kind !== 'mcp') {
+  if (
+    kind !== 'skill' &&
+    kind !== 'agent' &&
+    kind !== 'workflow' &&
+    kind !== 'command' &&
+    kind !== 'script' &&
+    kind !== 'mcp'
+  ) {
     res.status(400).json({
       error: serverT({
-        en: 'kind must be one of: skill, agent, workflow, mcp',
-        fr: 'kind doit valoir : skill, agent, workflow ou mcp',
+        en: 'kind must be one of: skill, agent, workflow, command, script, mcp',
+        fr: 'kind doit valoir : skill, agent, workflow, command, script ou mcp',
       }),
     })
     return null

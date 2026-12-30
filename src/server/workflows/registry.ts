@@ -15,7 +15,7 @@ import type { WorkflowDefinition } from './types.js'
 import type { WorkflowLaunchScope, WorkflowScope } from '../../shared/types.js'
 import { logger } from '../utils/logger.js'
 import { saveItemToDir, jsonSerializer, deleteItemFromDir } from '../shared/item-loader.js'
-import { readApmDeployedScope } from '../apm/deployed.js'
+import { readApmDeployedIds, readApmDeployedScope } from '../apm/deployed.js'
 import { readApmDisabledSet, readApmResolutionMap, resolveApmItems } from '../apm/resolve.js'
 
 const __bundleDir = dirname(fileURLToPath(import.meta.url))
@@ -90,11 +90,13 @@ export async function loadDefaultWorkflows(): Promise<WorkflowDefinition[]> {
 }
 
 export async function loadUserWorkflows(configDir: string): Promise<WorkflowDefinition[]> {
-  return loadWorkflowsFromDir(getWorkflowsDir(configDir))
+  const workflows = await loadWorkflowsFromDir(getWorkflowsDir(configDir))
+  return markApmWorkflows(workflows, (await readApmDeployedIds()).workflows)
 }
 
 export async function loadProjectWorkflows(projectDir: string): Promise<WorkflowDefinition[]> {
-  return loadWorkflowsFromDir(getProjectWorkflowsDir(projectDir))
+  const workflows = await loadWorkflowsFromDir(getProjectWorkflowsDir(projectDir))
+  return markApmWorkflows(workflows, (await readApmDeployedIds({ workdir: projectDir })).workflows)
 }
 
 async function loadWorkflowLayers(
@@ -111,6 +113,14 @@ async function loadWorkflowLayers(
     projectDir ? loadProjectWorkflows(projectDir) : Promise.resolve([] as WorkflowDefinition[]),
   ])
   return { defaultWorkflows, userWorkflows, projectWorkflows }
+}
+
+/** Tag workflows whose id APM deployed, mirroring `markApmSkills` for the list routes. */
+export function markApmWorkflows(workflows: WorkflowDefinition[], deployedIds: Set<string>): WorkflowDefinition[] {
+  if (deployedIds.size === 0) return workflows
+  return workflows.map((workflow) =>
+    deployedIds.has(workflow.metadata.id) ? { ...workflow, metadata: { ...workflow.metadata, apm: true } } : workflow,
+  )
 }
 
 export async function loadAllWorkflows(configDir: string, projectDir?: string): Promise<WorkflowDefinition[]> {
