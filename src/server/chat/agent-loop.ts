@@ -46,7 +46,7 @@ import {
   createChatStatsMessage,
 } from '../ws/protocol.js'
 import { executeTools, type ToolBatchContext } from './execute-tools.js'
-import { estimateToolResultTokens, isContextLengthError } from './token-budget.js'
+import { estimateToolResultTokens, isContextLengthError, outputRoom } from './token-budget.js'
 import { loadAllAgentsDefault, getSubAgents } from '../agents/registry.js'
 import { createRetryLimiter, type RetryLimiter } from './retry-limiter.js'
 import { drainQueue } from './drain-queue.js'
@@ -543,7 +543,14 @@ export async function runTopLevelAgentLoop(
       if (isContextLengthError(attemptResult.error) && contextRetryCount < MAX_CONTEXT_LENGTH_RETRIES) {
         contextRetryCount += 1
         const currentMax = modelSettings?.maxTokens ?? currentMaxTokensOverride ?? profileDefaultMaxTokens
-        currentMaxTokensOverride = Math.max(256, Math.floor(currentMax / 2))
+        // Basalt/Strata report the exact room left for the answer ("at most N
+        // here"): ask for that instead of halving, which can need more retries
+        // than the budget allows, and whose 256 floor can never reach a smaller
+        // room. A zero room means the prompt alone does not fit — a smaller
+        // maxTokens cannot fix that, so keep the halving fallback there.
+        const room = outputRoom(attemptResult.error)
+        currentMaxTokensOverride =
+          room !== undefined && room > 0 ? Math.min(currentMax, room) : Math.max(256, Math.floor(currentMax / 2))
         continue
       }
 
