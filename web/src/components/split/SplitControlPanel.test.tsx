@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react'
 import { SplitControlPanel } from './SplitControlPanel'
+import { openNewSessionModal } from '../../lib/new-session-event'
 
 const {
   focusPaneMock,
@@ -269,6 +270,15 @@ describe('SplitControlPanel', () => {
     fireEvent.click(screen.getByLabelText('New session'))
     expect(screen.getByText('acme-app')).toBeDefined()
     expect(screen.getByText('other-repo')).toBeDefined()
+  })
+
+  it('opens the project picker on the open-new-session-modal event', () => {
+    renderPanel()
+    expect(screen.queryByText('acme-app')).toBeNull()
+    act(() => {
+      openNewSessionModal()
+    })
+    expect(screen.getByText('acme-app')).toBeDefined()
   })
 
   it('creates a session in the chosen project and opens it as a focused pane', async () => {

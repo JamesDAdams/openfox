@@ -7,11 +7,12 @@ import { useT } from '../hooks/useT'
 import { Modal } from './shared/Modal'
 import { Button } from './shared/Button'
 import { FolderIcon, TrashIcon, SearchIcon } from './shared/icons'
-import { truncateMiddle, pathBasename } from '../lib/path'
+import { truncateMiddle } from '../lib/path'
 import { DeleteProjectConfirmationModal } from './DeleteProjectConfirmationModal.js'
 import { CreateProjectModal } from './CreateProjectModal.js'
 import { DirectoryBrowser } from './shared/DirectoryBrowser.js'
 import { PermissionDeniedModal } from './PermissionDeniedModal.js'
+import { useAddProjectFromFolder } from '../hooks/useAddProjectFromFolder'
 import { useWorkdir } from '../hooks/useWorkdir.js'
 
 interface OpenProjectModalProps {
@@ -28,7 +29,7 @@ export function OpenProjectModal({ isOpen, onClose }: OpenProjectModalProps) {
   const [searchQuery, setSearchQuery] = useState('')
 
   const { projects } = useProjects()
-  const createProject = useProjectStore((state) => state.createProject)
+  const addProjectFromFolder = useAddProjectFromFolder()
   const deleteProject = useProjectStore((state) => state.deleteProject)
   const [projectToDelete, setProjectToDelete] = useState<{ id: string; name: string } | null>(null)
   const [permissionDeniedPath, setPermissionDeniedPath] = useState<string | null>(null)
@@ -66,30 +67,14 @@ export function OpenProjectModal({ isOpen, onClose }: OpenProjectModalProps) {
     return handleProjectCreation(path)
   }
 
-  function isPermissionDenied(result: unknown): result is { error: { code: string; path?: string } } {
-    return (
-      result != null &&
-      typeof result === 'object' &&
-      'error' in result &&
-      result.error != null &&
-      typeof result.error === 'object' &&
-      'code' in result.error &&
-      result.error.code === 'EACCES'
-    )
-  }
-
   async function handleProjectCreation(path: string): Promise<boolean> {
-    const basename = pathBasename(path)
-    const result = await createProject(basename, path)
-    if (isPermissionDenied(result)) {
-      setPermissionDeniedPath((result.error as { path?: string }).path || path)
-      return false
-    }
-    if (result && 'id' in result) {
-      navigate(`/p/${result.id}`)
+    const result = await addProjectFromFolder(path)
+    if (result.ok) {
+      navigate(`/p/${result.project.id}`)
       onClose()
       return true
     }
+    if (result.permissionDeniedPath) setPermissionDeniedPath(result.permissionDeniedPath)
     return false
   }
 

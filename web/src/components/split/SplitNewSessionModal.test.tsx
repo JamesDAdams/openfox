@@ -3,10 +3,11 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { SplitNewSessionModal } from './SplitNewSessionModal'
 
-const { createSessionMock, openPaneMock, resetPendingSessionCreateMock } = vi.hoisted(() => ({
+const { createSessionMock, openPaneMock, resetPendingSessionCreateMock, createProjectMock } = vi.hoisted(() => ({
   createSessionMock: vi.fn(),
   openPaneMock: vi.fn(async () => undefined),
   resetPendingSessionCreateMock: vi.fn(),
+  createProjectMock: vi.fn(),
 }))
 
 let projects: Array<Record<string, unknown>>
@@ -18,6 +19,30 @@ vi.mock('../../stores/session', () => ({
       openPane: openPaneMock,
       resetPendingSessionCreate: resetPendingSessionCreateMock,
     }),
+}))
+
+vi.mock('../../stores/project', () => ({
+  useProjectStore: (selector: (state: unknown) => unknown) => selector({ createProject: createProjectMock }),
+}))
+
+vi.mock('../../hooks/useWorkdir', () => ({
+  useWorkdir: () => '/home/dev',
+}))
+
+vi.mock('../shared/DirectoryBrowser', () => ({
+  DirectoryBrowser: ({ onSelect }: { onSelect: (path: string) => void }) => (
+    <button data-testid="pick-folder" onClick={() => onSelect('/home/dev/gamma')}>
+      pick
+    </button>
+  ),
+}))
+
+vi.mock('../CreateProjectModal', () => ({
+  CreateProjectModal: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="create-project-modal" /> : null),
+}))
+
+vi.mock('../PermissionDeniedModal', () => ({
+  PermissionDeniedModal: ({ path }: { path: string }) => <div data-testid="permission-denied">{path}</div>,
 }))
 
 vi.mock('../../hooks/useProjects', () => ({
@@ -172,5 +197,58 @@ describe('SplitNewSessionModal', () => {
     projects = []
     renderModal()
     expect(screen.queryByText('↑ ↓ to navigate · Enter to select')).toBeNull()
+  })
+
+  it('adds a project from a picked folder without closing the modal', async () => {
+    createProjectMock.mockResolvedValue({ id: 'p9', name: 'gamma' })
+    projects = [makeProject({ id: 'g', name: 'Gamma' })]
+    renderModal()
+    fireEvent.click(screen.getByTestId('new-session-add-existing'))
+    fireEvent.click(screen.getByTestId('pick-folder'))
+
+    await waitFor(() => expect(createProjectMock).toHaveBeenCalledWith('gamma', '/home/dev/gamma'))
+    expect(screen.getByPlaceholderText('Search projects…')).toBeDefined()
+    expect(createSessionMock).not.toHaveBeenCalled()
+  })
+
+  it('surfaces an error when adding a project from a folder fails', async () => {
+    createProjectMock.mockResolvedValue(null)
+    projects = [makeProject({ id: 'g', name: 'Gamma' })]
+    renderModal()
+    fireEvent.click(screen.getByTestId('new-session-add-existing'))
+    fireEvent.click(screen.getByTestId('pick-folder'))
+
+    await waitFor(() => expect(screen.getByText(/Could not add the project/i)).toBeDefined())
+    expect(screen.queryByTestId('pick-folder')).toBeNull()
+  })
+
+  it('opens the permission-denied modal on EACCES and closes the browser first', async () => {
+    createProjectMock.mockResolvedValue({ error: { code: 'EACCES', path: '/home/dev/gamma' } })
+    projects = [makeProject({ id: 'g', name: 'Gamma' })]
+    renderModal()
+    fireEvent.click(screen.getByTestId('new-session-add-existing'))
+    fireEvent.click(screen.getByTestId('pick-folder'))
+
+    await waitFor(() => expect(screen.getByTestId('permission-denied')).toBeDefined())
+    expect(screen.queryByTestId('pick-folder')).toBeNull()
+  })
+
+  it('opens the create-project modal from the footer', () => {
+    projects = [makeProject({ id: 'g', name: 'Gamma' })]
+    renderModal()
+    expect(screen.queryByTestId('create-project-modal')).toBeNull()
+    fireEvent.click(screen.getByTestId('new-session-new-project'))
+    expect(screen.getByTestId('create-project-modal')).toBeDefined()
+  })
+
+  it('does not reopen into a leftover nested dialog', () => {
+    projects = [makeProject({ id: 'g', name: 'Gamma' })]
+    const { rerender } = render(<SplitNewSessionModal isOpen onClose={() => {}} />)
+    fireEvent.click(screen.getByTestId('new-session-new-project'))
+    expect(screen.getByTestId('create-project-modal')).toBeDefined()
+
+    rerender(<SplitNewSessionModal isOpen={false} onClose={() => {}} />)
+    rerender(<SplitNewSessionModal isOpen onClose={() => {}} />)
+    expect(screen.queryByTestId('create-project-modal')).toBeNull()
   })
 })

@@ -15,6 +15,7 @@ import { pathBasename } from '../../lib/path'
 import { Modal } from '../shared/Modal'
 import { ModalFooter } from '../shared/ModalFooter'
 import { SplitNewSessionModal } from './SplitNewSessionModal'
+import { OPEN_NEW_SESSION_EVENT } from '../../lib/new-session-event'
 import type { SplitLayoutMode } from '../../lib/splitPersistence'
 import type { SessionSummary } from '@shared/types.js'
 import { useT } from '../../hooks/useT'
@@ -60,6 +61,12 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
     maxWidth: 600,
     direction: 'left',
   })
+
+  useEffect(() => {
+    const handler = () => setNewSessionOpen(true)
+    window.addEventListener(OPEN_NEW_SESSION_EVENT, handler)
+    return () => window.removeEventListener(OPEN_NEW_SESSION_EVENT, handler)
+  }, [])
 
   useEffect(() => {
     useSidebarStore.getState().setLeftWidth(width)

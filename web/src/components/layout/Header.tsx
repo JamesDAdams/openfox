@@ -37,6 +37,7 @@ import { useNotificationMenuItems } from '../notifications/NotificationCenter'
 import { useIsSplit } from '../../lib/splitPersistence'
 import { DropdownMenu, type DropdownMenuItem } from '../shared/DropdownMenu'
 import { ProjectOpenMenu } from './ProjectOpenMenu'
+import { openNewSessionModal } from '../../lib/new-session-event'
 
 interface HeaderProps {
   onMenuClick?: () => void
@@ -244,12 +245,24 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
           ) : null}
 
           <PluginZone id="header.brand">
-            <Link
-              href="/"
-              className="text-accent-primary font-semibold text-sm hover:underline flex-shrink-0 hidden md:inline"
-            >
-              OpenFox
-            </Link>
+            {isSplit ? (
+              <button
+                type="button"
+                onClick={openNewSessionModal}
+                title={t({ en: 'New session', fr: 'Nouvelle session' })}
+                aria-label={t({ en: 'New session', fr: 'Nouvelle session' })}
+                className="text-accent-primary font-semibold text-sm hover:underline flex-shrink-0 hidden md:inline"
+              >
+                OpenFox
+              </button>
+            ) : (
+              <Link
+                href="/"
+                className="text-accent-primary font-semibold text-sm hover:underline flex-shrink-0 hidden md:inline"
+              >
+                OpenFox
+              </Link>
+            )}
           </PluginZone>
 
           <PluginZone id="header.nav" className="flex items-center gap-2 min-w-0 overflow-hidden">

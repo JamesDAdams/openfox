@@ -823,4 +823,36 @@ describe('Header mobile menu', () => {
     const settingsModal = document.querySelector('[data-global-settings]')
     expect(settingsModal).toBeTruthy()
   })
+
+  it('opens the new-session modal on brand click in split view without navigating', async () => {
+    const { useLocation } = await import('wouter')
+    const navigate = vi.fn()
+    vi.mocked(useLocation).mockReturnValue(['/split-view', navigate])
+    const { OPEN_NEW_SESSION_EVENT } = await import('../../lib/new-session-event')
+    const onOpen = vi.fn()
+    window.addEventListener(OPEN_NEW_SESSION_EVENT, onOpen)
+
+    const { Header } = await import('./Header')
+    const container = render(<Header />)
+    const brand = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'OpenFox')
+    expect(brand).toBeTruthy()
+    expect(brand?.getAttribute('title')).toBe('New session')
+    act(() => {
+      brand!.click()
+    })
+
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    expect(navigate).not.toHaveBeenCalled()
+    window.removeEventListener(OPEN_NEW_SESSION_EVENT, onOpen)
+  })
+
+  it('keeps the brand as a link to the root outside split view', async () => {
+    const { useLocation } = await import('wouter')
+    vi.mocked(useLocation).mockReturnValue(['/p/p1', vi.fn()])
+
+    const { Header } = await import('./Header')
+    const container = render(<Header />)
+    const brand = Array.from(container.querySelectorAll('a')).find((a) => a.textContent === 'OpenFox')
+    expect(brand?.getAttribute('href')).toBe('/')
+  })
 })

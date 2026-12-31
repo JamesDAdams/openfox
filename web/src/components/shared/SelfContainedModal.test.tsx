@@ -74,6 +74,28 @@ describe('Modal', () => {
     root.unmount()
   })
 
+  it('should only close the topmost of nested modals on Escape', () => {
+    const parentClose = vi.fn()
+    const childClose = vi.fn()
+    const root = createRoot(container)
+
+    flushSync(() => {
+      root.render(
+        <Modal isOpen onClose={parentClose} closeOnEscape>
+          <Modal isOpen onClose={childClose} closeOnEscape>
+            Nested
+          </Modal>
+        </Modal>,
+      )
+    })
+
+    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+
+    expect(childClose).toHaveBeenCalledTimes(1)
+    expect(parentClose).not.toHaveBeenCalled()
+    root.unmount()
+  })
+
   it('should NOT close on Escape when an INPUT is focused', () => {
     const onClose = vi.fn()
     const root = createRoot(container)

@@ -15,9 +15,11 @@ import { PermissionDeniedModal } from './PermissionDeniedModal'
 interface CreateProjectModalProps {
   isOpen: boolean
   onClose: () => void
+  /** When provided, the project is created without navigating to it. */
+  onCreated?: (project: { id: string; name: string }) => void
 }
 
-export function CreateProjectModal({ isOpen, onClose }: CreateProjectModalProps) {
+export function CreateProjectModal({ isOpen, onClose, onCreated }: CreateProjectModalProps) {
   const t = useT()
   const [, navigate] = useLocation()
   const { config } = useConfig()
@@ -59,7 +61,7 @@ export function CreateProjectModal({ isOpen, onClose }: CreateProjectModalProps)
       const fullPath = `${workdir}/${projectName}`
       await createProjectWithPermissionHandling(fullPath)
     },
-    [projectName, navigate, onClose, workdir],
+    [projectName, navigate, onClose, workdir, onCreated],
   )
 
   const handlePermissionDeniedClose = useCallback(() => {
@@ -98,7 +100,11 @@ export function CreateProjectModal({ isOpen, onClose }: CreateProjectModalProps)
 
       onClose()
       await projectsResource.refresh()
-      navigate(`/p/${project.id}`)
+      if (onCreated) {
+        onCreated(project)
+      } else {
+        navigate(`/p/${project.id}`)
+      }
     } catch (err) {
       setError(
         err instanceof Error

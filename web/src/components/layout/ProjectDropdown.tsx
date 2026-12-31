@@ -15,8 +15,9 @@ import {
 } from '../shared/icons'
 import { CreateProjectModal } from '../CreateProjectModal.js'
 import { DirectoryBrowser } from '../shared/DirectoryBrowser.js'
+import { PermissionDeniedModal } from '../PermissionDeniedModal.js'
+import { useAddProjectFromFolder } from '../../hooks/useAddProjectFromFolder'
 import { useWorkdir } from '../../hooks/useWorkdir.js'
-import { pathBasename } from '../../lib/path'
 import { sortProjectsStarredFirst } from '../../lib/projects'
 import { shouldAutofocus } from '../../lib/device'
 import { HOME_ROUTE } from '../../lib/splitPersistence'
@@ -31,9 +32,10 @@ export function ProjectDropdown({ projects, currentProject }: ProjectDropdownPro
   const [, navigate] = useLocation()
   const setCurrentProjectId = useProjectStore((state) => state.setCurrentProjectId)
   const toggleStar = useProjectStore((state) => state.toggleStar)
-  const createProject = useProjectStore((state) => state.createProject)
+  const addProjectFromFolder = useAddProjectFromFolder()
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showBrowser, setShowBrowser] = useState(false)
+  const [permissionDeniedPath, setPermissionDeniedPath] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [isOpen, setIsOpen] = useState(false)
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -52,16 +54,17 @@ export function ProjectDropdown({ projects, currentProject }: ProjectDropdownPro
 
   const handleDirectorySelect = useCallback(
     async (path: string): Promise<boolean> => {
-      const basename = pathBasename(path)
-      const project = await createProject(basename, path)
-      if (project && 'id' in project) {
+      setPermissionDeniedPath(null)
+      const result = await addProjectFromFolder(path)
+      if (result.ok) {
         setShowBrowser(false)
-        navigate(`/p/${project.id}`)
+        navigate(`/p/${result.project.id}`)
         return true
       }
+      if (result.permissionDeniedPath) setPermissionDeniedPath(result.permissionDeniedPath)
       return false
     },
-    [createProject, navigate],
+    [addProjectFromFolder, navigate],
   )
 
   const sortedProjects = useMemo(() => sortProjectsStarredFirst(projects), [projects])
@@ -197,6 +200,14 @@ export function ProjectDropdown({ projects, currentProject }: ProjectDropdownPro
           initialPath={baseWorkdir ?? undefined}
           onSelect={handleDirectorySelect}
           onClose={() => setShowBrowser(false)}
+        />
+      )}
+      {permissionDeniedPath && (
+        <PermissionDeniedModal
+          isOpen={true}
+          onClose={() => setPermissionDeniedPath(null)}
+          path={permissionDeniedPath}
+          onRetry={() => void handleDirectorySelect(permissionDeniedPath)}
         />
       )}
     </>

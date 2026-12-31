@@ -4,11 +4,16 @@ import { useSessionStore } from '../../stores/session'
 import { Modal } from '../shared/Modal'
 import { Button } from '../shared/Button'
 import { Input } from '../shared/Input'
-import { FolderIcon, SearchIcon, StarFilledIcon } from '../shared/icons'
+import { FolderIcon, SearchIcon, StarFilledIcon, PlusMdIcon } from '../shared/icons'
 import { truncateMiddle } from '../../lib/path'
 import { handleModalNavigation } from '../../lib/modal-utils'
 import { shouldAutofocus } from '../../lib/device'
 import { ScrollArea } from '../shared/ScrollArea'
+import { DirectoryBrowser } from '../shared/DirectoryBrowser'
+import { CreateProjectModal } from '../CreateProjectModal'
+import { PermissionDeniedModal } from '../PermissionDeniedModal'
+import { useAddProjectFromFolder } from '../../hooks/useAddProjectFromFolder'
+import { useWorkdir } from '../../hooks/useWorkdir'
 import type { Project } from '@shared/types.js'
 import { useT } from '../../hooks/useT'
 
@@ -40,6 +45,11 @@ export function SplitNewSessionModal({ isOpen, onClose }: SplitNewSessionModalPr
   const createSession = useSessionStore((state) => state.createSession)
   const openPane = useSessionStore((state) => state.openPane)
   const resetPendingSessionCreate = useSessionStore((state) => state.resetPendingSessionCreate)
+  const addProjectFromFolder = useAddProjectFromFolder()
+  const baseWorkdir = useWorkdir()
+  const [showBrowser, setShowBrowser] = useState(false)
+  const [showCreateProject, setShowCreateProject] = useState(false)
+  const [permissionDeniedPath, setPermissionDeniedPath] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -58,6 +68,9 @@ export function SplitNewSessionModal({ isOpen, onClose }: SplitNewSessionModalPr
       setError(null)
       setQuery('')
       setActiveIndex(0)
+      setShowBrowser(false)
+      setShowCreateProject(false)
+      setPermissionDeniedPath(null)
       if (shouldAutofocus()) inputRef.current?.focus()
     }
   }, [isOpen])
@@ -97,6 +110,30 @@ export function SplitNewSessionModal({ isOpen, onClose }: SplitNewSessionModalPr
     }
   }
 
+  const handleAddExisting = async (path: string) => {
+    const result = await addProjectFromFolder(path)
+    if (result.ok) {
+      setShowBrowser(false)
+      setError(null)
+      return
+    }
+    if (result.permissionDeniedPath) {
+      setShowBrowser(false)
+      setPermissionDeniedPath(result.permissionDeniedPath)
+      return
+    }
+    setShowBrowser(false)
+    setError(t({ en: 'Could not add the project.', fr: 'Impossible d’ajouter le projet.' }))
+  }
+
+  const retryPermissionDenied = async () => {
+    const path = permissionDeniedPath
+    setPermissionDeniedPath(null)
+    if (!path) return
+    const result = await addProjectFromFolder(path)
+    if (!result.ok) setError(t({ en: 'Could not add the project.', fr: 'Impossible d’ajouter le projet.' }))
+  }
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     handleModalNavigation(
       event,
@@ -125,15 +162,30 @@ export function SplitNewSessionModal({ isOpen, onClose }: SplitNewSessionModalPr
       size="lg"
       scrollable={false}
       footer={
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between flex-wrap gap-3">
           {projects.length > 0 && (
             <p className="text-[11px] text-text-muted">
               {t({ en: '↑ ↓ to navigate · Enter to select', fr: '↑ ↓ pour naviguer · Entrée pour sélectionner' })}
             </p>
           )}
-          <Button variant="secondary" onClick={onClose}>
-            {t({ en: 'Close', fr: 'Fermer' })}
-          </Button>
+          <div className="flex items-center gap-2 ml-auto">
+            <Button variant="secondary" onClick={() => setShowBrowser(true)} data-testid="new-session-add-existing">
+              <span className="flex items-center gap-1.5">
+                <FolderIcon className="w-4 h-4" />
+                {t({ en: 'Add project', fr: 'Ajouter un projet' })}
+              </span>
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => setShowCreateProject(true)}
+              data-testid="new-session-new-project"
+            >
+              <span className="flex items-center gap-1.5">
+                <PlusMdIcon className="w-4 h-4" />
+                {t({ en: 'New project', fr: 'Nouveau projet' })}
+              </span>
+            </Button>
+          </div>
         </div>
       }
     >
@@ -145,8 +197,8 @@ export function SplitNewSessionModal({ isOpen, onClose }: SplitNewSessionModalPr
       {projects.length === 0 ? (
         <p className="text-sm text-text-muted">
           {t({
-            en: 'No projects yet — create one from the home page first.',
-            fr: 'Aucun projet pour l’instant — créez-en un depuis la page d’accueil d’abord.',
+            en: 'No projects yet — add one with “Add project” or “New project” below.',
+            fr: 'Aucun projet pour l’instant — ajoutez-en un avec « Ajouter un projet » ou « Nouveau projet » ci-dessous.',
           })}
         </p>
       ) : (
@@ -219,6 +271,28 @@ export function SplitNewSessionModal({ isOpen, onClose }: SplitNewSessionModalPr
             </ScrollArea>
           )}
         </div>
+      )}
+      {showBrowser && (
+        <DirectoryBrowser
+          initialPath={baseWorkdir ?? undefined}
+          onSelect={(path) => void handleAddExisting(path)}
+          onClose={() => setShowBrowser(false)}
+        />
+      )}
+      {showCreateProject && (
+        <CreateProjectModal
+          isOpen={showCreateProject}
+          onClose={() => setShowCreateProject(false)}
+          onCreated={() => setShowCreateProject(false)}
+        />
+      )}
+      {permissionDeniedPath && (
+        <PermissionDeniedModal
+          isOpen={true}
+          onClose={() => setPermissionDeniedPath(null)}
+          path={permissionDeniedPath}
+          onRetry={() => void retryPermissionDenied()}
+        />
       )}
     </Modal>
   )
