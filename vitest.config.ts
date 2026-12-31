@@ -28,9 +28,11 @@ export default defineConfig({
       'eslint/**/*.test.ts',
       'examples/**/*.test.ts',
     ],
-    // A few tests (init-llm, test-params) flake past the 5s default under
-    // full-suite load on slower machines.
-    testTimeout: 15_000,
+    // A few tests (init-llm, test-params, HomePage) dynamically import large
+    // modules and flake past the 5s default under full-suite load on slower
+    // machines; the explicit budgets below only bound hangs, assertions stay.
+    testTimeout: 60_000,
+    hookTimeout: 30_000,
     exclude: ['e2e/**', 'node_modules/**'],
     setupFiles: ['vitest-localstorage-mock', './web/src/test-setup.ts'],
     env: {

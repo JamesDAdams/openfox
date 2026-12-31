@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Modal } from '../shared/SelfContainedModal'
 import { usePlugins } from '../../hooks/usePlugins'
 import { useLocalizedString } from '../../hooks/useLocalizedString'
-import { usePluginUiStore } from '../../stores/pluginUi'
+import { usePluginUiStore, type ActivePluginPanel } from '../../stores/pluginUi'
 import { getSessionToken } from '../../lib/api'
 import { DeclarativeRenderer } from './DeclarativeRenderer'
 import {
@@ -12,6 +12,7 @@ import {
   panelPluginId,
   resolvePanelView,
   useInitPanelContent,
+  usePluginProxyAccess,
   type PluginActionContext,
 } from './plugin-ui-utils'
 import type { PluginUiPanel } from '@shared/plugin.js'
@@ -26,30 +27,18 @@ const PANEL_SIZES: Record<NonNullable<PluginUiPanel['size']>, 'sm' | 'md' | 'lg'
   full: 'full',
 }
 
-export function PluginPanelHost() {
-  const { contributions } = usePlugins()
-  const activePanel = usePluginUiStore((state) => state.activePanel)
+interface PluginPanelHostContentProps {
+  activePanel: ActivePluginPanel
+  panel: PluginUiPanel
+  targetPluginId: string
+  panelContext: PluginActionContext
+}
+
+function PluginPanelHostContent({ activePanel, panel, targetPluginId, panelContext }: PluginPanelHostContentProps) {
   const closePanel = usePluginUiStore((state) => state.closePanel)
   const publishedValues = usePluginUiStore((state) => state.values)
   const localize = useLocalizedString()
   const token = getSessionToken()
-
-  const panel = useMemo(
-    () => (activePanel ? findPanelContribution(contributions.panels, activePanel) : undefined),
-    [activePanel, contributions.panels],
-  )
-
-  const targetPluginId = panelPluginId(panel, activePanel)
-  const panelContext: PluginActionContext = { ...(activePanel?.context ?? {}) }
-
-  useInitPanelContent(
-    targetPluginId,
-    activePanel?.panelId,
-    Boolean(activePanel && !activePanel.skipInitPanel),
-    panelContext,
-  )
-
-  if (!activePanel || !panel || !targetPluginId || panel.placement === 'side') return null
 
   const context: PluginActionContext & { pluginId: string } = { pluginId: targetPluginId, ...panelContext }
   const values = extractScopedValues(publishedValues, targetPluginId, activePanel.panelId, panelContext.sessionId)
@@ -60,6 +49,7 @@ export function PluginPanelHost() {
     token,
     panelContext,
   )
+  const proxyAccessReady = usePluginProxyAccess(targetPluginId, resolvedIframe?.src)
 
   const handleClose = () => {
     usePluginUiStore.getState().clearPanel(activePanel.pluginId, activePanel.panelId)
@@ -89,7 +79,7 @@ export function PluginPanelHost() {
     >
       {resolvedIframe ? (
         <iframe
-          src={resolvedIframe.src}
+          src={proxyAccessReady ? resolvedIframe.src : undefined}
           sandbox={sandboxAttr}
           className="w-full h-[78vh] border-0 rounded bg-bg-primary"
           title={localize(panel.title)}
@@ -102,5 +92,37 @@ export function PluginPanelHost() {
         </div>
       )}
     </Modal>
+  )
+}
+
+export function PluginPanelHost() {
+  const { contributions } = usePlugins()
+  const activePanel = usePluginUiStore((state) => state.activePanel)
+
+  const panel = useMemo(
+    () => (activePanel ? findPanelContribution(contributions.panels, activePanel) : undefined),
+    [activePanel, contributions.panels],
+  )
+
+  const targetPluginId = panelPluginId(panel, activePanel)
+  const panelContext: PluginActionContext = { ...(activePanel?.context ?? {}) }
+
+  useInitPanelContent(
+    targetPluginId,
+    activePanel?.panelId,
+    Boolean(activePanel && !activePanel.skipInitPanel),
+    panelContext,
+  )
+
+  if (!activePanel || !panel || !targetPluginId || panel.placement === 'side') return null
+
+  return (
+    <PluginPanelHostContent
+      key={`${targetPluginId}:${activePanel.panelId}`}
+      activePanel={activePanel}
+      panel={panel}
+      targetPluginId={targetPluginId}
+      panelContext={panelContext}
+    />
   )
 }

@@ -1,7 +1,9 @@
-import { Router } from 'express'
+import { Router, type Response as ExpressResponse } from 'express'
 import { dirname, join, resolve, normalize, sep } from 'node:path'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { request as httpRequest } from 'node:http'
+import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import type { Config } from '../../shared/types.js'
 import { serverT } from '../i18n.js'
@@ -9,6 +11,61 @@ import { openFolder } from '../utils/openFolder.js'
 import { getGlobalConfigDir } from '../../cli/paths.js'
 import { PluginHost } from '../plugins/host.js'
 import { parseGithubUrl } from '../plugins/install.js'
+import {
+  buildProxyInterceptScript,
+  parseProxyOriginKey,
+  resolveProxyPolicy,
+  rewriteProxiedHtml,
+  rewriteProxiedJsonText,
+  type ProxyRewriteContext,
+} from '../plugins/proxy-policy.js'
+import { buildPluginProxyCookie } from '../plugins/panel-auth.js'
+import { currentPanelToken } from '../auth.js'
+
+/** Connect/headers budget for one proxied request. Live streams are exempt (see below). */
+const PROXY_TIMEOUT_MS = 10_000
+const MAX_PROXY_REDIRECTS = 5
+const NULL_BODY_STATUSES = new Set([204, 205, 304])
+/** Response headers worth keeping; nothing that could leak upstream credentials. */
+const FORWARDED_RESPONSE_HEADERS = ['cache-control', 'etag', 'last-modified', 'x-accel-buffering'] as const
+
+const SAFE_PROXY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+function isSecureRequest(req: { secure?: boolean; headers: Record<string, unknown> }): boolean {
+  return req.secure === true || req.headers['x-forwarded-proto'] === 'https'
+}
+
+/**
+ * Writes through the relay (and panel-credential minting) must come from the
+ * OpenFox page itself: the browser's Origin header must name the host the
+ * request was sent to. Session authentication is checked separately.
+ */
+function hasAllowedWriteOrigin(req: {
+  headers: Record<string, unknown>
+  get: (name: string) => string | undefined
+}): boolean {
+  const origin = req.headers['origin']
+  if (typeof origin !== 'string' || origin.length === 0) return false
+  try {
+    const parsed = new URL(origin)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+    const host = req.get('host')
+    if (!host) return false
+    return parsed.host.toLowerCase() === host.toLowerCase()
+  } catch {
+    return false
+  }
+}
+
+/** Resolve a plugin by id, answering 404 when it is unknown. */
+function findPluginOr404(host: PluginHost, id: string, res: ExpressResponse) {
+  const record = host.getPlugins().find((plugin) => plugin.id === id)
+  if (!record) {
+    res.status(404).json({ error: serverT({ en: 'Plugin not found', fr: 'Plugin introuvable' }) })
+    return null
+  }
+  return record
+}
 
 interface Logger {
   debug: (message: string, context?: Record<string, unknown>) => void
@@ -243,18 +300,65 @@ export function createPluginRoutes(options: PluginRoutesOptions): Router {
     }
   })
 
-  router.all('/:id/proxy', async (req, res) => {
+  router.post('/:id/proxy-session', async (req, res) => {
+    const id = pluginId(req)
+    if (!requireValidId(id, res)) return
+    const record = findPluginOr404(host, id, res)
+    if (!record) return
+    const policy = resolveProxyPolicy(host.getUiContributions().panels, id)
+    if (policy.apiPrefixes.length === 0 && policy.hostPatterns.length === 0 && !policy.sameOriginWrites) {
+      return res.status(404).json({
+        error: serverT({ en: 'Plugin has no relayed panel', fr: 'Le plugin n’a aucun panneau relayé' }),
+      })
+    }
+    if (!hasAllowedWriteOrigin(req)) {
+      return res.status(403).json({
+        error: serverT({ en: 'Cross-origin write refused', fr: 'Écriture cross-origin refusée' }),
+      })
+    }
+    const token = await currentPanelToken(id)
+    if (!token) {
+      // Local mode (no password): the panel proxy needs no credential.
+      res.json({ ok: true, required: false })
+      return
+    }
+    res.setHeader('Set-Cookie', buildPluginProxyCookie(token, id, isSecureRequest(req)))
+    res.json({ ok: true, required: true })
+  })
+
+  router.all(['/:id/proxy', '/:id/proxy/o/:originKey', '/:id/proxy/o/:originKey/*targetPath'], async (req, res) => {
     const id = pluginId(req)
     if (!requireValidId(id, res)) return
 
-    let targetUrl: string | undefined = req.query['url'] as string | undefined
-    const rawUrlIdx = req.originalUrl.indexOf('url=')
-    if (rawUrlIdx !== -1) {
-      const rawParam = req.originalUrl.slice(rawUrlIdx + 4)
-      try {
-        targetUrl = decodeURIComponent(rawParam)
-      } catch {
-        targetUrl = req.query['url'] as string | undefined
+    const originKey = req.params['originKey']
+    const isPathRelay = originKey !== undefined
+    let targetUrl: string | undefined
+    if (isPathRelay) {
+      const origin = parseProxyOriginKey(Array.isArray(originKey) ? originKey[0] : originKey)
+      if (!origin) {
+        return res.status(400).json({ error: serverT({ en: 'Invalid target URL', fr: 'URL cible invalide' }) })
+      }
+      const rawPath = req.params['targetPath']
+      const segments = Array.isArray(rawPath) ? rawPath : typeof rawPath === 'string' ? [rawPath] : []
+      const queryIndex = req.originalUrl.indexOf('?')
+      const search = queryIndex === -1 ? '' : req.originalUrl.slice(queryIndex)
+      const rebuilt = new URL(origin.origin)
+      rebuilt.pathname = `/${segments.join('/')}`
+      rebuilt.search = search
+      if (rebuilt.origin !== origin.origin) {
+        return res.status(400).json({ error: serverT({ en: 'Invalid target URL', fr: 'URL cible invalide' }) })
+      }
+      targetUrl = rebuilt.href
+    } else {
+      targetUrl = req.query['url'] as string | undefined
+      const rawUrlIdx = req.originalUrl.indexOf('url=')
+      if (rawUrlIdx !== -1) {
+        const rawParam = req.originalUrl.slice(rawUrlIdx + 4)
+        try {
+          targetUrl = decodeURIComponent(rawParam)
+        } catch {
+          targetUrl = req.query['url'] as string | undefined
+        }
       }
     }
 
@@ -262,103 +366,163 @@ export function createPluginRoutes(options: PluginRoutesOptions): Router {
       return res.status(400).json({ error: serverT({ en: 'Invalid target URL', fr: 'URL cible invalide' }) })
     }
 
+    let parsed: URL
     try {
-      const parsed = new URL(targetUrl)
-      if (
-        parsed.hostname !== 'localhost' &&
-        parsed.hostname !== '127.0.0.1' &&
-        parsed.hostname !== '::1' &&
-        !parsed.hostname.endsWith('.localhost')
-      ) {
-        return res.status(403).json({
-          error: serverT({
-            en: 'Only loopback URLs can be proxied',
-            fr: 'Seules les URLs locales peuvent être relayées',
-          }),
-        })
-      }
+      parsed = new URL(targetUrl)
+    } catch {
+      return res.status(400).json({ error: serverT({ en: 'Invalid target URL', fr: 'URL cible invalide' }) })
+    }
+    if (
+      parsed.hostname !== 'localhost' &&
+      parsed.hostname !== '127.0.0.1' &&
+      parsed.hostname !== '::1' &&
+      !parsed.hostname.endsWith('.localhost')
+    ) {
+      return res.status(403).json({
+        error: serverT({
+          en: 'Only loopback URLs can be proxied',
+          fr: 'Seules les URLs locales peuvent être relayées',
+        }),
+      })
+    }
 
-      const forwardHeaders: Record<string, string> = {
-        Accept: req.headers['accept'] ?? '*/*',
-      }
-      if (req.headers['content-type']) {
-        forwardHeaders['Content-Type'] = req.headers['content-type']
-      }
+    // Before any write, the caller must prove a same-origin request (its
+    // Origin must be this OpenFox origin) in addition to the session checked
+    // by the API auth middleware.
+    if (!SAFE_PROXY_METHODS.has(req.method) && !hasAllowedWriteOrigin(req)) {
+      return res.status(403).json({
+        error: serverT({ en: 'Cross-origin write refused', fr: 'Écriture cross-origin refusée' }),
+      })
+    }
 
-      const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && req.body
-      const response = await fetch(targetUrl, {
+    const policy = resolveProxyPolicy(host.getUiContributions().panels, id)
+
+    const forwardHeaders: Record<string, string> = {
+      Accept: req.headers['accept'] ?? '*/*',
+    }
+    if (req.headers['content-type']) {
+      forwardHeaders['Content-Type'] = req.headers['content-type']
+    }
+    if (policy.sameOriginWrites) {
+      // The page runs on the OpenFox origin; an upstream that only accepts writes
+      // from its own origin needs its own origin here. No upstream credential is added.
+      forwardHeaders['Origin'] = parsed.origin
+    }
+
+    const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && req.body
+    const body = hasBody ? (typeof req.body === 'string' ? req.body : JSON.stringify(req.body)) : undefined
+
+    const controller = new AbortController()
+    const headerTimer = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS)
+    res.on('close', () => {
+      if (!res.writableFinished) controller.abort()
+    })
+
+    let response: Response
+    try {
+      response = await fetch(parsed.href, {
         method: req.method,
         headers: forwardHeaders,
-        signal: AbortSignal.timeout(10_000),
-        ...(hasBody ? { body: typeof req.body === 'string' ? req.body : JSON.stringify(req.body) } : {}),
+        signal: controller.signal,
+        ...(body !== undefined ? { body } : {}),
       })
-
-      const contentType = response.headers.get('content-type') ?? 'text/html'
-      res.status(response.status)
-      res.setHeader('Content-Type', contentType)
-      res.removeHeader('X-Frame-Options')
-      res.removeHeader('Content-Security-Policy')
-
-      if (contentType.includes('text/html')) {
-        let html = await response.text()
-        const origin = `${parsed.protocol}//${parsed.host}`
-        const interceptScript = `<script>
-(function() {
-  const origin = ${JSON.stringify(origin)};
-  const pluginId = ${JSON.stringify(id)};
-  const proxyPrefix = window.location.origin + '/api/plugins/' + encodeURIComponent(pluginId) + '/proxy?url=';
-  function toProxy(u) {
-    if (!u || typeof u !== 'string') return u;
-    if (u.startsWith(window.location.origin + '/api/')) return u;
-    if (u.startsWith('/api/')) return u;
-    if (u.startsWith('/')) return proxyPrefix + encodeURIComponent(origin + u);
-    if (u.startsWith(origin)) return proxyPrefix + encodeURIComponent(u);
-    return u;
-  }
-  const _fetch = window.fetch;
-  window.fetch = function(input, init) {
-    if (typeof input === 'string') {
-      input = toProxy(input);
-    } else if (input && typeof input.url === 'string') {
-      input = new Request(toProxy(input.url), input);
-    }
-    return _fetch.call(this, input, init);
-  };
-  const _open = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function(m, url, ...args) {
-    return _open.call(this, m, typeof url === 'string' ? toProxy(url) : url, ...args);
-  };
-})();
-</script>`
-
-        // Rewrite relative script and link src/href to proxy
-        html = html.replace(/(src|href)=["']\/([^"']+)["']/g, (match, attr, path) => {
-          if (path.startsWith('api/')) return match
-          return `${attr}="/api/plugins/${encodeURIComponent(id)}/proxy?url=${encodeURIComponent(origin + '/' + path)}"`
+    } catch (error) {
+      const fallback = await fetchNamedHost(parsed, {
+        method: req.method,
+        headers: forwardHeaders,
+        signal: controller.signal,
+        ...(body !== undefined ? { body } : {}),
+      }).catch(() => null)
+      if (!fallback) {
+        clearTimeout(headerTimer)
+        return res.status(502).json({
+          error: `Failed to connect to ${targetUrl}: ${error instanceof Error ? error.message : String(error)}`,
         })
+      }
+      response = fallback
+    }
+    clearTimeout(headerTimer)
 
-        if (html.includes('<head')) {
-          html = html.replace(/<head[^>]*>/i, `$&${interceptScript}`)
-        } else {
-          html = interceptScript + html
+    const contentType = response.headers.get('content-type') ?? 'text/html'
+    res.status(response.status)
+    res.setHeader('Content-Type', contentType)
+    for (const name of FORWARDED_RESPONSE_HEADERS) {
+      const value = response.headers.get(name)
+      if (value) res.setHeader(name, value)
+    }
+    res.removeHeader('X-Frame-Options')
+    res.removeHeader('Content-Security-Policy')
+
+    if (NULL_BODY_STATUSES.has(response.status)) {
+      res.end()
+      return
+    }
+
+    if (contentType.includes('text/event-stream')) {
+      // A live stream must reach the browser as it arrives: no body timeout, no buffering.
+      res.flushHeaders()
+      const stream = response.body as AsyncIterable<Uint8Array> | null
+      if (stream) {
+        try {
+          for await (const chunk of stream) {
+            if (res.writableEnded) break
+            res.write(Buffer.from(chunk))
+          }
+        } catch {
+          // Client went away or upstream closed: end the response quietly.
         }
-        res.send(html)
+      }
+      if (!res.writableEnded) res.end()
+      return
+    }
+
+    const bodyTimer = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS)
+    try {
+      const context: ProxyRewriteContext = {
+        pluginId: id,
+        origin: parsed.origin,
+        pageOrigin: `${req.protocol}://${req.get('host') ?? ''}`,
+        policy,
+      }
+      const hasRelayPolicy = policy.apiPrefixes.length > 0 || policy.hostPatterns.length > 0 || policy.sameOriginWrites
+      if (contentType.includes('text/html')) {
+        const html = await response.text()
+        let rewritten = rewriteProxiedHtml(html, context)
+        const interceptScript = buildProxyInterceptScript(context)
+        if (rewritten.includes('<head')) {
+          rewritten = rewritten.replace(/<head[^>]*>/i, `$&${interceptScript}`)
+        } else {
+          rewritten = interceptScript + rewritten
+        }
+        res.send(rewritten)
+      } else if (hasRelayPolicy && (contentType.includes('application/json') || contentType.includes('+json'))) {
+        // JSON payloads carry absolute upstream URLs (e.g. the boot object's
+        // `page`): relay them so the page computes the OpenFox origin for its
+        // frames and postMessage checks.
+        const text = await response.text()
+        res.send(rewriteProxiedJsonText(text, context) ?? text)
       } else {
         const buffer = await response.arrayBuffer()
         res.send(Buffer.from(buffer))
       }
     } catch (error) {
-      res.status(502).json({
-        error: `Failed to connect to ${targetUrl}: ${error instanceof Error ? error.message : String(error)}`,
-      })
+      if (!res.headersSent) {
+        res.status(502).json({
+          error: `Failed to read from ${targetUrl}: ${error instanceof Error ? error.message : String(error)}`,
+        })
+      } else if (!res.writableEnded) {
+        res.end()
+      }
+    } finally {
+      clearTimeout(bodyTimer)
     }
   })
 
   router.get('/:id/assets/*assetPath', async (req, res) => {
     const id = pluginId(req)
     if (!requireValidId(id, res)) return
-    const record = host.getPlugins().find((plugin) => plugin.id === id)
-    if (!record) return res.status(404).json({ error: serverT({ en: 'Plugin not found', fr: 'Plugin introuvable' }) })
+    const record = findPluginOr404(host, id, res)
+    if (!record) return
     const rawPath = req.params['assetPath']
     const assetPath = Array.isArray(rawPath) ? rawPath.join('/') : (rawPath ?? '')
     const registered = host.registry.getAssets(id)
@@ -379,6 +543,110 @@ export function createPluginRoutes(options: PluginRoutesOptions): Router {
   })
 
   return router
+}
+
+interface NamedHostRequest {
+  method: string
+  headers: Record<string, string>
+  body?: string
+  signal: AbortSignal
+}
+
+function isLoopbackTarget(url: URL): boolean {
+  return (
+    url.hostname === 'localhost' ||
+    url.hostname === '127.0.0.1' ||
+    url.hostname === '::1' ||
+    url.hostname.endsWith('.localhost')
+  )
+}
+
+/**
+ * Reach a `*.localhost` name on this machine when the resolver does not answer
+ * it: connect to a loopback address and keep the name in the `Host` header,
+ * which is what such a service routes on. Redirects are followed under the same
+ * loopback-only rule; a redirect to anything else is refused.
+ */
+async function fetchNamedHost(
+  target: URL,
+  init: NamedHostRequest,
+  redirectsLeft = MAX_PROXY_REDIRECTS,
+): Promise<Response> {
+  if (target.protocol !== 'http:' || !target.hostname.endsWith('.localhost')) {
+    throw new Error(`No loopback fallback for ${target.href}`)
+  }
+  let lastError: unknown
+  for (const address of ['127.0.0.1', '::1']) {
+    try {
+      return await requestLoopback(target, address, init, redirectsLeft)
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError))
+}
+
+function requestLoopback(
+  target: URL,
+  address: string,
+  init: NamedHostRequest,
+  redirectsLeft: number,
+): Promise<Response> {
+  return new Promise<Response>((resolve, reject) => {
+    const request = httpRequest(
+      {
+        host: address,
+        port: target.port === '' ? 80 : Number(target.port),
+        method: init.method,
+        path: `${target.pathname}${target.search}`,
+        headers: { ...init.headers, host: target.host },
+        signal: init.signal,
+      },
+      (upstream) => {
+        const status = upstream.statusCode ?? 502
+        const location = upstream.headers.location
+        if (status >= 300 && status < 400 && typeof location === 'string' && redirectsLeft > 0) {
+          upstream.resume()
+          let next: URL
+          try {
+            next = new URL(location, target.href)
+          } catch {
+            reject(new Error(`Invalid redirect from ${target.href}`))
+            return
+          }
+          if (next.protocol !== 'http:' || !isLoopbackTarget(next)) {
+            reject(new Error(`Refusing redirect to ${next.href}`))
+            return
+          }
+          const keepsMethod = status === 307 || status === 308
+          void fetchNamedHost(
+            next,
+            {
+              method: keepsMethod ? init.method : 'GET',
+              headers: init.headers,
+              signal: init.signal,
+              ...(keepsMethod && init.body !== undefined ? { body: init.body } : {}),
+            },
+            redirectsLeft - 1,
+          ).then(resolve, reject)
+          return
+        }
+        const headers = new Headers()
+        for (const [key, value] of Object.entries(upstream.headers)) {
+          if (Array.isArray(value)) {
+            for (const entry of value) headers.append(key, entry)
+          } else if (typeof value === 'string') {
+            headers.set(key, value)
+          }
+        }
+        const body = NULL_BODY_STATUSES.has(status) ? null : (Readable.toWeb(upstream) as ReadableStream)
+        resolve(new Response(body, { status, headers }))
+      },
+    )
+    request.on('error', reject)
+    if (init.body !== undefined) request.write(init.body)
+    request.end()
+  })
 }
 
 async function openFolderRoute(

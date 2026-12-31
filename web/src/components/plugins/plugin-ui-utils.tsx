@@ -6,6 +6,7 @@ import { pluginListResource } from '../../lib/resources'
 import { snapshot } from '../../lib/resourceCache'
 import { usePluginUiStore } from '../../stores/pluginUi'
 import { usePluginToastStore } from '../../stores/pluginToasts'
+export { usePluginProxyAccess } from '../../lib/plugin-proxy-access'
 import type {
   DeclarativeNode,
   PluginActivation,

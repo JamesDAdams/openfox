@@ -144,18 +144,50 @@ export async function verifyPassword(password: string): Promise<boolean> {
   return decrypted?.toString() === password
 }
 
-export async function tokenFromPassword(password: string): Promise<string> {
+async function signMessage(privateKey: string, message: string): Promise<string> {
+  const { createSign } = await import('node:crypto')
+  const sign = createSign('SHA256')
+  sign.update(message)
+  sign.end()
+  return sign.sign(privateKey, 'base64')
+}
+
+/** Decrypt the stored password, or null when none is configured. */
+async function decryptStoredPassword(encryptedPassword: string): Promise<string | null> {
   const privateKey = await loadPrivateKey()
-  const passwordHash = hashPassword(password)
+  const decrypted = decryptPassword(privateKey, encryptedPassword)
+  return decrypted ? decrypted.toString() : null
+}
 
-  const sign = await import('node:crypto').then((c) => {
-    const s = c.createSign('SHA256')
-    s.update(passwordHash)
-    s.end()
-    return s.sign(privateKey, 'base64')
-  })
+async function currentTokenFor(mint: (password: string) => Promise<string>): Promise<string | null> {
+  const auth = getAuthConfig()
+  if (!auth?.encryptedPassword) return null
+  const password = await decryptStoredPassword(auth.encryptedPassword)
+  return password === null ? null : mint(password)
+}
 
-  return sign
+async function verifyPasswordSigned(
+  encryptedPassword: string,
+  token: string,
+  messageForHash: (hash: string) => string,
+): Promise<boolean> {
+  const privateKey = await loadPrivateKey()
+  const password = await decryptStoredPassword(encryptedPassword)
+  if (password === null) return false
+  return verifySigned(privateKey, messageForHash(hashPassword(password)), token)
+}
+
+export async function tokenFromPassword(password: string): Promise<string> {
+  return signMessage(await loadPrivateKey(), hashPassword(password))
+}
+
+/**
+ * Dedicated credential for plugin iframe panel proxy navigations, bound to one
+ * plugin. Signed with the same key but over a distinct message, so it can never
+ * be replayed as an x-session-token header on the rest of the API.
+ */
+export async function panelTokenFromPassword(password: string, pluginId: string): Promise<string> {
+  return signMessage(await loadPrivateKey(), `panel:${pluginId}:${hashPassword(password)}`)
 }
 
 /**
@@ -163,34 +195,33 @@ export async function tokenFromPassword(password: string): Promise<string> {
  * or null when no password is configured (local mode). Used by the MCP
  * self-bootstrap so a session can connect to this very server.
  */
-export async function currentSessionToken(): Promise<string | null> {
-  const auth = getAuthConfig()
-  if (!auth?.encryptedPassword) return null
-
-  const privateKey = await loadPrivateKey()
-
-  const decrypted = decryptPassword(privateKey, auth.encryptedPassword)
-  if (!decrypted) return null
-  return await tokenFromPassword(decrypted.toString())
+export function currentSessionToken(): Promise<string | null> {
+  return currentTokenFor(tokenFromPassword)
 }
 
 export async function isValidToken(token: string): Promise<boolean> {
   if (!cachedAuth?.encryptedPassword) return false
+  return verifyPasswordSigned(cachedAuth.encryptedPassword, token, (hash) => hash)
+}
 
-  const privateKey = await loadPrivateKey()
+/** Verify a panel token bound to `pluginId`; never valid as a session token. */
+export async function isValidPanelToken(token: string, pluginId: string): Promise<boolean> {
+  if (!cachedAuth?.encryptedPassword) return false
+  return verifyPasswordSigned(cachedAuth.encryptedPassword, token, (hash) => `panel:${pluginId}:${hash}`)
+}
 
-  const decrypted = decryptPassword(privateKey, cachedAuth.encryptedPassword)
-  if (!decrypted) return false
-  const storedPassword = decrypted.toString()
-  const storedHash = hashPassword(storedPassword)
+/**
+ * Mint the current panel token for one plugin, or null when no password is
+ * configured (local mode — the proxy needs no credential there).
+ */
+export function currentPanelToken(pluginId: string): Promise<string | null> {
+  return currentTokenFor((password) => panelTokenFromPassword(password, pluginId))
+}
 
-  const verify = await import('node:crypto').then((c) => {
-    const v = c.createVerify('SHA256')
-    v.update(storedHash)
-    v.end()
-    return v
-  })
-
-  const publicKey = createPublicKey(privateKey).export({ type: 'spki', format: 'pem' })
-  return verify.verify(publicKey, token, 'base64')
+async function verifySigned(privateKey: string, message: string, token: string): Promise<boolean> {
+  const { createVerify } = await import('node:crypto')
+  const verify = createVerify('SHA256')
+  verify.update(message)
+  verify.end()
+  return verify.verify(createPublicKey(privateKey).export({ type: 'spki', format: 'pem' }), token, 'base64')
 }

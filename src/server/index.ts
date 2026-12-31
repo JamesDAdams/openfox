@@ -80,6 +80,7 @@ import { PluginHost } from './plugins/host.js'
 import { createPluginRoutes } from './routes/plugins.js'
 import { createNotificationRoutes } from './routes/notifications.js'
 import { pluginAssetToken } from './plugins/asset-auth.js'
+import { pluginProxyCookieToken } from './plugins/panel-auth.js'
 import { registerSessionFavoriteRoute } from './routes/session-favorite.js'
 import { createWhitelistRoutes } from './routes/whitelist.js'
 import { createOpenTargetRoutes } from './routes/open-targets.js'
@@ -93,6 +94,7 @@ import {
   getAuthConfig,
   verifyPassword,
   isValidToken,
+  isValidPanelToken,
   tokenFromPassword,
   currentSessionToken,
 } from './auth.js'
@@ -394,8 +396,22 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     const authConfig = getAuthConfig()
     if (authConfig?.strategy === 'network' && authConfig.encryptedPassword) {
       const headerToken = req.headers['x-session-token'] as string | undefined
-      const token = headerToken ?? pluginAssetToken(req)
-      if (!token || !(await isValidToken(token))) {
+      let authorized = false
+      if (headerToken) {
+        authorized = await isValidToken(headerToken)
+      } else {
+        const assetToken = pluginAssetToken(req)
+        if (assetToken) {
+          authorized = await isValidToken(assetToken)
+        } else {
+          // Plugin iframe navigations cannot send headers: accept the dedicated
+          // HttpOnly panel cookie on the plugin's proxy path only (never as a
+          // session token, never with the token in the URL).
+          const panel = pluginProxyCookieToken(req.path, req.headers['cookie'])
+          if (panel) authorized = await isValidPanelToken(panel.token, panel.pluginId)
+        }
+      }
+      if (!authorized) {
         res.status(401).json({ error: 'Unauthorized' })
         return
       }

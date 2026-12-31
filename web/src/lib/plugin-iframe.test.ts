@@ -38,8 +38,21 @@ describe('plugin-iframe helpers', () => {
     const resolved = resolvePluginIframeUrl('demo', 'http://127.0.0.1:43123/a/abc', {
       allowDirectLoopback: false,
     })
-    expect(resolved.src).toBe('/api/plugins/demo/proxy?url=http%3A%2F%2F127.0.0.1%3A43123%2Fa%2Fabc')
+    expect(resolved.src).toBe('/api/plugins/demo/proxy/o/http%3A%2F%2F127.0.0.1%3A43123/a/abc')
     expect(resolved.externalUrl).toBe('http://127.0.0.1:43123/a/abc')
+  })
+
+  it('keeps the upstream pathname and query in the path-style relay URL', () => {
+    const resolved = resolvePluginIframeUrl(
+      'demo',
+      'http://design.type.localhost:4800/design/art_1/?open_artifacts_shell=http%3A%2F%2Fpanel.example%3A10369&open_artifacts_id=art_1',
+      {
+        allowDirectLoopback: false,
+      },
+    )
+    expect(resolved.src).toBe(
+      '/api/plugins/demo/proxy/o/http%3A%2F%2Fdesign.type.localhost%3A4800/design/art_1/?open_artifacts_shell=http%3A%2F%2Fpanel.example%3A10369&open_artifacts_id=art_1',
+    )
   })
 
   it('resolves relative asset URLs with session token and context', () => {
