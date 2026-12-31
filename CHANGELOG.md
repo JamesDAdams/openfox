@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.21.0 - 2026-12-31
+
+### Features
+
+- **Add a project straight from the split-view new-session picker** — the picker now offers "Add project" (pick an existing folder) and "New project" in its footer, so a missing project no longer sends you back to the home page; the modal stays open and the new project shows up in the list, with the permission-denied fix flow when the folder is not writable.
+- **Open the new-session picker from the OpenFox wordmark** — in split view, clicking the OpenFox title in the header opens the project picker; elsewhere the title still goes back to the split view.
+
+### Bug Fixes
+
+- **One Escape closes only the topmost modal** — with a modal opened from another modal (folder browser or new-project form inside the session picker), Escape closed both layers at once and unmounted the inner dialog; only the innermost open modal now reacts.
+
 ## 3.20.0 - 2026-12-30
 
 ### Features

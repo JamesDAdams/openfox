@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## 3.21.0 - 2026-12-31
+
+### Nouveautés
+
+- **Ajouter un projet depuis le sélecteur de nouvelle session de la vue divisée** — le sélecteur propose désormais « Ajouter un projet » (choisir un dossier existant) et « Nouveau projet » dans son pied de page : un projet manquant ne renvoie plus vers la page d’accueil ; la modale reste ouverte et le nouveau projet apparaît dans la liste, avec le parcours de correction des droits quand le dossier n’est pas accessible en écriture.
+- **Ouvrir le sélecteur de nouvelle session depuis le mot OpenFox** — en vue divisée, cliquer sur le titre OpenFox de l’en-tête ouvre le sélecteur de projets ; ailleurs, le titre ramène toujours à la vue divisée.
+
+### Corrections
+
+- **Une seule touche Échap ne ferme que la modale du dessus** — lorsqu’une modale en ouvre une autre (sélecteur de dossier ou formulaire de nouveau projet dans le sélecteur de session), Échap fermait les deux niveaux d’un coup et démontait la boîte interne ; seule la modale ouverte la plus profonde réagit désormais.
+
 ## 3.20.0 - 2026-12-30
 
 ### Nouveautés
