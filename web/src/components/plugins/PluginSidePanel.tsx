@@ -16,6 +16,7 @@ import {
   panelPluginId,
   resolvePanelView,
   useInitPanelContent,
+  usePluginProxyAccess,
   type PluginActionContext,
 } from './plugin-ui-utils'
 import type { PluginUiPanel, PluginUiPanelWidth } from '@shared/plugin.js'
@@ -201,6 +202,7 @@ function PluginSidePanelDock({
     token,
     panelContext,
   )
+  const proxyAccessReady = usePluginProxyAccess(targetPluginId, resolvedIframe?.src)
 
   const handleClose = () => {
     setFullscreen(false)
@@ -279,7 +281,7 @@ function PluginSidePanelDock({
         {resolvedIframe ? (
           <iframe
             key={`${resolvedIframe.src}:${reloadNonce}`}
-            src={resolvedIframe.src}
+            src={proxyAccessReady ? resolvedIframe.src : undefined}
             sandbox={sandboxAttr}
             className="w-full h-full border-0 bg-primary"
             title={dynamicTitle}

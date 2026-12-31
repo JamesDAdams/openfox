@@ -77,6 +77,16 @@ export interface ResolvedPluginIframeUrl {
  * - Otherwise HTTP(S) URLs route through `/api/plugins/<id>/proxy?url=...` so
  *   LAN/remote browsers can still reach loopback services hosted alongside OpenFox.
  */
+/**
+ * Path-style relay URL for an upstream absolute URL (see server proxy-policy):
+ * the upstream pathname stays in the path so relative resources and the
+ * document query string survive the relay.
+ */
+export function pluginProxyPath(pluginId: string, target: string): string {
+  const url = new URL(target)
+  return `/api/plugins/${encodeURIComponent(pluginId)}/proxy/o/${encodeURIComponent(url.origin)}${url.pathname}${url.search}${url.hash}`
+}
+
 export function resolvePluginIframeUrl(
   pluginId: string,
   url: string,
@@ -89,7 +99,7 @@ export function resolvePluginIframeUrl(
       return { src: trimmed, externalUrl: trimmed, proxiedForRemote: false }
     }
     return {
-      src: `/api/plugins/${encodeURIComponent(pluginId)}/proxy?url=${encodeURIComponent(trimmed)}`,
+      src: pluginProxyPath(pluginId, trimmed),
       externalUrl: trimmed,
       proxiedForRemote: loopbackTarget && !isBrowserOnLoopback(),
     }

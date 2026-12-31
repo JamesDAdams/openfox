@@ -316,6 +316,33 @@ export interface PluginUiPanelWidth {
   max?: number
 }
 
+/**
+ * What a plugin's iframe panel may relay through `/api/plugins/<id>/proxy` when
+ * the browser is remote. Every entry is re-validated by the host: anything that
+ * is not an `/api/` namespace or a loopback name is dropped.
+ */
+export interface PluginUiPanelProxyPolicy {
+  /**
+   * Path prefixes served by the proxied origin that must be relayed even though
+   * they look like OpenFox API paths (e.g. `/api/vendor.`). Each entry must
+   * start with `/api/` and carry no query, fragment or traversal.
+   */
+  apiPrefixes?: string[]
+  /**
+   * Extra loopback host names the proxied page may reach through the proxy, on
+   * the proxied origin's scheme and port. Exact loopback names (`localhost`,
+   * `127.0.0.1`, `::1`) or one wildcard label before a `.localhost` suffix
+   * (`*.type.localhost`).
+   */
+  hostPatterns?: string[]
+  /**
+   * Send `Origin: <proxied origin>` with the forwarded request, for upstreams
+   * that only accept writes from their own origin. The upstream's own
+   * credentials are never added.
+   */
+  sameOriginWrites?: boolean
+}
+
 export interface PluginUiPanel {
   id: string
   pluginId?: string
@@ -338,6 +365,8 @@ export interface PluginUiPanel {
   allowDirectLoopback?: boolean
   /** Optional safe sandbox tokens for iframe panels (defaults to `['allow-scripts', 'allow-forms']`). */
   sandbox?: PluginIframeSandboxToken[]
+  /** Optional relay policy for the page served through the proxy (remote browsers). */
+  proxy?: PluginUiPanelProxyPolicy
 }
 
 export interface PluginSettingsTab {

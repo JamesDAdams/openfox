@@ -27,6 +27,21 @@ function setupRoot() {
 
 const tick = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/**
+ * Polls until `getValue` returns a truthy value. Replaces fixed sleeps for
+ * async UI work (stubbed fetches, React commits) so full-suite CPU load
+ * cannot race the assertions; a real regression still fails on timeout.
+ */
+async function waitFor<T>(getValue: () => T | null | undefined | false, timeoutMs = 2000): Promise<T> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const value = getValue()
+    if (value) return value
+    if (Date.now() >= deadline) throw new Error(`waitFor timed out after ${timeoutMs}ms`)
+    await tick(5)
+  }
+}
+
 /** Renders the modal on step 2 with the shared onSave mock, then waits for its effects to settle. */
 async function renderProviderModal(props: Partial<ComponentProps<typeof ProviderModal>> = {}, waitMs = 200) {
   root.render(
@@ -37,6 +52,11 @@ async function renderProviderModal(props: Partial<ComponentProps<typeof Provider
       initialStep={props.initialStep ?? 2}
       {...props}
     />,
+  )
+  // Wait for the first React commit before the settle delay: a fixed timer
+  // alone can fire before the render lands on a loaded machine.
+  await waitFor(() =>
+    document.body.querySelector('[data-testid="provider-modal-save"], [data-testid="provider-modal-next"]'),
   )
   await tick(waitMs)
 }
@@ -82,9 +102,13 @@ describe('ProviderModal - thinkingLevel persistence', () => {
     await renderProviderModal({ editProvider: makeEditProvider(), editModelId: modelId })
 
     // Find the reasoning effort input (free-text variant; the select variant is
-    // matched via the same aria-label in other tests)
-    const effortInput = document.body.querySelector('input[aria-label="Reasoning effort"]') as HTMLInputElement | null
-    if (thinkingLevel !== undefined && effortInput) setInputValue(effortInput, thinkingLevel)
+    // matched via the same aria-label in other tests). It is rendered from
+    // state seeded by an effect, so wait for it instead of assuming the fixed
+    // render delay was enough.
+    const effortInput = await waitFor(
+      () => document.body.querySelector('input[aria-label="Reasoning effort"]') as HTMLInputElement | null,
+    )
+    if (thinkingLevel !== undefined) setInputValue(effortInput, thinkingLevel)
 
     // Click "Save Provider" (no separate review step anymore)
     clickSave()
@@ -419,17 +443,20 @@ describe('ProviderModal - thinkingLevel persistence', () => {
     // Starts on step 1: the engine picker is only reachable from there.
     await renderProviderModal({ initialStep: undefined }, 100)
 
-    buttonByText('Account Provider')?.click()
-    await tick(0)
-    buttonByText(engineName)?.click()
-    await tick(0)
-
-    const nextButton = document.body.querySelector('[data-testid="provider-modal-next"]') as HTMLButtonElement | null
-    expect(nextButton?.disabled).toBe(false)
-    nextButton?.click()
-    await tick()
-
-    clickSave()
+    const presetButton = await waitFor(() => buttonByText('Account Provider'))
+    presetButton.click()
+    const engineButton = await waitFor(() => buttonByText(engineName))
+    engineButton.click()
+    const nextButton = await waitFor(() => {
+      const button = document.body.querySelector('[data-testid="provider-modal-next"]') as HTMLButtonElement | null
+      return button && !button.disabled ? button : null
+    })
+    nextButton.click()
+    const saveButton = await waitFor(
+      () => document.body.querySelector('[data-testid="provider-modal-save"]') as HTMLButtonElement | null,
+    )
+    saveButton.click()
+    await waitFor(() => onSaveMock.mock.calls.length > 0)
 
     expect(onSaveMock).toHaveBeenCalledTimes(1)
     const savedData = savedProvider()
@@ -451,20 +478,17 @@ describe('ProviderModal - thinkingLevel persistence', () => {
     // Step 1 only: the engine picker lives there.
     await renderProviderModal({ initialStep: undefined }, 100)
 
-    buttonByText('Ollama')?.click()
-    await tick(0)
-
     const urlInput = document.body.querySelector('[data-testid="provider-modal-url"]') as HTMLInputElement
     const nameInput = document.body.querySelector('input[placeholder="My LLM Server"]') as HTMLInputElement
-    expect(urlInput.value).toBe('http://localhost:11434')
-    expect(nameInput.value).toBe('Ollama')
+
+    const ollamaButton = await waitFor(() => buttonByText('Ollama'))
+    ollamaButton.click()
+    await waitFor(() => (urlInput.value === 'http://localhost:11434' && nameInput.value === 'Ollama' ? true : null))
 
     // Regression: clicking a second card must overwrite the pre-filled values.
-    buttonByText('LM Studio')?.click()
-    await tick(0)
-
-    expect(urlInput.value).toBe('http://localhost:1234')
-    expect(nameInput.value).toBe('LM Studio')
+    const lmStudioButton = await waitFor(() => buttonByText('LM Studio'))
+    lmStudioButton.click()
+    await waitFor(() => (urlInput.value === 'http://localhost:1234' && nameInput.value === 'LM Studio' ? true : null))
   })
 
   it('prefills Unsloth URL and name when its card is clicked', async () => {
@@ -479,13 +503,12 @@ describe('ProviderModal - thinkingLevel persistence', () => {
 
     await renderProviderModal({ initialStep: undefined }, 100)
 
-    buttonByText('Unsloth')?.click()
-    await tick(0)
+    const unslothButton = await waitFor(() => buttonByText('Unsloth'))
+    unslothButton.click()
 
     const urlInput = document.body.querySelector('[data-testid="provider-modal-url"]') as HTMLInputElement
     const nameInput = document.body.querySelector('input[placeholder="My LLM Server"]') as HTMLInputElement
-    expect(urlInput.value).toBe('http://localhost:8888')
-    expect(nameInput.value).toBe('Unsloth')
+    await waitFor(() => (urlInput.value === 'http://localhost:8888' && nameInput.value === 'Unsloth' ? true : null))
   })
 
   it('disables reasoning messages when auto-config detects a rejected history field', async () => {
@@ -1673,14 +1696,11 @@ describe('ProviderModal - plugins and proxy informational banners (Step 1)', () 
     expect(logoInput).toBeTruthy()
 
     // When selecting a built-in provider with an inherent logo (e.g. Ollama)
-    const ollamaBtn = Array.from(document.body.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Ollama'),
+    const ollamaBtn = await waitFor(() =>
+      Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes('Ollama')),
     )
-    ollamaBtn?.click()
-    await tick(50)
-
-    const hiddenLogoInput = document.body.querySelector('input[placeholder="https://example.com/logo.png"]')
-    expect(hiddenLogoInput).toBeNull()
+    ollamaBtn.click()
+    await waitFor(() => document.body.querySelector('input[placeholder="https://example.com/logo.png"]') === null)
   })
 
   it('hides Logo URL input when editProvider has a saved logo', async () => {
@@ -1793,17 +1813,23 @@ describe('ProviderModal - provider auth zone context', () => {
     const calls = stubAuthFetch()
     await renderProviderModal({ initialStep: undefined }, 100)
 
-    buttonByText('Google Antigravity')?.click()
-    await tick(0)
-    const nextButton = document.body.querySelector('[data-testid="provider-modal-next"]') as HTMLButtonElement | null
-    nextButton?.click()
-    await tick(250)
+    const presetButton = await waitFor(() => buttonByText('Google Antigravity'))
+    presetButton.click()
+    const nextButton = await waitFor(() => {
+      const button = document.body.querySelector('[data-testid="provider-modal-next"]') as HTMLButtonElement | null
+      return button && !button.disabled ? button : null
+    })
+    nextButton.click()
 
-    const createCall = calls.find((call) => call.url.endsWith('/api/providers') && !call.url.includes('models'))
+    const createCall = await waitFor(() =>
+      calls.find((call) => call.url.endsWith('/api/providers') && !call.url.includes('models')),
+    )
     expect(createCall).toBeDefined()
     // The zone re-renders once the draft id exists, so assert on the latest call.
-    const rpcCalls = calls.filter((call) => call.url.includes('/rpc/getAuthUi'))
-    expect(rpcCalls.length).toBeGreaterThan(0)
+    const rpcCalls = await waitFor(() => {
+      const matches = calls.filter((call) => call.url.includes('/rpc/getAuthUi'))
+      return matches.length > 0 ? matches : null
+    })
     expect((rpcCalls[rpcCalls.length - 1]?.body as { params?: { providerId?: string } }).params?.providerId).toBe(
       'draft-provider-id',
     )
