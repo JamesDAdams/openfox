@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## 3.25.1 - 2027-01-01
+
+### Corrections
+
+- **OpenFox ne meurt plus en silence pendant qu’un agent tourne** — les plantages sont consignés dans `<dataDir>/logs/openfox.log` (rotation 5 Mo × 3) avec la pile, le profil mémoire, les outils actifs, les sessions et les processus d’arrière-plan, plus un échantillon mémoire toutes les 60 s ; le journal ne peut plus faire tomber le processus sur un contexte circulaire ou BigInt, et une exception non interceptée affiche désormais le chemin du journal avant de quitter.
+- **Un plantage ne met plus fin à la session** — la commande `openfox` seule supervise le serveur et le relance après une sortie anormale (backoff 1 s → 3 s → 10 s → 30 s, jusqu’à 4 plantages) en consignant la cause ; `SIGINT`/`SIGTERM` et le redémarrage de mise à jour mettent fin à la chaîne. Les harnais peuvent s’en exclure avec `OPENFOX_NO_SUPERVISOR=1`.
+- **Une sortie de commande énorme ne peut plus épuiser la mémoire** — `run_command`, les étapes shell de workflow, les processus d’arrière-plan et le terminal conservent une tête et une queue glissantes bornées (2 Mo pour les commandes, 5 000 lignes / 1 Mo pour les processus d’arrière-plan, 4 Mo pour l’historique du terminal) au lieu de tout accumuler avant de tronquer.
+- **Un agent ne peut plus tuer le serveur OpenFox lui-même** — `run_command` refuse les commandes visant le port écouté par OpenFox (10369 par défaut), `pkill` sur openfox/node ou son propre PID ; tuer des processus sur n’importe quel autre port reste autorisé.
+
 ## 3.25.0 - 2027-01-01
 
 ### Nouveautés

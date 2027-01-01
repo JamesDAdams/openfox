@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.25.1 - 2027-01-01
+
+### Bug Fixes
+
+- **OpenFox no longer dies silently while an agent runs** — crashes are recorded in `<dataDir>/logs/openfox.log` (rotated 5 MB × 3) with the stack, memory profile, active tools, sessions and background processes, plus a memory sample every 60 s; the logger can no longer take the process down on a circular or BigInt context, and an uncaught exception now prints the log path before exiting.
+- **A crash no longer ends the session** — the bare `openfox` command supervises the server and relaunches it after an abnormal exit (1 s → 3 s → 10 s → 30 s backoff, up to 4 crashes) with the reason logged; `SIGINT`/`SIGTERM` and the update restart end the chain. Harnesses can opt out with `OPENFOX_NO_SUPERVISOR=1`.
+- **Huge command output can no longer exhaust memory** — `run_command`, workflow shell steps, background processes and the terminal keep a bounded head + rolling tail (2 MB for commands, 5 000 lines / 1 MB for background processes, 4 MB for terminal history) instead of accumulating everything before truncating.
+- **An agent can no longer kill the OpenFox server itself** — `run_command` refuses commands targeting the port OpenFox listens on (10369 by default), `pkill` on openfox/node, or its own PID; killing processes on any other port stays allowed.
+
 ## 3.25.0 - 2027-01-01
 
 ### Features
