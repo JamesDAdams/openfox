@@ -1,5 +1,17 @@
 # Journal des modifications
 
+## 3.23.1 - 2027-01-01
+
+### Nouveautés
+
+- **La barre de contexte d’un sous-agent survit à la fin de son exécution** — un sous-agent terminé garde son compteur de tokens, son pourcentage et sa barre de progression, y compris après un rechargement de la page ou une reconnexion WebSocket ; les valeurs sont repliées côté serveur depuis les événements `context.state` au lieu de vivre uniquement dans le flux en direct.
+- **Ligne d’activité compacte dans les panneaux de sous-agent** — le réglage d’affichage replie désormais aussi les blocs de réflexion et les appels d’outils d’un sous-agent en une seule ligne cliquable (`A réfléchi pendant 12s · 3 appels d’outils`), les widgets interactifs comme les cartes `ask_user` restant visibles.
+
+### Corrections
+
+- **Un sous-agent interrompu reprend au lieu de repartir de zéro** — après une coupure ou un redémarrage, la relance rattache l’exécution interrompue (même identifiant, historique complet) au lieu d’en créer une nouvelle ; cela couvre aussi les étapes de workflow comme le vérificateur, et une étape relancée plus tard repart à neuf pour ne pas hériter de résultats périmés.
+- **Le modèle sait qu’une exécution a été reprise** — la sortie de l’outil indique désormais l’identifiant de l’exécution reprise, pour que l’agent sache que le contexte précédent a été rattaché.
+
 ## 3.23.0 - 2027-01-01
 
 ### Nouveautés

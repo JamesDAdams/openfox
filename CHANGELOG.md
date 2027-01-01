@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.23.1 - 2027-01-01
+
+### Features
+
+- **Sub-agent context bar survives the end of the run** — a finished sub-agent keeps showing its token count, percentage and progress bar, including after a page reload or a WS reconnect; the values are folded server-side from the `context.state` events instead of living only in the live stream.
+- **Compact activity line in sub-agent panels** — the Display setting now also collapses a sub-agent's thinking blocks and tool calls into one clickable line (`Thought for 12s · 3 tool calls`), with interactive widgets such as `ask_user` cards left visible.
+
+### Bug Fixes
+
+- **An interrupted sub-agent resumes instead of restarting from zero** — relaunching after a cut or a reboot reattaches the interrupted run (same id, full history) rather than creating a new one; this also covers workflow steps like the verifier, and a step re-run later starts fresh so stale findings are not inherited.
+- **The model is told when a run was resumed** — the tool output now states the resumed run id, so the agent knows the previous context was reattached.
+
 ## 3.23.0 - 2027-01-01
 
 ### Features
