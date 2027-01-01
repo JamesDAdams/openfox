@@ -1,11 +1,12 @@
 import { create } from 'zustand'
 import { SETTINGS_KEYS, settingResource, setSetting } from '../lib/resources'
 import { load as loadResource, snapshot, subscribe } from '../lib/resourceCache'
+import { PLUGIN_UPDATE_SETTINGS_DEFAULTS, type PluginUpdateInterval } from '@shared/plugin-update-settings.js'
 
 // Sound event types
 export type SoundEvent = 'complete' | 'waiting_for_user' | 'phase_done' | 'phase_blocked' | 'new_message'
 
-export type PluginUpdateInterval = '1h' | '6h' | '24h' | 'startup'
+export type { PluginUpdateInterval }
 
 // Agent types that can have per-agent overrides
 export type AgentType = 'planner' | 'build' | 'sub-agent'
@@ -28,6 +29,7 @@ export interface NotificationSettings {
   // Plugin update notifications
   pluginUpdateNotificationEnabled: boolean
   pluginUpdateCheckInterval: PluginUpdateInterval
+  pluginAutoUpdateEnabled: boolean
 
   // Per-event config (global defaults)
   events: Record<SoundEvent, EventNotificationConfig>
@@ -83,8 +85,9 @@ const DEFAULT_NEW_MESSAGE_CONFIG: EventNotificationConfig = {
 export const DEFAULT_SETTINGS: NotificationSettings = {
   soundEnabled: true,
   browserNotificationEnabled: false,
-  pluginUpdateNotificationEnabled: true,
-  pluginUpdateCheckInterval: '1h',
+  pluginUpdateNotificationEnabled: PLUGIN_UPDATE_SETTINGS_DEFAULTS.pluginUpdateNotificationEnabled,
+  pluginUpdateCheckInterval: PLUGIN_UPDATE_SETTINGS_DEFAULTS.pluginUpdateCheckInterval,
+  pluginAutoUpdateEnabled: PLUGIN_UPDATE_SETTINGS_DEFAULTS.pluginAutoUpdateEnabled,
   events: {
     complete: { ...DEFAULT_EVENT_CONFIG },
     waiting_for_user: { ...DEFAULT_EVENT_CONFIG },
@@ -118,6 +121,8 @@ interface NotificationSettingsState {
 
   load: () => void
   update: (settings: NotificationSettings) => void
+  // Convenience: toggle plugin auto-update without writing defaults over unloaded settings
+  updatePluginAutoUpdate: (enabled: boolean) => void
   // Convenience: update a single event's config
   updateEvent: (event: SoundEvent, config: Partial<EventNotificationConfig>) => void
   // Convenience: update an agent override
@@ -161,6 +166,12 @@ export const useNotificationSettingsStore = create<NotificationSettingsState>((s
   update: (settings) => {
     set({ settings })
     persist(settings)
+  },
+
+  updatePluginAutoUpdate: (enabled) => {
+    const updated: NotificationSettings = { ...get().settings, pluginAutoUpdateEnabled: enabled }
+    set({ settings: updated })
+    persist(updated)
   },
 
   updateEvent: (event, config) => {
@@ -213,6 +224,7 @@ function mergeWithDefaults(partial: Partial<NotificationSettings>): Notification
     pluginUpdateNotificationEnabled:
       partial.pluginUpdateNotificationEnabled ?? DEFAULT_SETTINGS.pluginUpdateNotificationEnabled,
     pluginUpdateCheckInterval: partial.pluginUpdateCheckInterval ?? DEFAULT_SETTINGS.pluginUpdateCheckInterval,
+    pluginAutoUpdateEnabled: partial.pluginAutoUpdateEnabled ?? DEFAULT_SETTINGS.pluginAutoUpdateEnabled,
     events: {
       complete: { ...DEFAULT_EVENT_CONFIG, ...partial.events?.complete },
       waiting_for_user: { ...DEFAULT_EVENT_CONFIG, ...partial.events?.waiting_for_user },

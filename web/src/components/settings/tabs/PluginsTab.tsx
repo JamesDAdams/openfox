@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
+import { useNotificationSettingsStore } from '../../../stores/notifications'
 import { useT } from '../../../hooks/useT'
 import { useLocalizedString } from '../../../hooks/useLocalizedString'
 import { usePlugins } from '../../../hooks/usePlugins'
@@ -245,7 +246,12 @@ function InstalledPluginCard({ plugin, update }: { plugin: PluginInfo; update?: 
       }
       right={
         <div className="flex flex-col items-end gap-2">
-          <Toggle enabled={plugin.enabled} disabled={busy} onClick={() => void toggleEnabled(!plugin.enabled)} />
+          <Toggle
+            enabled={plugin.enabled}
+            disabled={busy}
+            label={t({ en: 'Enable {{name}}', fr: 'Activer {{name}}' }, { name: plugin.displayName })}
+            onClick={() => void toggleEnabled(!plugin.enabled)}
+          />
           <div className="flex gap-1">
             {update?.updateAvailable ? (
               <Button variant="primary" size="sm" disabled={busy} onClick={() => void updateToLatest()}>
@@ -469,6 +475,14 @@ function PluginDiagnosticsSection() {
 export function PluginsTab() {
   const t = useT()
   const { plugins } = usePlugins()
+  const notificationSettings = useNotificationSettingsStore((s) => s.settings)
+  const notificationSettingsLoaded = useNotificationSettingsStore((s) => s.loaded)
+  const updatePluginAutoUpdate = useNotificationSettingsStore((s) => s.updatePluginAutoUpdate)
+  const loadNotificationSettings = useNotificationSettingsStore((s) => s.load)
+  useEffect(() => {
+    loadNotificationSettings()
+  }, [loadNotificationSettings])
+  const autoUpdateEnabled = notificationSettings.pluginAutoUpdateEnabled
   const { data: registry, loading: registryLoading, error: registryError } = useResource(pluginRegistryResource)
   const installedIds = new Set(plugins.map((plugin) => plugin.id))
   const [checking, setChecking] = useState(false)
@@ -526,6 +540,25 @@ export function PluginsTab() {
                 : t({ en: 'Check for updates', fr: 'Vérifier les mises à jour' })}
             </Button>
           </div>
+        </div>
+        <div className="flex items-start justify-between gap-3 mb-3">
+          <div className="min-w-0">
+            <div className="text-sm text-text-primary">
+              {t({ en: 'Auto-update plugins', fr: 'Mise à jour auto des plugins' })}
+            </div>
+            <div className="text-xs text-text-muted mt-0.5">
+              {t({
+                en: 'Reinstall outdated plugins automatically when an update check finds a new version. Disabled plugins are skipped. Checks follow the frequency set in Settings → Notifications.',
+                fr: 'Réinstalle automatiquement les plugins obsolètes lorsqu’une vérification trouve une nouvelle version. Les plugins désactivés sont ignorés. Les vérifications suivent la fréquence définie dans Paramètres → Notifications.',
+              })}
+            </div>
+          </div>
+          <Toggle
+            enabled={autoUpdateEnabled}
+            disabled={!notificationSettingsLoaded}
+            label={t({ en: 'Auto-update plugins', fr: 'Mise à jour auto des plugins' })}
+            onClick={() => updatePluginAutoUpdate(!autoUpdateEnabled)}
+          />
         </div>
         {checkError ? <p className="text-xs text-accent-error mb-2">{checkError}</p> : null}
         {plugins.length === 0 ? (

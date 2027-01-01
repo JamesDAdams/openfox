@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PluginsTab } from './PluginsTab'
+import { useNotificationSettingsStore, DEFAULT_SETTINGS } from '../../../stores/notifications'
 import type { PluginInfo } from '@shared/plugin.js'
 
 const refresh = vi.fn()
@@ -85,7 +86,7 @@ vi.mock('../../plugins/PluginSettingsForm', () => ({
 }))
 
 vi.mock('../../../lib/api', () => ({
-  authFetch: vi.fn().mockResolvedValue(new Response('{}', { status: 200 })),
+  authFetch: vi.fn().mockImplementation(async () => new Response('{}', { status: 200 })),
 }))
 
 function makePlugin(overrides: Partial<PluginInfo> = {}): PluginInfo {
@@ -180,7 +181,7 @@ describe('PluginsTab', () => {
   it('disables a plugin from the toggle', async () => {
     setPluginEnabled.mockResolvedValue({ ok: true })
     render(<PluginsTab />)
-    const toggle = screen.getByRole('switch')
+    const toggle = screen.getByRole('switch', { name: 'Enable Demo plugin' })
     await userEvent.setup().click(toggle)
     await waitFor(() => expect(setPluginEnabled).toHaveBeenCalledWith('openfox-demo', false))
     expect(refresh).toHaveBeenCalled()
@@ -378,5 +379,35 @@ describe('PluginsTab', () => {
 
     await waitFor(() => expect(screen.getByText('registry unreachable')).toBeDefined())
     expect(screen.queryByText('All plugins are up to date')).toBeNull()
+  })
+
+  it('offers an auto-update plugins toggle next to check-for-updates and persists it', async () => {
+    useNotificationSettingsStore.setState({
+      settings: { ...DEFAULT_SETTINGS, pluginAutoUpdateEnabled: true },
+      loaded: true,
+    })
+    render(<PluginsTab />)
+
+    const installedSection = screen.getByText('Installed plugins').closest('section')!
+    const toggle = screen.getByRole('switch', { name: 'Auto-update plugins' })
+    expect(installedSection.contains(toggle)).toBe(true)
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+
+    await userEvent.setup().click(toggle)
+
+    await waitFor(() => expect(useNotificationSettingsStore.getState().settings.pluginAutoUpdateEnabled).toBe(false))
+  })
+
+  it('ignores clicks on the auto-update toggle until notification settings are loaded', async () => {
+    useNotificationSettingsStore.setState({
+      settings: { ...DEFAULT_SETTINGS, pluginAutoUpdateEnabled: true },
+      loaded: false,
+    })
+    render(<PluginsTab />)
+
+    const toggle = screen.getByRole('switch', { name: 'Auto-update plugins' })
+    await userEvent.setup().click(toggle)
+
+    expect(useNotificationSettingsStore.getState().settings.pluginAutoUpdateEnabled).toBe(true)
   })
 })

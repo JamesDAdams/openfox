@@ -57,7 +57,7 @@ import { setPluginThinkingGuards } from './thinking-guards.js'
 import { setPluginWorkflowStepTypes } from './workflow-step-types.js'
 import { setPluginAgentTypes } from './agent-types.js'
 import { setPluginHookEmitter } from './hook-emitter.js'
-import { PluginUpdateChecker, type PluginUpdateInfo } from './update-checker.js'
+import { PluginUpdateChecker, type CheckUpdatesOptions, type PluginUpdateInfo } from './update-checker.js'
 
 const execFileP = promisify(execFile)
 const DISABLED_KEY = 'plugin.disabled'
@@ -104,6 +104,13 @@ export class PluginHost {
       configDirectory: options.configDirectory,
       notifications: this.notifications,
       logger: options.logger,
+      autoUpdate: async (pluginId) => {
+        const diagnostic = await this.reinstall(pluginId)
+        return diagnostic.loaded
+          ? { status: 'updated' as const }
+          : { status: 'failed' as const, ...(diagnostic.error ? { error: diagnostic.error } : {}) }
+      },
+      isEnabled: (pluginId) => this.records.get(pluginId)?.enabled === true,
     })
   }
 
@@ -141,8 +148,8 @@ export class PluginHost {
     this.updateChecker.stop()
   }
 
-  async checkUpdates(): Promise<PluginUpdateInfo[]> {
-    return this.updateChecker.checkUpdates()
+  async checkUpdates(options: CheckUpdatesOptions = {}): Promise<PluginUpdateInfo[]> {
+    return this.updateChecker.checkUpdates(options)
   }
 
   getDiagnostics(): PluginDiagnostic[] {

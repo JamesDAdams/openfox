@@ -172,4 +172,159 @@ describe('PluginUpdateChecker', () => {
     })
     expect(results.find((r) => r.packageName === 'git-plugin')?.updateAvailable).toBe(true)
   })
+
+  describe('auto-update', () => {
+    async function writeNpmPlugin(latestVersion = '1.2.0'): Promise<typeof fetch> {
+      const pluginDir = join(configDirectory, 'plugins', 'auto-plugin')
+      await mkdir(pluginDir, { recursive: true })
+      await writeFile(
+        join(pluginDir, 'package.json'),
+        JSON.stringify({
+          name: 'auto-plugin',
+          version: '1.0.0',
+          openfox: { apiVersion: 2, displayName: 'Auto Plugin' },
+        }),
+      )
+      return vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ version: latestVersion }),
+      }) as unknown as typeof fetch
+    }
+
+    it('reads pluginAutoUpdateEnabled from settings, defaulting to true', () => {
+      const checker = new PluginUpdateChecker({ configDirectory, notifications, logger })
+      expect(checker.getSettings().pluginAutoUpdateEnabled).toBe(true)
+
+      setSetting('notification_settings', JSON.stringify({ pluginAutoUpdateEnabled: false }))
+      expect(checker.getSettings().pluginAutoUpdateEnabled).toBe(false)
+
+      setSetting('notification_settings', JSON.stringify({ pluginUpdateNotificationEnabled: false }))
+      expect(checker.getSettings().pluginAutoUpdateEnabled).toBe(true)
+    })
+
+    it('does not reinstall when auto-update is disabled', async () => {
+      setSetting('notification_settings', JSON.stringify({ pluginAutoUpdateEnabled: false }))
+      const fetcher = await writeNpmPlugin()
+      const autoUpdate = vi.fn().mockResolvedValue({ status: 'updated' })
+      const checker = new PluginUpdateChecker({ configDirectory, notifications, logger, fetcher, autoUpdate })
+
+      await checker.checkUpdates()
+
+      expect(autoUpdate).not.toHaveBeenCalled()
+    })
+
+    it('does not reinstall on a manual (read-only) check', async () => {
+      setSetting('notification_settings', JSON.stringify({ pluginAutoUpdateEnabled: true }))
+      const fetcher = await writeNpmPlugin()
+      const autoUpdate = vi.fn().mockResolvedValue({ status: 'updated' })
+      const checker = new PluginUpdateChecker({ configDirectory, notifications, logger, fetcher, autoUpdate })
+
+      const results = await checker.checkUpdates({ autoApply: false })
+
+      expect(results).toHaveLength(1)
+      expect(autoUpdate).not.toHaveBeenCalled()
+    })
+
+    it('skips a plugin the user disabled', async () => {
+      setSetting('notification_settings', JSON.stringify({ pluginAutoUpdateEnabled: true }))
+      const fetcher = await writeNpmPlugin()
+      const autoUpdate = vi.fn().mockResolvedValue({ status: 'updated' })
+      const checker = new PluginUpdateChecker({
+        configDirectory,
+        notifications,
+        logger,
+        fetcher,
+        autoUpdate,
+        isEnabled: (pluginId) => pluginId !== 'auto-plugin',
+      })
+
+      await checker.checkUpdates()
+
+      expect(autoUpdate).not.toHaveBeenCalled()
+    })
+
+    it('reinstalls an outdated plugin and emits progress then success notifications', async () => {
+      setSetting('notification_settings', JSON.stringify({ pluginAutoUpdateEnabled: true }))
+      const fetcher = await writeNpmPlugin()
+      const autoUpdate = vi.fn().mockResolvedValue({ status: 'updated' })
+      const emitSpy = vi.spyOn(notifications, 'emit')
+      const checker = new PluginUpdateChecker({ configDirectory, notifications, logger, fetcher, autoUpdate })
+
+      await checker.checkUpdates()
+
+      expect(autoUpdate).toHaveBeenCalledWith('auto-plugin')
+      expect(emitSpy).toHaveBeenCalledTimes(3)
+      expect(emitSpy.mock.calls[0]?.[1]).toMatchObject({
+        title: { en: 'Update available: Auto Plugin', fr: 'Mise à jour disponible : Auto Plugin' },
+        level: 'info',
+      })
+      expect(emitSpy.mock.calls[1]?.[1]).toMatchObject({
+        title: { en: 'Updating plugin: Auto Plugin', fr: 'Mise à jour du plugin en cours : Auto Plugin' },
+        level: 'info',
+      })
+      expect(emitSpy.mock.calls[2]?.[1]).toMatchObject({
+        title: { en: 'Plugin updated: Auto Plugin', fr: 'Plugin mis à jour : Auto Plugin' },
+        level: 'success',
+      })
+    })
+
+    it('only attempts the auto-update once per update', async () => {
+      setSetting('notification_settings', JSON.stringify({ pluginAutoUpdateEnabled: true }))
+      const fetcher = await writeNpmPlugin()
+      const autoUpdate = vi.fn().mockResolvedValue({ status: 'updated' })
+      const checker = new PluginUpdateChecker({ configDirectory, notifications, logger, fetcher, autoUpdate })
+
+      await checker.checkUpdates()
+      await checker.checkUpdates()
+
+      expect(autoUpdate).toHaveBeenCalledTimes(1)
+    })
+
+    it('emits an error notification when the auto-update fails and retries once', async () => {
+      setSetting('notification_settings', JSON.stringify({ pluginAutoUpdateEnabled: true }))
+      const fetcher = await writeNpmPlugin()
+      const autoUpdate = vi.fn().mockRejectedValue(new Error('build failed'))
+      const emitSpy = vi.spyOn(notifications, 'emit')
+      const checker = new PluginUpdateChecker({ configDirectory, notifications, logger, fetcher, autoUpdate })
+
+      await checker.checkUpdates()
+
+      expect(emitSpy).toHaveBeenCalledWith(
+        'openfox',
+        expect.objectContaining({
+          title: { en: 'Plugin update failed: Auto Plugin', fr: 'Échec de la mise à jour : Auto Plugin' },
+          level: 'error',
+        }),
+      )
+      expect(emitSpy.mock.calls.some((call) => (call[1] as { level?: string }).level === 'success')).toBe(false)
+
+      await checker.checkUpdates()
+      await checker.checkUpdates()
+      expect(autoUpdate).toHaveBeenCalledTimes(2)
+    })
+
+    it('treats a plugin that fails to load after update as a failure', async () => {
+      setSetting('notification_settings', JSON.stringify({ pluginAutoUpdateEnabled: true }))
+      const fetcher = await writeNpmPlugin()
+      const autoUpdate = vi.fn().mockResolvedValue({ status: 'failed', error: 'module not found' })
+      const emitSpy = vi.spyOn(notifications, 'emit')
+      const checker = new PluginUpdateChecker({ configDirectory, notifications, logger, fetcher, autoUpdate })
+
+      await checker.checkUpdates()
+
+      expect(emitSpy).toHaveBeenCalledWith('openfox', expect.objectContaining({ level: 'error' }))
+    })
+
+    it('does not notify a failure when the plugin was skipped', async () => {
+      setSetting('notification_settings', JSON.stringify({ pluginAutoUpdateEnabled: true }))
+      const fetcher = await writeNpmPlugin()
+      const autoUpdate = vi.fn().mockResolvedValue({ status: 'skipped' })
+      const emitSpy = vi.spyOn(notifications, 'emit')
+      const checker = new PluginUpdateChecker({ configDirectory, notifications, logger, fetcher, autoUpdate })
+
+      await checker.checkUpdates()
+
+      expect(emitSpy.mock.calls.filter((call) => (call[1] as { level?: string }).level !== 'info')).toHaveLength(0)
+    })
+  })
 })

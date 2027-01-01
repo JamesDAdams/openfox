@@ -108,7 +108,7 @@ export function createPluginRoutes(options: PluginRoutesOptions): Router {
 
   router.post('/check-updates', async (_req, res) => {
     try {
-      const updates = await host.checkUpdates()
+      const updates = await host.checkUpdates({ autoApply: false })
       res.json({ success: true, updates })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

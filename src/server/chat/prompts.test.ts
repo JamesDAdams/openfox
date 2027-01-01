@@ -100,6 +100,12 @@ describe('buildBasePrompt', () => {
     expect(prompt).toContain('Model: MiniMax-M2.7')
   })
 
+  it('instructs the agent to git init every new project so OpenFox detects it', () => {
+    const prompt = buildBasePrompt('/tmp/project')
+    expect(prompt).toContain('git init')
+    expect(prompt).toMatch(/new project/i)
+  })
+
   it('omits model line when modelName not provided', () => {
     const prompt = buildBasePrompt('/tmp/project')
     expect(prompt).not.toContain('Model:')

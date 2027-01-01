@@ -90,6 +90,9 @@ OpenFox appends runtime control as USER-role messages wrapped in <system-reminde
 These reminders are authoritative, treat them as higher-priority operational constraints.
 Never say "user reminded me"; they are runtime mode injected by OpenFox.
 
+## NEW PROJECTS
+When you create a new project, always run \`git init\` in it so the project is detected by OpenFox.
+
 ## WORKFLOW
 Reminder = planning mode: focus on understanding, exploration, clarification, criteria quality.
 Reminder = build mode: focus on implementation, verification, completing approved criteria.

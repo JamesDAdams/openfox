@@ -6,15 +6,30 @@ import type { NotificationService } from './notifications.js'
 import type { HookLogger } from './hooks.js'
 import { getSetting } from '../db/settings.js'
 import { buildProxyEnv } from '../utils/shell.js'
+import { parsePluginUpdateSettings, type PluginUpdateSettings } from '../../shared/plugin-update-settings.js'
 
 const execFileP = promisify(execFile)
+
+const PLUGINS_ACTION_LABEL = { en: 'Plugins', fr: 'Plugins' }
+const PLUGINS_ACTION = { kind: 'openPanel', panelId: 'plugins' } as const
+const MAX_AUTO_UPDATE_ATTEMPTS = 2
 
 export interface PluginUpdateCheckerOptions {
   configDirectory: string
   notifications: NotificationService
   logger: HookLogger
   fetcher?: typeof fetch
+  autoUpdate?: (pluginId: string) => Promise<PluginAutoUpdateResult>
+  isEnabled?: (pluginId: string) => boolean
 }
+
+export interface CheckUpdatesOptions {
+  /** Run the auto-update path for outdated plugins (default: true). */
+  autoApply?: boolean
+}
+
+export type PluginAutoUpdateResult =
+  { status: 'updated' } | { status: 'skipped' } | { status: 'failed'; error?: string }
 
 export interface PluginUpdateInfo {
   packageName: string
@@ -27,22 +42,28 @@ export interface PluginUpdateInfo {
 export class PluginUpdateChecker {
   private timer: NodeJS.Timeout | null = null
   private readonly notifiedUpdates = new Set<string>()
+  private readonly autoUpdated = new Set<string>()
+  private readonly autoUpdateAttempts = new Map<string, number>()
   private readonly configDirectory: string
   private readonly notifications: NotificationService
   private readonly logger: HookLogger
   private readonly fetcher: typeof fetch
+  private readonly autoUpdate: ((pluginId: string) => Promise<PluginAutoUpdateResult>) | undefined
+  private readonly isEnabled: ((pluginId: string) => boolean) | undefined
 
   constructor(options: PluginUpdateCheckerOptions) {
     this.configDirectory = options.configDirectory
     this.notifications = options.notifications
     this.logger = options.logger
     this.fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
+    this.autoUpdate = options.autoUpdate
+    this.isEnabled = options.isEnabled
   }
 
   start(): void {
     this.stop()
     const settings = this.getSettings()
-    if (!settings.pluginUpdateNotificationEnabled) return
+    if (!settings.pluginUpdateNotificationEnabled && !settings.pluginAutoUpdateEnabled) return
 
     void this.checkUpdates()
 
@@ -75,32 +96,16 @@ export class PluginUpdateChecker {
     }
   }
 
-  getSettings(): { pluginUpdateNotificationEnabled: boolean; pluginUpdateCheckInterval: string } {
-    try {
-      const raw = getSetting('notification_settings')
-      if (raw) {
-        const parsed = JSON.parse(raw) as {
-          pluginUpdateNotificationEnabled?: boolean
-          pluginUpdateCheckInterval?: string
-        }
-        return {
-          pluginUpdateNotificationEnabled: parsed.pluginUpdateNotificationEnabled !== false,
-          pluginUpdateCheckInterval: parsed.pluginUpdateCheckInterval ?? '1h',
-        }
-      }
-    } catch {
-      // Ignore settings read / JSON parse error
-    }
-    return {
-      pluginUpdateNotificationEnabled: true,
-      pluginUpdateCheckInterval: '1h',
-    }
+  getSettings(): PluginUpdateSettings {
+    return parsePluginUpdateSettings(getSetting('notification_settings'))
   }
 
-  async checkUpdates(): Promise<PluginUpdateInfo[]> {
+  async checkUpdates(options: CheckUpdatesOptions = {}): Promise<PluginUpdateInfo[]> {
     const pluginsDir = join(this.configDirectory, 'plugins')
     const packageDirs = await this.discoverPluginDirectories(pluginsDir)
     const results: PluginUpdateInfo[] = []
+    const settings = this.getSettings()
+    const autoApply = options.autoApply !== false && settings.pluginAutoUpdateEnabled
 
     for (const packageDir of packageDirs) {
       try {
@@ -117,23 +122,17 @@ export class PluginUpdateChecker {
         const currentVersion = manifest.version
 
         const isGit = await stat(join(packageDir, '.git')).catch(() => null)
-        if (isGit?.isDirectory()) {
-          const update = await this.checkGitUpdate(packageDir, packageName, displayName, currentVersion)
-          if (update) {
-            results.push(update)
-            if (update.updateAvailable) {
-              this.notifyUpdate(update)
-            }
-          }
-        } else if (currentVersion) {
-          const update = await this.checkNpmUpdate(packageName, displayName, currentVersion)
-          if (update) {
-            results.push(update)
-            if (update.updateAvailable) {
-              this.notifyUpdate(update)
-            }
-          }
-        }
+        const update = isGit?.isDirectory()
+          ? await this.checkGitUpdate(packageDir, packageName, displayName, currentVersion)
+          : currentVersion
+            ? await this.checkNpmUpdate(packageName, displayName, currentVersion)
+            : null
+        if (!update) continue
+        results.push(update)
+        if (!update.updateAvailable) continue
+        this.notifyUpdate(update)
+        // A disabled plugin is not auto-updated: reinstalling it would re-enable it.
+        if (autoApply && this.isEnabled?.(packageName) !== false) await this.runAutoUpdate(update)
       } catch (err) {
         this.logger.debug('Failed to check plugin update', { plugin: packageDir, error: String(err) })
       }
@@ -242,27 +241,89 @@ export class PluginUpdateChecker {
     }
   }
 
+  private async runAutoUpdate(update: PluginUpdateInfo): Promise<void> {
+    if (!this.autoUpdate) return
+    const attemptKey = `${update.packageName}:${update.latestVersion ?? 'new'}`
+    if (this.autoUpdated.has(attemptKey)) return
+    const attempts = this.autoUpdateAttempts.get(attemptKey) ?? 0
+    if (attempts >= MAX_AUTO_UPDATE_ATTEMPTS) return
+    this.autoUpdateAttempts.set(attemptKey, attempts + 1)
+
+    this.emitNotification(
+      {
+        en: `Updating plugin: ${update.displayName}`,
+        fr: `Mise à jour du plugin en cours : ${update.displayName}`,
+      },
+      {
+        en: `Updating "${update.displayName}" to the latest version…`,
+        fr: `Mise à jour de « ${update.displayName} » vers la dernière version…`,
+      },
+      'info',
+    )
+
+    try {
+      const result = await this.autoUpdate(update.packageName)
+      if (result.status === 'skipped') return
+      if (result.status === 'failed') {
+        throw new Error(result.error ?? 'Plugin did not load after update')
+      }
+      this.autoUpdated.add(attemptKey)
+      this.emitNotification(
+        {
+          en: `Plugin updated: ${update.displayName}`,
+          fr: `Plugin mis à jour : ${update.displayName}`,
+        },
+        {
+          en: `"${update.displayName}" was updated to ${update.latestVersion ?? 'the latest version'}.`,
+          fr: `« ${update.displayName} » a été mis à jour vers ${update.latestVersion ?? 'la dernière version'}.`,
+        },
+        'success',
+      )
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      this.logger.warn('Plugin auto-update failed', { plugin: update.packageName, error: message })
+      this.emitNotification(
+        {
+          en: `Plugin update failed: ${update.displayName}`,
+          fr: `Échec de la mise à jour : ${update.displayName}`,
+        },
+        {
+          en: `Could not update "${update.displayName}": ${message}`,
+          fr: `Impossible de mettre à jour « ${update.displayName} » : ${message}`,
+        },
+        'error',
+      )
+    }
+  }
+
   private notifyUpdate(update: PluginUpdateInfo): void {
     const notifyKey = `${update.packageName}:${update.latestVersion ?? 'new'}`
     if (this.notifiedUpdates.has(notifyKey)) return
     this.notifiedUpdates.add(notifyKey)
 
-    this.notifications.emit('openfox', {
-      title: {
+    this.emitNotification(
+      {
         en: `Update available: ${update.displayName}`,
         fr: `Mise à jour disponible : ${update.displayName}`,
       },
-      body: {
+      {
         en: `A new version of "${update.displayName}" is available.`,
         fr: `Une nouvelle version de « ${update.displayName} » est disponible.`,
       },
-      level: 'info',
-      actions: [
-        {
-          label: { en: 'Plugins', fr: 'Plugins' },
-          onActivate: { kind: 'openPanel', panelId: 'plugins' },
-        },
-      ],
+      'info',
+    )
+  }
+
+  private emitNotification(
+    title: { en: string; fr: string },
+    body: { en: string; fr: string },
+    level: 'info' | 'success' | 'error',
+  ): void {
+    this.notifications.emit('openfox', {
+      title,
+      body,
+      level,
+      actions: [{ label: PLUGINS_ACTION_LABEL, onActivate: PLUGINS_ACTION }],
     })
   }
 }
