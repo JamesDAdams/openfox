@@ -20,6 +20,7 @@ import { buildSnapshotFromSessionState } from '../events/folding.js'
 import type { SessionManager } from '../session/index.js'
 import {
   getDefaultPluginToolsForAgent,
+  getAvailablePluginToolNames,
   getToolRegistryForAgent,
   PathAccessDeniedError,
   toolAvailabilityContext,
@@ -426,12 +427,14 @@ function injectAgentReminder(
   const currentAgentName = agentDef.metadata.name ?? agentDef.metadata.id
 
   const isSmallReminder = latestAgentName === currentAgentName
+  const availability = toolAvailabilityContext(sessionId)
   const content = isSmallReminder
     ? buildAgentSmallReminder(currentAgentName)
     : buildAgentReminder(
         agentDef,
         autoSkillsSection,
-        getDefaultPluginToolsForAgent(agentDef.metadata.id, toolAvailabilityContext(sessionId)),
+        getDefaultPluginToolsForAgent(agentDef.metadata.id, availability),
+        getAvailablePluginToolNames(availability),
       )
 
   const reminderMsgId = crypto.randomUUID()

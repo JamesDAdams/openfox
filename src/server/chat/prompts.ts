@@ -1,7 +1,7 @@
 import { basename } from 'node:path'
 import type { SkillMetadata } from '../skills/types.js'
 import type { AgentDefinition } from '../agents/types.js'
-import { computeEffectiveTools } from '../tools/tool-policy.js'
+import { computeEffectiveTools, dropUnavailablePluginTools } from '../tools/tool-policy.js'
 import { getPlatformShell } from '../utils/platform.js'
 import { getSetting, SETTINGS_KEYS } from '../db/settings.js'
 import { getRepositoryUrl } from '../utils/distribution.js'
@@ -273,7 +273,11 @@ function buildToolPermissionsSection(
   allowedTools: string[] | undefined,
   isSubAgent: boolean,
   extraTools?: string[],
+  availablePluginTools?: string[],
 ): string {
+  if (allowedTools && availablePluginTools) {
+    allowedTools = dropUnavailablePluginTools(allowedTools, new Set(availablePluginTools))
+  }
   const effectiveExtra = allowedTools && !allowedTools.includes('__mcp_none__') && extraTools?.length ? extraTools : []
   if ((!allowedTools || allowedTools.length === 0) && effectiveExtra.length === 0) {
     return '\n\n## AVAILABLE TOOLS\n\nYou have no tools available.'
@@ -340,11 +344,13 @@ export function buildAgentReminder(
   agentDef: AgentDefinition,
   autoSkillsSection?: string,
   extraTools?: string[],
+  availablePluginTools?: string[],
 ): string {
   const toolPermissions = buildToolPermissionsSection(
     agentDef.metadata.allowedTools,
     agentDef.metadata.subagent,
     extraTools,
+    availablePluginTools,
   )
   const skillsSection = autoSkillsSection ? `\n\n${autoSkillsSection}` : ''
   return `<system-reminder>\n${agentDef.prompt}${skillsSection}${toolPermissions}\n</system-reminder>`

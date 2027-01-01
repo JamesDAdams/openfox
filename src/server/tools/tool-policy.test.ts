@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeEffectiveTools } from './tool-policy.js'
+import { computeEffectiveTools, dropUnavailablePluginTools } from './tool-policy.js'
 
 describe('computeEffectiveTools', () => {
   it('includes always-allowed tools for agents', () => {
@@ -60,5 +60,19 @@ describe('computeEffectiveTools', () => {
     const tools = computeEffectiveTools([], 'agent')
     expect(tools.size).toBe(1) // only step_done
     expect([...tools]).toEqual(['step_done'])
+  })
+})
+
+describe('dropUnavailablePluginTools', () => {
+  it('drops optional plugin tools whose plugin is not loaded', () => {
+    const kept = dropUnavailablePluginTools(
+      ['read_file', 'multirepo_status', 'rtk_rewrite', 'Artifact'],
+      new Set(['rtk_rewrite']),
+    )
+    expect(kept).toEqual(['read_file', 'rtk_rewrite'])
+  })
+
+  it('keeps plugin tools that are not part of the optional list', () => {
+    expect(dropUnavailablePluginTools(['some_mcp_tool'], new Set())).toEqual(['some_mcp_tool'])
   })
 })

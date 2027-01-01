@@ -181,6 +181,13 @@ registry.registerTool({
   cannot be shadowed — the plugin is rejected with a diagnostic.
 - Plugin tools appear in **Settings → Tools** and must be listed in an agent's
   `allowedTools` to be callable.
+- The default `planner` and `builder` agents list a few optional plugin tools
+  (`multirepo_status`, `multirepo_dev`, `rtk_rewrite`, plus `Artifact`,
+  `ArtifactData`, `ArtifactComments` for builder) in their `allowedTools`.
+  They are listed in `OPTIONAL_PLUGIN_TOOLS` (`src/server/tools/tool-policy.ts`),
+  which keeps them hidden from the agent's prompt and tool registry when the
+  providing plugin is absent, and stops them from counting as an explicit MCP
+  tool choice that would restrict the agent to a specific list.
 - `context` is `{ sessionId, workdir, projectId?, signal? }`.
 - Return `{ success, output?, error? }`; thrown errors become failed tool results.
 - Return `metadata` to render a plugin-specific panel inline in the chat. The host

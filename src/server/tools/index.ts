@@ -22,7 +22,7 @@ import { mcpConfigTool } from './mcp-config.js'
 import { webSearchTool } from './web-search.js'
 import { workspaceTool } from './workspace.js'
 import { projectTasksTool } from './project-tasks.js'
-import { computeEffectiveTools } from './tool-policy.js'
+import { computeEffectiveTools, OPTIONAL_PLUGIN_TOOLS } from './tool-policy.js'
 import { getSession } from '../db/sessions.js'
 import { logger } from '../utils/logger.js'
 
@@ -178,7 +178,9 @@ export function createRegistryFromTools(
         if (isMcpTool && hasRestrictions) {
           // Check if MCP tools are explicitly restricted
           const hasMcpNone = allowedTools!.includes('__mcp_none__')
-          const hasMcpSpecific = allowedTools!.some((t) => !getBuiltInToolNames().has(t) && t !== '__mcp_none__')
+          const hasMcpSpecific = allowedTools!.some(
+            (t) => !getBuiltInToolNames().has(t) && t !== '__mcp_none__' && !OPTIONAL_PLUGIN_TOOLS.has(t),
+          )
 
           if (hasMcpNone) {
             // __mcp_none__ → all MCP tools denied
@@ -333,6 +335,12 @@ export function getDefaultPluginToolsForAgent(agentId: string, context?: PluginT
   return pluginToolsOverride
     .filter((tool) => Boolean(tool.defaultAgents?.includes(agentId)) && isPluginToolAvailable(tool, gateContext))
     .map((tool) => tool.name)
+}
+
+/** Names of plugin tools currently loaded and available for a session. */
+export function getAvailablePluginToolNames(context?: PluginToolAvailabilityContext): string[] {
+  const gateContext: PluginToolAvailabilityContext = context ?? {}
+  return pluginToolsOverride.filter((tool) => isPluginToolAvailable(tool, gateContext)).map((tool) => tool.name)
 }
 
 /**

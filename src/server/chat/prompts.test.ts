@@ -218,6 +218,23 @@ describe('buildAgentReminder', () => {
     expect(optedOut).not.toContain('plugin_alpha')
   })
 
+  it('hides optional plugin tools from AVAILABLE TOOLS when their plugin is not loaded', () => {
+    const builderWithPluginTools: AgentDefinition = {
+      ...mockBuilder,
+      metadata: {
+        ...mockBuilder.metadata,
+        allowedTools: [...mockBuilder.metadata.allowedTools, 'multirepo_status', 'rtk_rewrite', 'Artifact'],
+      },
+    }
+    const withoutPlugins = buildAgentReminder(builderWithPluginTools, undefined, [], [])
+    expect(withoutPlugins).not.toContain('multirepo_status')
+    expect(withoutPlugins).not.toContain('Artifact')
+
+    const withRtk = buildAgentReminder(builderWithPluginTools, undefined, [], ['rtk_rewrite'])
+    expect(withRtk).toContain('rtk_rewrite')
+    expect(withRtk).not.toContain('multirepo_status')
+  })
+
   it('shows only tools actually available to top-level agent (excludes return_value)', () => {
     const agentWithReturnValue: AgentDefinition = {
       metadata: {

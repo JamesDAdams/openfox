@@ -1,5 +1,28 @@
 export const ALWAYS_ALLOWED = new Set(['step_done'])
 
+/**
+ * Plugin tools the default agents (planner, builder) list in their allowedTools.
+ * They come from optional plugins: hidden from the agent when the plugin is not
+ * loaded, and never counted as a "specific MCP tool" choice that would lock the
+ * agent out of the other MCP/plugin tools.
+ */
+export const OPTIONAL_PLUGIN_TOOLS = new Set([
+  'multirepo_status',
+  'multirepo_dev',
+  'rtk_rewrite',
+  'Artifact',
+  'ArtifactData',
+  'ArtifactComments',
+])
+
+/** Drop optional plugin tools from a list when their plugin is not loaded. */
+export function dropUnavailablePluginTools(allowedTools: string[], availableTools: Set<string>): string[] {
+  return allowedTools.filter((entry) => {
+    const base = entry.includes(':') ? entry.split(':')[0]! : entry
+    return !OPTIONAL_PLUGIN_TOOLS.has(base) || availableTools.has(base)
+  })
+}
+
 export const ALWAYS_ALLOWED_FOR_SUBAGENTS = new Set(['return_value'])
 
 /** Tools that only make sense for top-level agents, not sub-agents. */

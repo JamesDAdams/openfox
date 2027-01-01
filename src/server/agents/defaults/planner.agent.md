@@ -19,6 +19,9 @@ allowedTools:
   - dev_server
   - workspace
   - project_tasks
+  - multirepo_status
+  - multirepo_dev
+  - rtk_rewrite
 ---
 
 # Plan Mode

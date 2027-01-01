@@ -14,6 +14,7 @@ import type { AgentDefinition } from '../agents/types.js'
 import { serverT } from '../i18n.js'
 import { placeholderVarNames } from '../mcp/placeholders.js'
 import { getBuiltInToolNames } from '../tools/index.js'
+import { OPTIONAL_PLUGIN_TOOLS } from '../tools/tool-policy.js'
 import { resolveDefaultAgentId } from '../agents/registry.js'
 
 export interface McpPreflightIssue {
@@ -77,7 +78,9 @@ export function inferredMcpServers(
 
   for (const agentId of agentIds) {
     const agent = agents.find((a) => a.metadata.id === agentId)
-    const mcpTools = (agent?.metadata.allowedTools ?? []).filter((tool) => !builtIn.has(tool))
+    const mcpTools = (agent?.metadata.allowedTools ?? []).filter(
+      (tool) => !builtIn.has(tool) && !OPTIONAL_PLUGIN_TOOLS.has(tool),
+    )
     for (const server of knownServerNames) {
       if (!mcpTools.some((tool) => tool.startsWith(`${server}_`))) continue
       const users = byServer.get(server) ?? []

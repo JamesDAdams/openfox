@@ -21,6 +21,12 @@ allowedTools:
   - mcp_config
   - workspace
   - project_tasks
+  - multirepo_status
+  - multirepo_dev
+  - rtk_rewrite
+  - Artifact
+  - ArtifactData
+  - ArtifactComments
 ---
 
 # Build Mode

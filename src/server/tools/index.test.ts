@@ -669,4 +669,28 @@ describe('tool registries', () => {
       setPluginTools([])
     }
   })
+
+  it('optional plugin tools in allowedTools do not restrict other plugin/MCP tools', async () => {
+    const mkPluginTool = (name: string) => ({
+      name,
+      description: name,
+      definition: { type: 'function' as const, function: { name, description: name, parameters: {} } },
+      execute: async () => ({ success: true, output: `ran:${name}`, durationMs: 0, truncated: false }),
+    })
+
+    setPluginTools([mkPluginTool('multirepo_status'), mkPluginTool('some_mcp_tool')])
+    try {
+      const plannerWithOptional: AgentDefinition = {
+        ...plannerDef,
+        metadata: { ...plannerDef.metadata, allowedTools: [...plannerDef.metadata.allowedTools, 'multirepo_status'] },
+      }
+      const registry = getToolRegistryForAgent(plannerWithOptional)
+      const context = { workdir: '/tmp/project', sessionId: 'session-1', sessionManager: {} as never }
+
+      expect((await registry.execute('multirepo_status', {}, context)).success).toBe(true)
+      expect((await registry.execute('some_mcp_tool', {}, context)).success).toBe(true)
+    } finally {
+      setPluginTools([])
+    }
+  })
 })
