@@ -31,12 +31,15 @@ export function respawnSelf(): void {
   // `--no-browser` doubles as the marker of a restart chain: never stack it.
   const args = process.argv.slice(2)
   if (!args.includes('--no-browser')) args.push('--no-browser')
+  const env = { ...process.env }
+  delete env['OPENFOX_SUPERVISED']
   spawn(process.execPath, [...process.execArgv, script, ...args], {
     detached: true,
     // A terminal install keeps printing there; any other parent (service,
     // IDE pipe) gets no inherited stream.
     stdio: process.stdout.isTTY ? 'inherit' : 'ignore',
     windowsHide: true,
+    env,
   }).unref()
 }
 

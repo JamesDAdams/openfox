@@ -80,6 +80,7 @@ export function runSupervisor(options: SupervisorOptions = {}): Promise<number> 
         if (code === RESTART_EXIT_CODE) {
           // The server asked for an update restart: relaunch at once, no backoff.
           consecutive = 0
+          appendToLogFile(`[${new Date().toISOString()}] [INFO] supervisor relaunching after update restart`)
           setTimeout(launch, 200)
           return
         }

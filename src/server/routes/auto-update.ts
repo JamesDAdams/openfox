@@ -349,9 +349,16 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
         const versionMatch = stdout.match(/(?:Updated|Mis à jour) ?: ([\d.]+)/)
         const version = versionMatch?.[1] ?? VERSION
         // The new build only loads on restart; the server restarts itself once
-        // the response is out (systemd service or a detached respawn), and the
-        // UI's /check poll reloads the page when the new version answers.
-        res.once('finish', () => setTimeout(triggerRestart, 300))
+        // the response is out (or if the client closed early), and the UI's
+        // /check poll reloads the page when the new version answers.
+        let scheduled = false
+        const scheduleRestart = () => {
+          if (scheduled) return
+          scheduled = true
+          setTimeout(triggerRestart, 300)
+        }
+        res.once('finish', scheduleRestart)
+        res.once('close', scheduleRestart)
         res.json({ success: true, version, isService, channel })
       } else {
         const error = stderr || stdout || serverT({ en: 'Update failed', fr: 'Échec de la mise à jour' })

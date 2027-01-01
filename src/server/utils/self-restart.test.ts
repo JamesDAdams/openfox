@@ -80,6 +80,17 @@ describe('self-restart', () => {
     expect(isServiceMode()).toBe(true)
   })
 
+  it('respawnSelf strips stale OPENFOX_SUPERVISED so the detached copy supervises cleanly', () => {
+    process.env['OPENFOX_SUPERVISED'] = '1'
+    try {
+      respawnSelf()
+    } finally {
+      delete process.env['OPENFOX_SUPERVISED']
+    }
+    const opts = (mockSpawn.mock.calls[0] as [string, string[], { env?: Record<string, string | undefined> }])[2]
+    expect(opts.env?.['OPENFOX_SUPERVISED']).toBeUndefined()
+  })
+
   it('isSupervised follows OPENFOX_SUPERVISED', () => {
     expect(isSupervised()).toBe(false)
     process.env['OPENFOX_SUPERVISED'] = '1'
