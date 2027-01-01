@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.26.0 - 2027-01-01
+
+### Enhancements
+
+- **Shared LSP servers per project with idle eviction** — conversations working in the same directory now share one pooled LSP manager (refcounted per session) instead of spawning duplicate `tsserver` / `pyright` processes, and unused servers shut down automatically after 10 minutes of inactivity.
+- **Lazy per-project MCP startup** — OpenFox only connects global MCP servers at boot; project-scoped MCP servers now connect on demand when a session or MCP view for that project is opened, cutting startup time and idle memory across many projects.
+- **Batched streaming writes and faster SQLite** — `message.delta` and `message.thinking` events are notified to live WebSocket clients immediately while flushing to SQLite in single transactions (with cached prepared statements and in-memory sequence tracking); SQLite now runs with tuned WAL PRAGMAs, covering indexes on `sessions`, and a separate `session_prompt_cache` table.
+- **Tail-only snapshot loading and single-pass session reads** — opening a session or receiving a `session.state` frame now hydrates only the visible tail from `snapshot_messages` instead of parsing entire multi-MB snapshots, and routes use lightweight metadata reads (`getSessionMeta`) with single-pass folding.
+- **Leaner WebSocket fan-out, startup maintenance and folding** — `subscribeAll` filters events per active session before waking client iterators, startup cleanup and orphan discovery use single-pass SQL queries with yielded consolidation, `fold-messages` avoids O(N²) tool insertion and full array copies, and `PluginZone` skips prewarming in hidden tabs.
+
 ## 3.25.1 - 2027-01-01
 
 ### Bug Fixes

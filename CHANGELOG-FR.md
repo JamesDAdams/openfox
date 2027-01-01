@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## 3.26.0 - 2027-01-01
+
+### Améliorations
+
+- **Serveurs LSP partagés par projet avec libération automatique** — les conversations sur un même dossier partagent désormais un seul gestionnaire LSP mutualisé (compté par session) au lieu de dupliquer des processus `tsserver` / `pyright`, et les serveurs inactifs sont arrêtés automatiquement après 10 minutes.
+- **Démarrage paresseux des serveurs MCP par projet** — OpenFox ne connecte plus que les serveurs MCP globaux au démarrage ; les serveurs MCP d’un projet sont connectés à la demande à l’ouverture d’une session ou de la vue MCP de ce projet, réduisant fortement le temps de démarrage et la RAM avec beaucoup de projets.
+- **Écritures de streaming regroupées et SQLite optimisé** — les événements `message.delta` et `message.thinking` sont diffusés instantanément aux clients WebSocket tout en étant écrits dans SQLite par lots transactionnels (requêtes préparées mises en cache et séquences en mémoire) ; SQLite active des PRAGMAs WAL optimisés, des index couvrants sur `sessions` et une table dédiée `session_prompt_cache`.
+- **Chargement partiel des snapshots et lectures de session en une passe** — l’ouverture d’une session et les mises à jour `session.state` ne chargent plus que les derniers messages visibles depuis `snapshot_messages` au lieu de parser des snapshots de plusieurs dizaines de Mo, et les routes s’appuient sur une lecture légère des métadonnées (`getSessionMeta`).
+- **Diffusion WebSocket, maintenance et repliement allégés** — `subscribeAll` filtre désormais les événements par session active avant de réveiller chaque onglet, la maintenance au démarrage utilise des requêtes SQL uniques avec consolidation fractionnée, `fold-messages` supprime l’insertion d’outils en O(N²) et les copies de tableaux, et `PluginZone` ignore le préchauffage dans les onglets masqués.
+
 ## 3.25.1 - 2027-01-01
 
 ### Corrections
