@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.22.0 - 2027-01-01
+
+### Features
+
+- **In-app documentation modal** — a book button in the header (and an entry in the mobile menu) opens the Documentation modal: a left nav of sections with a summary, bullet points and a screenshot or GIF each, replacing the README-only screenshots. The captures now live in `web/public/assets/docs/`, which the README points to as well.
+- **Plugin panels refresh live** — a declarative plugin panel that declares `refreshMs` (and optionally `refreshMethod`) is re-polled by the host while it stays open, with the params of the action that opened it; the multi-repo Dev Server Logs modal now streams new log lines and flips its Running/Stopped badge without being closed and reopened.
+- **Delete a project from the split new-session picker** — each project row has a delete button behind a confirmation dialog.
+- **`create-workspace` default command** — sets up a fresh workspace for the conversation and switches to it.
+
+### Bug Fixes
+
+- **One Escape closes only the innermost modal** — with a modal opened from another modal (folder browser or new-project form inside the session picker, docs section inside the docs modal), Escape closed every layer at once and unmounted the inner dialog; the topmost modal is now the only one that reacts.
+
+### Enhancements
+
+- **Projects button in the header** — jumps back to the projects page from anywhere, also reachable from the mobile menu.
+
 ## 3.21.0 - 2026-12-31
 
 ### Features

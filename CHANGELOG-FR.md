@@ -1,5 +1,22 @@
 # Journal des modifications
 
+## 3.22.0 - 2027-01-01
+
+### Nouveautés
+
+- **Modale de documentation intégrée** — un bouton livre dans l’en-tête (et une entrée dans le menu mobile) ouvre la modale Documentation : un sommaire à gauche, puis un résumé, des points clés et une capture ou un GIF par section, à la place des captures réservées au README. Les images vivent désormais dans `web/public/assets/docs/`, là où le README pointe aussi.
+- **Les panneaux de plugin se rafraîchissent en direct** — un panneau déclaratif qui déclare `refreshMs` (et éventuellement `refreshMethod`) est réinterrogé par l’hôte tant qu’il reste ouvert, avec les paramètres de l’action qui l’a ouvert ; la modale Journaux du serveur de dev du multi-repo affiche ainsi les nouvelles lignes et bascule son badge En cours/Arrêté sans être fermée puis rouverte.
+- **Supprimer un projet depuis le sélecteur de nouvelle session de la vue divisée** — chaque ligne de projet a un bouton de suppression derrière une confirmation.
+- **Commande par défaut `create-workspace`** — crée un espace de travail neuf pour la conversation et bascule dessus.
+
+### Corrections
+
+- **Une seule touche Échap ne ferme que la modale du dessus** — lorsqu’une modale en ouvre une autre (navigateur de dossiers ou formulaire de nouveau projet dans le sélecteur de session, section dans la modale de documentation), Échap fermait tous les niveaux d’un coup et démontait la boîte interne ; seule la modale ouverte la plus profonde réagit désormais.
+
+### Améliorations
+
+- **Bouton Projets dans l’en-tête** — ramène à la page des projets depuis n’importe où, également accessible depuis le menu mobile.
+
 ## 3.21.0 - 2026-12-31
 
 ### Nouveautés
