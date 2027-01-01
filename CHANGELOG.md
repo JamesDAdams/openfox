@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.26.1 - 2027-01-01
+
+### Bug Fixes
+
+- **Updating from the UI now reboots OpenFox reliably instead of killing it** — server shutdown now tears down plugins, dev servers, MCP servers and LSP pools in parallel with a bounded timeout and closes keep-alive HTTP connections so `httpServer.close()` no longer hangs past the force-exit timer. If the timeout still fires during an update restart, the server exits with `RESTART_EXIT_CODE` (`75`) for the supervisor (or respawns a detached copy when unsupervised, stripping any stale `OPENFOX_SUPERVISED` flag) and also schedules the restart on response `close` if the browser tab was closed mid-update.
+
 ## 3.26.0 - 2027-01-01
 
 ### Enhancements
