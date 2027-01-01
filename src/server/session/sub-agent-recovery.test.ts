@@ -165,5 +165,103 @@ describe('sub-agent-recovery', () => {
       const interrupted = findInterruptedSubAgentsFromEvents(events)
       expect(interrupted).toHaveLength(0)
     })
+
+    it('finds an interrupted sub-agent whose messages were consolidated into turn.snapshot', () => {
+      const events = [
+        stored(1, 'session.initialized', { contextWindowId: 'win-1' }, 1000),
+        stored(
+          2,
+          'turn.snapshot',
+          {
+            messages: [
+              {
+                id: 'sa-prompt',
+                role: 'user',
+                content: 'Review the git diff',
+                timestamp: 2000,
+                subAgentId: 'sa-snap-1',
+                subAgentType: 'code_reviewer',
+                messageKind: 'auto-prompt',
+              },
+              {
+                id: 'sa-call',
+                role: 'assistant',
+                content: '',
+                timestamp: 2500,
+                subAgentId: 'sa-snap-1',
+                subAgentType: 'code_reviewer',
+                toolCalls: [
+                  {
+                    id: 'tc-1',
+                    name: 'run_command',
+                    arguments: { command: 'git status' },
+                    result: { success: true, output: 'M file.ts', durationMs: 5, truncated: false },
+                  },
+                ],
+              },
+            ],
+          },
+          3000,
+        ),
+        stored(3, 'message.start', { messageId: 'u-cont', role: 'user', content: 'continue' }, 4000),
+      ]
+
+      const interrupted = findInterruptedSubAgentsFromEvents(events)
+      expect(interrupted).toHaveLength(1)
+      expect(interrupted[0]).toEqual({
+        subAgentId: 'sa-snap-1',
+        subAgentType: 'code_reviewer',
+        prompt: 'Review the git diff',
+        interruptedAt: 2500,
+      })
+    })
+
+    it('excludes a snapshot sub-agent that called return_value', () => {
+      const events = [
+        stored(
+          1,
+          'turn.snapshot',
+          {
+            messages: [
+              {
+                id: 'sa-call',
+                role: 'assistant',
+                content: '',
+                timestamp: 1000,
+                subAgentId: 'sa-done',
+                subAgentType: 'code_reviewer',
+                toolCalls: [{ id: 'tc-1', name: 'return_value', arguments: {} }],
+              },
+            ],
+          },
+          2000,
+        ),
+      ]
+      expect(findInterruptedSubAgentsFromEvents(events)).toEqual([])
+    })
+
+    it('excludes a snapshot sub-agent when a top-level turn completed after the snapshot', () => {
+      const events = [
+        stored(
+          1,
+          'turn.snapshot',
+          {
+            messages: [
+              {
+                id: 'sa-call',
+                role: 'assistant',
+                content: '',
+                timestamp: 1000,
+                subAgentId: 'sa-old',
+                subAgentType: 'code_reviewer',
+              },
+            ],
+          },
+          2000,
+        ),
+        stored(2, 'chat.done', { messageId: 'm-top', reason: 'complete' }, 3000),
+      ]
+      expect(findInterruptedSubAgentsFromEvents(events)).toEqual([])
+    })
   })
 })

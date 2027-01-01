@@ -23,7 +23,8 @@ import {
 } from '../events/folding.js'
 import type { RequestContextMessage } from './request-context.js'
 import { minimalMessagesToRequestContextMessages } from './request-context.js'
-import { buildContextMessagesFromEventHistory, foldContextState } from '../events/folding.js'
+import { buildContextMessagesFromEventHistory, foldContextState, snapshotMessagesToEvents } from '../events/folding.js'
+import type { SessionSnapshot } from '../events/types.js'
 import { getEventStore } from '../events/index.js'
 import { processContextImages, loadResolvedVisionModel } from '../context/image-processor.js'
 import { modelSupportsVision } from '../llm/profiles.js'
@@ -91,14 +92,41 @@ function buildTopLevelContextMessages(events: StoredEvent[], scope: TopLevelScop
 
 function buildSubAgentContextMessages(events: StoredEvent[], scope: SubAgentScope): ContextMessage[] {
   const { subAgentId } = scope
+
+  // Rehydrate sub-agent messages from the latest snapshot (when present) so
+  // resuming a sub-agent after session consolidation retains all prior tool
+  // calls, results, thinking, and findings.
+  let snapshotEvent: StoredEvent | undefined
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i]!.type === 'turn.snapshot') {
+      snapshotEvent = events[i]
+      break
+    }
+  }
+
+  let effectiveEvents: StoredEvent[] = events
+  if (snapshotEvent) {
+    const snapshot = snapshotEvent.data as SessionSnapshot
+    const snapshotSubAgentMessages = (snapshot.messages ?? []).filter(
+      (msg) => msg.subAgentId === subAgentId && msg.role !== 'system' && msg.messageKind !== 'context-reset',
+    )
+    const snapshotMessageIds = new Set(snapshotSubAgentMessages.map((msg) => msg.id))
+    const laterEvents = events.filter(
+      (event) =>
+        event.seq > snapshotEvent!.seq &&
+        !('messageId' in event.data && snapshotMessageIds.has((event.data as { messageId: string }).messageId)),
+    )
+    effectiveEvents = [...snapshotMessagesToEvents(snapshotSubAgentMessages, snapshotEvent.sessionId), ...laterEvents]
+  }
+
   const messages: InternalMessage[] = []
   const messageMap = new Map<string, InternalMessage>()
   const fulfilledToolCallIds = new Set<string>()
 
   // Find the most recent sub-agent compaction boundary
   let compactionSummaryIndex = -1
-  for (let i = events.length - 1; i >= 0; i--) {
-    const event = events[i]!
+  for (let i = effectiveEvents.length - 1; i >= 0; i--) {
+    const event = effectiveEvents[i]!
     if (event.type === 'context.compacted') {
       const data = event.data as Extract<TurnEvent, { type: 'context.compacted' }>['data']
       if (data.subAgentId === subAgentId) {
@@ -110,8 +138,8 @@ function buildSubAgentContextMessages(events: StoredEvent[], scope: SubAgentScop
 
   const startIdx = compactionSummaryIndex >= 0 ? compactionSummaryIndex : 0
 
-  for (let i = startIdx; i < events.length; i++) {
-    const event = events[i]!
+  for (let i = startIdx; i < effectiveEvents.length; i++) {
+    const event = effectiveEvents[i]!
     switch (event.type) {
       case 'message.start': {
         const data = event.data as Extract<TurnEvent, { type: 'message.start' }>['data']

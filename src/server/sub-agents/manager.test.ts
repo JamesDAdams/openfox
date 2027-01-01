@@ -417,6 +417,41 @@ describe('SubAgentManager', () => {
     expect(contextResetEvents).toHaveLength(1)
   })
 
+  it('resumes a stale interrupted sub-agent when ignoreResumeWindow is true without duplicating the prompt', async () => {
+    const { AUTO_RESUME_WINDOW_MS } = await import('./manager.js')
+    const mockSessionManager = createMockSessionManager()
+    mockSessionManager.getLastInterruptedSubAgentForType = vi.fn().mockReturnValue({
+      subAgentId: 'parked-wf-run',
+      subAgentType: 'code_reviewer',
+      prompt: 'Very long original diff review prompt...',
+      interruptedAt: Date.now() - AUTO_RESUME_WINDOW_MS - 3_600_000,
+    }) as any
+
+    const result = await executeSubAgent({
+      subAgentType: 'code_reviewer',
+      prompt: 'Very long original diff review prompt...',
+      ignoreResumeWindow: true,
+      sessionManager: mockSessionManager,
+      sessionId: 'test-session',
+      llmClient: createMockLLMClient(),
+      toolRegistry: createMockToolRegistry(),
+      turnMetrics: createMockTurnMetrics(),
+      statsIdentity: TEST_STATS_IDENTITY,
+    })
+
+    expect(result.subAgentId).toBe('parked-wf-run')
+    expect(result.resumed).toBe(true)
+    const events = eventStore.getEvents('test-session')
+    const contextResetEvents = events.filter(
+      (e) => e.type === 'message.start' && (e.data as any).messageKind === 'context-reset',
+    )
+    expect(contextResetEvents).toHaveLength(0)
+    const autoPromptEvents = events.filter(
+      (e) => e.type === 'message.start' && (e.data as any).messageKind === 'auto-prompt',
+    )
+    expect((autoPromptEvents[0]?.data as any).content).toContain('Continue where you left off')
+  })
+
   it('starts a fresh run (new id + context-reset) when no interrupted sub-agent exists', async () => {
     const mockSessionManager = createMockSessionManager()
 
