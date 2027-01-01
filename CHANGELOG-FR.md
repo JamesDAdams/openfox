@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.24.0 - 2027-01-01
+
+### Nouveautés
+
+- **Les agents Planner et Builder reçoivent les outils multi-dépôts et RTK** — `multirepo_status`, `multirepo_dev` et `rtk_rewrite` figurent désormais dans la liste d’outils des agents par défaut, et Builder reçoit en plus `Artifact`, `ArtifactData` et `ArtifactComments`. Ces outils restent masqués lorsque le plugin qui les fournit n’est pas installé et ne restreignent plus l’agent à cette courte liste d’outils MCP.
+
 ## 3.23.1 - 2027-01-01
 
 ### Nouveautés

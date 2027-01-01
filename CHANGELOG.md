@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.24.0 - 2027-01-01
+
+### Features
+
+- **Planner and Builder get the multi-repo and RTK tools** — `multirepo_status`, `multirepo_dev` and `rtk_rewrite` are now in the default agents' tool list, and Builder also gets `Artifact`, `ArtifactData` and `ArtifactComments`. The tools stay hidden when the providing plugin is not installed, and they no longer restrict the agent to that short list of MCP tools.
+
 ## 3.23.1 - 2027-01-01
 
 ### Features
