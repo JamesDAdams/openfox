@@ -348,6 +348,8 @@ If a change makes a doc point wrong and you cannot update the doc in the same ch
 
 Need to trace through a session, understand why the agent did something, or find that pesky bug? Check out [docs/SESSION-DEBUGGING.md](SESSION-DEBUGGING.md) — it has everything you need to query the database directly, including DB locations, table schemas, event types, and ready-to-use queries.
 
+**Crash evidence:** process crashes never die silently. `src/server/utils/crash-guard.ts` is installed at the top of `src/cli/index.ts` (before plugins) and writes `[FATAL]` (stack + memory + active tools/sessions), `[INFO] memory sample` every 60 s and `[WARN]/[ERROR]` lines to `<dataDir>/logs/openfox.log` (5 MB, 2 archives); `src/cli/supervisor.ts` relaunches the server child after an abnormal exit and logs `[BACKOFF]`. Never let a log write throw (`src/server/utils/log-file.ts` swallows its own errors) — a throwing logger is worse than none. Captured process output must stay bounded (`src/server/utils/bounded-capture.ts`: head + rolling tail) — never `stdout += chunk` over an unbounded stream. `run_command` refuses commands that would kill the hosting server (its port, `pkill openfox/node`, its own PID) via `src/server/utils/self-kill-guard.ts`; other ports stay killable. See the _Crash Log_ section of `docs/SESSION-DEBUGGING.md`.
+
 **Event handling in nested components:** When a child button is inside a parent with `onClick`, both fire even with `stopPropagation`. Use `e.nativeEvent.stopImmediatePropagation()` to prevent parent handlers.
 
 ## Database & Config Locations

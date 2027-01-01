@@ -88,6 +88,8 @@ async function setupTestEnvironment(): Promise<TestContext> {
     OPENFOX_WORKDIR: workdir,
     OPENFOX_LOG_LEVEL: 'warn',
     OPENFOX_MOCK_LLM: 'false',
+    // The spec owns the server lifecycle (kills it on teardown): no supervisor.
+    OPENFOX_NO_SUPERVISOR: '1',
   }
 
   // Start the built production server (tests the dist bundle, not tsx-transpiled source)

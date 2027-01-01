@@ -4,7 +4,8 @@
 
 import { checkAborted, spawnShellProcess } from '../utils/shell.js'
 import { terminateProcessTree } from '../utils/process-tree.js'
-import { decodeUtf8 } from '../utils/utf8.js'
+import { createUtf8StreamDecoder } from '../utils/utf8.js'
+import { BoundedTextCapture } from '../utils/bounded-capture.js'
 
 export interface ShellResult {
   exitCode: number
@@ -34,17 +35,27 @@ export async function executeShellCommand(
   }
   const proc = await spawnShellProcess(command, cwd, signal, false, options?.env)
   return new Promise((resolve, reject) => {
-    const stdoutChunks: Buffer[] = []
-    const stderrChunks: Buffer[] = []
+    // Bounded capture: a workflow shell step gets the same memory guarantee as
+    // run_command — head + rolling tail, never an ever-growing chunk array.
+    const stdoutCapture = new BoundedTextCapture()
+    const stderrCapture = new BoundedTextCapture()
+    const stdoutDecoder = createUtf8StreamDecoder()
+    const stderrDecoder = createUtf8StreamDecoder()
     let killed = false
+
+    const collect = () => ({
+      stdout: stdoutCapture.toString() + stdoutDecoder.end(),
+      stderr: stderrCapture.toString() + stderrDecoder.end(),
+    })
 
     const timer = setTimeout(() => {
       killed = true
       void terminateProcessTree(proc)
+      const out = collect()
       resolve({
         exitCode: 1,
-        stdout: decodeUtf8(stdoutChunks),
-        stderr: decodeUtf8(stderrChunks) + '\nCommand timed out',
+        stdout: out.stdout,
+        stderr: out.stderr + '\nCommand timed out',
         success: false,
       })
     }, timeout)
@@ -60,10 +71,10 @@ export async function executeShellCommand(
     signal?.addEventListener('abort', onAbort)
 
     proc.stdout?.on('data', (data: Buffer) => {
-      stdoutChunks.push(data)
+      stdoutCapture.append(stdoutDecoder.write(data))
     })
     proc.stderr?.on('data', (data: Buffer) => {
-      stderrChunks.push(data)
+      stderrCapture.append(stderrDecoder.write(data))
     })
 
     proc.on('close', (code) => {
@@ -73,8 +84,7 @@ export async function executeShellCommand(
       const exitCode = code ?? 1
       resolve({
         exitCode,
-        stdout: decodeUtf8(stdoutChunks),
-        stderr: decodeUtf8(stderrChunks),
+        ...collect(),
         success: exitCode === 0,
       })
     })
@@ -83,7 +93,7 @@ export async function executeShellCommand(
       clearTimeout(timer)
       signal?.removeEventListener('abort', onAbort)
       if (killed) return
-      resolve({ exitCode: 1, stdout: decodeUtf8(stdoutChunks), stderr: err.message, success: false })
+      resolve({ exitCode: 1, stdout: stdoutCapture.toString(), stderr: err.message, success: false })
     })
   })
 }

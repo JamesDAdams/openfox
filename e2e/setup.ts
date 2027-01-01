@@ -64,6 +64,9 @@ export async function setup(): Promise<void> {
       OPENFOX_MOCK_LLM: 'true',
       OPENFOX_MODEL_NAME: 'mock-model',
       OPENFOX_MODE: 'test',
+      // OPENFOX_MODE=test already disables the supervisor; spell it out so a
+      // future mode change cannot leave a relaunching server behind the harness.
+      OPENFOX_NO_SUPERVISOR: '1',
     },
     stdio: 'ignore',
     detached: true,

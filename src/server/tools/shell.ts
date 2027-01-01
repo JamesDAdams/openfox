@@ -11,6 +11,8 @@ import {
   resolveRelativeTraversals,
 } from './path-security.js'
 import { terminateProcessTree } from '../utils/process-tree.js'
+import { BoundedTextCapture, ProgressBudget } from '../utils/bounded-capture.js'
+import { detectSelfKillCommand, SELF_KILL_REFUSED_MESSAGE } from '../utils/self-kill-guard.js'
 import { stripTailPipe } from './shell-tail.js'
 import { AGENT_ORIGIN_ENV, PRUNE_NOT_ALLOWED_MESSAGE, referencesPruneEndpoint } from '../backup/prune-guard.js'
 import { buildMcpConfigEnv } from '../mcp/script-config.js'
@@ -107,6 +109,12 @@ export const runCommandTool = createTool<RunCommandArgs>(
 
     if (referencesPruneEndpoint(args.command)) {
       return helpers.error(PRUNE_NOT_ALLOWED_MESSAGE)
+    }
+
+    // An agent may kill processes on its own ports, never the server hosting it.
+    const selfKill = detectSelfKillCommand(args.command)
+    if (selfKill) {
+      return helpers.error(SELF_KILL_REFUSED_MESSAGE)
     }
 
     // Detect Git mutations (checkout, switch, branch creation, etc.)
@@ -242,8 +250,11 @@ async function executeCommand(
 
     const stdoutDecoder = createUtf8StreamDecoder()
     const stderrDecoder = createUtf8StreamDecoder()
-    let stdout = ''
-    let stderr = ''
+    // Head + rolling tail, capped: a `yes` or a gigabyte `cat` must not grow
+    // the heap between the first chunk and the end of the command.
+    const stdoutCapture = new BoundedTextCapture()
+    const stderrCapture = new BoundedTextCapture()
+    const progressBudget = onProgress ? new ProgressBudget() : undefined
     let timedOut = false
     let aborted = false
     let exitCode: number | null = null
@@ -265,10 +276,10 @@ async function executeCommand(
       clearTimeout(timer)
       if (graceTimer !== undefined) clearTimeout(graceTimer)
       signal?.removeEventListener('abort', onAbort)
-      const out = (stdout + stdoutDecoder.end()).trim()
+      const out = (stdoutCapture.toString() + stdoutDecoder.end()).trim()
       resolve({
         stdout: appendix ? (out ? `${out}\n\n${appendix}` : appendix) : out,
-        stderr: (stderr + stderrDecoder.end()).trim(),
+        stderr: (stderrCapture.toString() + stderrDecoder.end()).trim(),
         exitCode: code,
         ...(interrupted ? { interrupted: true } : {}),
       })
@@ -299,14 +310,16 @@ async function executeCommand(
 
     proc.stdout?.on('data', (data: Buffer) => {
       const text = stdoutDecoder.write(data)
-      stdout += text
-      onProgress?.(`[stdout] ${text}`)
+      stdoutCapture.append(text)
+      const streamed = progressBudget?.take(text)
+      if (streamed) onProgress?.(`[stdout] ${streamed}`)
     })
 
     proc.stderr?.on('data', (data: Buffer) => {
       const text = stderrDecoder.write(data)
-      stderr += text
-      onProgress?.(`[stderr] ${text}`)
+      stderrCapture.append(text)
+      const streamed = progressBudget?.take(text)
+      if (streamed) onProgress?.(`[stderr] ${streamed}`)
     })
 
     // The 'exit' event fires when the shell terminates, regardless of

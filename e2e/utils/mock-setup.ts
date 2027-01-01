@@ -76,6 +76,9 @@ export async function setupMockLLMServer(): Promise<void> {
       OPENFOX_LOG_LEVEL: 'warn',
       OPENFOX_HOST: '127.0.0.1',
       OPENFOX_MOCK_LLM: 'true', // Flag to enable mock mode
+      // The harness owns the lifecycle: a supervisor would relaunch the server
+      // behind its back when the test kills it.
+      OPENFOX_NO_SUPERVISOR: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,

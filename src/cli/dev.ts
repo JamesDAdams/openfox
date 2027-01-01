@@ -29,12 +29,18 @@ if (currentHeap < MIN_HEAP_MB && !process.env['OPENFOX_HEAP_INCREASED']) {
 import { runCli } from './main.js'
 import { logger } from '../server/utils/logger.js'
 import { readFileSync } from 'node:fs'
+import { configureLogFile } from '../server/utils/log-file.js'
+import { installCrashGuard } from '../server/utils/crash-guard.js'
 
 const mode = (process.env['OPENFOX_MODE'] ?? 'development') as 'production' | 'development' | 'test'
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'))
 
 process.env['VERSION'] = pkg.version + '-dev'
+
+// tsx watch owns the restart here; the crash log still records what died.
+configureLogFile(mode)
+installCrashGuard()
 
 runCli({ mode }).catch((error) => {
   logger.error('CLI fatal error', { error: error instanceof Error ? error.message : String(error) })

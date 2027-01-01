@@ -563,6 +563,8 @@ async function run(): Promise<void> {
         OPENFOX_MOCK_LLM: 'true',
         OPENFOX_WORKDIR: workdir,
         OPENFOX_LOG_LEVEL: 'warn',
+        // The bench owns the server: a supervisor would skew its memory numbers.
+        OPENFOX_NO_SUPERVISOR: '1',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })

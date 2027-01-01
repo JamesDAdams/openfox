@@ -1,5 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { terminalManager } from './manager.js'
+import {
+  appendTerminalHistory,
+  MAX_TERMINAL_HISTORY_BYTES,
+  MAX_TERMINAL_HISTORY_CHUNKS,
+  terminalManager,
+} from './manager.js'
 
 describe('TerminalManager', () => {
   afterEach(async () => {
@@ -76,6 +81,28 @@ describe('TerminalManager', () => {
   describe('resize', () => {
     it('returns false for non-existent session', () => {
       expect(terminalManager.resize('nonexistent', 80, 24)).toBe(false)
+    })
+  })
+
+  describe('output history cap', () => {
+    it('evicts the oldest chunks past the byte budget', () => {
+      const history: string[] = []
+      let bytes = 0
+      const chunk = 'x'.repeat(1000)
+      for (let i = 0; i < 500; i++) bytes = appendTerminalHistory(history, bytes, chunk, 10_000)
+
+      expect(history.length).toBeLessThanOrEqual(10)
+      expect(bytes).toBeLessThanOrEqual(10_000)
+    })
+
+    it('evicts past the chunk cap even when chunks are tiny', () => {
+      const history: string[] = []
+      let bytes = 0
+      for (let i = 0; i < MAX_TERMINAL_HISTORY_CHUNKS + 100; i++) {
+        bytes = appendTerminalHistory(history, bytes, 'a', MAX_TERMINAL_HISTORY_BYTES)
+      }
+
+      expect(history.length).toBe(MAX_TERMINAL_HISTORY_CHUNKS)
     })
   })
 })

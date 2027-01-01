@@ -3,8 +3,21 @@ import { killProcessTree } from '../../utils/process-tree.js'
 
 const MAX_PER_SESSION = 5
 
+/** Ring-buffer caps: a chatty background process must not grow the heap forever. */
+export const MAX_LOG_LINES = 5000
+export const MAX_LOG_BYTES = 1_000_000
+
+interface LogBuffer {
+  lines: LogLine[]
+  bytes: number
+  /** Offset of the first retained line (lines are evicted from the front). */
+  baseOffset: number
+  /** Offset the next appended line will get. */
+  nextOffset: number
+}
+
 const processesBySession = new Map<string, Map<string, BackgroundProcess>>()
-const logsByProcess = new Map<string, LogLine[]>()
+const logsByProcess = new Map<string, LogBuffer>()
 
 export function getMaxPerSession(): number {
   return MAX_PER_SESSION
@@ -48,7 +61,7 @@ export function createProcess(sessionId: string, name: string, command: string, 
     processesBySession.set(sessionId, new Map())
   }
   processesBySession.get(sessionId)!.set(process.id, process)
-  logsByProcess.set(process.id, [])
+  logsByProcess.set(process.id, { lines: [], bytes: 0, baseOffset: 0, nextOffset: 0 })
 
   return process
 }
@@ -92,23 +105,37 @@ export function removeProcess(processId: string, sessionId: string): boolean {
 }
 
 export function appendLog(processId: string, content: string, stream: 'stdout' | 'stderr' = 'stdout'): void {
-  const logs = logsByProcess.get(processId)
-  if (!logs) return
+  const buffer = logsByProcess.get(processId)
+  if (!buffer) return
 
-  const offset = logs.length
-  logs.push({
-    offset,
+  const line: LogLine = {
+    offset: buffer.nextOffset,
     content,
     timestamp: Date.now(),
     stream,
-  })
+  }
+  buffer.lines.push(line)
+  buffer.bytes += content.length
+  buffer.nextOffset += 1
+
+  // Evict the oldest lines past either cap. Offsets stay monotonic, so a
+  // consumer paging with `since` keeps working even after eviction.
+  while (buffer.lines.length > MAX_LOG_LINES || (buffer.bytes > MAX_LOG_BYTES && buffer.lines.length > 1)) {
+    const removed = buffer.lines.shift()!
+    buffer.bytes -= removed.content.length
+    buffer.baseOffset = removed.offset + 1
+  }
 }
 
 export function getLogs(processId: string, offset = 0, limit?: number): LogLine[] {
-  const logs = logsByProcess.get(processId) ?? []
-  const start = Math.min(offset, logs.length)
-  const end = limit !== undefined ? Math.min(start + limit, logs.length) : logs.length
-  return logs.slice(start, end)
+  const buffer = logsByProcess.get(processId)
+  if (!buffer) return []
+  const { lines } = buffer
+  // `offset` is a global line offset; translate it into the retained window.
+  const start = Math.max(0, offset - buffer.baseOffset)
+  const startIndex = Math.min(start, lines.length)
+  const end = limit !== undefined ? Math.min(startIndex + limit, lines.length) : lines.length
+  return lines.slice(startIndex, end)
 }
 
 export interface PaginatedLogs {
@@ -119,15 +146,17 @@ export interface PaginatedLogs {
 }
 
 export function getLogsPaginated(processId: string, since = 0, maxLines = 500): PaginatedLogs {
-  const logs = logsByProcess.get(processId) ?? []
-  const totalLines = logs.length
+  const buffer = logsByProcess.get(processId)
+  const lines = buffer?.lines ?? []
+  const baseOffset = buffer?.baseOffset ?? 0
+  const totalLines = buffer?.nextOffset ?? 0
 
-  const filteredLogs = logs.filter((_, index) => index >= since)
-  const slicedLogs = filteredLogs.slice(0, maxLines)
+  const startIndex = Math.max(0, since - baseOffset)
+  const slicedLogs = lines.slice(startIndex, startIndex + maxLines)
 
   const lastLine = slicedLogs[slicedLogs.length - 1]
-  const nextOffset = lastLine ? lastLine.offset + 1 : totalLines
-  const hasMore = slicedLogs.length < filteredLogs.length
+  const nextOffset = lastLine ? lastLine.offset + 1 : Math.max(since, totalLines)
+  const hasMore = startIndex + slicedLogs.length < lines.length
 
   return {
     lines: slicedLogs,
@@ -138,8 +167,7 @@ export function getLogsPaginated(processId: string, since = 0, maxLines = 500): 
 }
 
 export function clearLogs(processId: string): void {
-  logsByProcess.delete(processId)
-  logsByProcess.set(processId, [])
+  logsByProcess.set(processId, { lines: [], bytes: 0, baseOffset: 0, nextOffset: 0 })
 }
 
 export function getProcessById(processId: string): BackgroundProcess | undefined {

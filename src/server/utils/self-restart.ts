@@ -16,6 +16,14 @@ export function setRestartHandler(fn: RestartShutdown | null): void {
   restarting = false
 }
 
+/** Exit code asking the CLI supervisor to relaunch immediately (update restart). */
+export const RESTART_EXIT_CODE = 75
+
+/** True when a CLI supervisor owns this process (bare `openfox`, no systemd). */
+export function isSupervised(): boolean {
+  return process.env['OPENFOX_SUPERVISED'] === '1'
+}
+
 /** Detached copy of this process: same node flags and CLI args, no browser tab. */
 export function respawnSelf(): void {
   const script = process.argv[1]

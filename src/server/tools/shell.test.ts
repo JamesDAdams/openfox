@@ -466,3 +466,87 @@ function parseDurationMs(match: RegExpMatchArray): number {
   if (match[1]) return Number(match[1]) * (match[2] === 'ms' ? 1 : 1000)
   return Number(match[3]) * 60_000 + Number(match[4]) * 1000
 }
+
+describe('run_command self-kill guard', () => {
+  let tempDir: string
+  let context: ToolContext
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'shell-selfkill-test-'))
+    context = baseContext(tempDir)
+  })
+
+  afterEach(async () => {
+    await rm(tempDir, { recursive: true, force: true })
+  })
+
+  it('refuses to kill the process on the OpenFox port', async () => {
+    const result = await runCommandTool.execute({ command: 'kill $(lsof -ti:10369)', timeout: 5000 }, context)
+
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('Refused')
+    expect(result.error).toContain('OpenFox process')
+  })
+
+  it('refuses pkill targeting openfox', async () => {
+    const result = await runCommandTool.execute({ command: 'pkill -f openfox', timeout: 5000 }, context)
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('Refused')
+  })
+
+  it('allows killing a process on another port', async () => {
+    // The command never runs the kill (nothing listens on that port): only the
+    // guard's decision matters, so the tool must not answer "Refused".
+    const result = await runCommandTool.execute({ command: 'kill $(lsof -ti:59999)', timeout: 5000 }, context)
+
+    expect(result.error ?? '').not.toContain('Refused')
+  })
+})
+
+describe('run_command bounded output', () => {
+  let tempDir: string
+  let context: ToolContext
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'shell-bounded-test-'))
+    context = baseContext(tempDir)
+  })
+
+  afterEach(async () => {
+    await rm(tempDir, { recursive: true, force: true })
+  })
+
+  it('reports truncation for a huge stdout and keeps the process small', async () => {
+    const before = process.memoryUsage().heapUsed
+    const result = await runCommandTool.execute(
+      {
+        command: `node -e "for (let i = 0; i < 400; i++) process.stdout.write('X'.repeat(1_000_000))"`,
+        timeout: 30000,
+      },
+      context,
+    )
+    const after = process.memoryUsage().heapUsed
+
+    expect(result.success).toBe(true)
+    expect(result.truncated).toBe(true)
+    expect((result.output ?? '').length).toBeLessThan(200_000)
+    // A 400 MB stream must not leave 400 MB of chunks in the heap.
+    expect(after - before).toBeLessThan(150 * 1024 * 1024)
+  }, 60000)
+
+  it('streams a bounded amount of progress for a huge stream', async () => {
+    const progress: string[] = []
+    context.onProgress = (msg) => progress.push(msg)
+
+    await runCommandTool.execute(
+      {
+        command: `node -e "for (let i = 0; i < 200; i++) process.stdout.write('Y'.repeat(1_000_000))"`,
+        timeout: 30000,
+      },
+      context,
+    )
+
+    const streamed = progress.join('').length
+    expect(streamed).toBeLessThan(10 * 1024 * 1024)
+  }, 60000)
+})

@@ -1,6 +1,8 @@
 type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 type Mode = 'development' | 'production' | 'test'
 
+import { appendToLogFile } from './log-file.js'
+
 const LEVELS: Record<LogLevel, number> = {
   debug: 0,
   info: 1,
@@ -27,41 +29,97 @@ function shouldLog(level: LogLevel): boolean {
   return LEVELS[level] >= LEVELS[currentLevel]
 }
 
+/**
+ * JSON.stringify that survives circular references and BigInt. A logger that
+ * throws is worse than no logger: it turns an error report into a crash.
+ */
+export function safeStringify(context: Record<string, unknown>): string {
+  try {
+    const seen = new WeakSet<object>()
+    return JSON.stringify(context, (_key, value) => {
+      if (typeof value === 'bigint') return value.toString()
+      if (typeof value === 'object' && value !== null) {
+        if (seen.has(value)) return '[Circular]'
+        seen.add(value)
+      }
+      return value
+    })
+  } catch (error) {
+    try {
+      return JSON.stringify({ unserializable: String(error) })
+    } catch {
+      return '{"unserializable":"unknown"}'
+    }
+  }
+}
+
 function formatMessage(level: LogLevel, message: string, context?: Record<string, unknown>): string {
   const timestamp = new Date().toISOString()
   const prefix = `[${timestamp}] [${level.toUpperCase()}]`
 
   if (context && Object.keys(context).length > 0) {
-    return `${prefix} ${message} ${JSON.stringify(context)}`
+    return `${prefix} ${message} ${safeStringify(context)}`
   }
 
   return `${prefix} ${message}`
 }
 
+function write(
+  level: LogLevel,
+  consoleFn: (line: string) => void,
+  message: string,
+  context?: Record<string, unknown>,
+): void {
+  try {
+    const line = formatMessage(level, message, context)
+    // Warnings and errors also go to the crash log file, whatever the console
+    // level filters: a silent terminal must not erase the evidence.
+    if (level === 'warn' || level === 'error') appendToLogFile(line)
+    if (shouldLog(level)) consoleFn(line)
+  } catch {
+    // Logging must never break the caller.
+  }
+}
+
 export const logger = {
   debug(message: string, context?: Record<string, unknown>): void {
-    if (shouldLog('debug')) {
-      // eslint-disable-next-line no-console
-      console.debug(formatMessage('debug', message, context))
-    }
+    write(
+      'debug',
+      (line) => {
+        // eslint-disable-next-line no-console
+        console.debug(line)
+      },
+      message,
+      context,
+    )
   },
 
   info(message: string, context?: Record<string, unknown>): void {
-    if (shouldLog('info')) {
-      // eslint-disable-next-line no-console
-      console.info(formatMessage('info', message, context))
-    }
+    write(
+      'info',
+      (line) => {
+        // eslint-disable-next-line no-console
+        console.info(line)
+      },
+      message,
+      context,
+    )
   },
 
   warn(message: string, context?: Record<string, unknown>): void {
-    if (shouldLog('warn')) {
-      console.warn(formatMessage('warn', message, context))
-    }
+    write('warn', (line) => console.warn(line), message, context)
   },
 
   error(message: string, context?: Record<string, unknown>): void {
-    if (shouldLog('error')) {
-      console.error(formatMessage('error', message, context))
-    }
+    write('error', (line) => console.error(line), message, context)
   },
+}
+
+/** Test hook: write a raw line to the crash log (bypasses level filtering). */
+export function writeLogFileLine(line: string): void {
+  try {
+    appendToLogFile(line)
+  } catch {
+    // Never throw.
+  }
 }

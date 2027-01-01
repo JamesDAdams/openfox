@@ -412,4 +412,52 @@ sqlite3 ~/.local/share/openfox-dev/sessions.db \
 - Tracing context compaction events
 - Finding what was sent to the LLM (promptContext in snapshot)
 - Auditing agent behavior
+
+## Crash Log
+
+When OpenFox dies while an agent is running, the evidence is in
+`<dataDir>/logs/openfox.log` (rotated at 5 MB, two archives: `openfox.log.1`, `openfox.log.2`).
+
+| Environment | Path                                                             |
+| ----------- | ---------------------------------------------------------------- |
+| Production  | `~/Library/Application Support/openfox/logs/openfox.log` (macOS) |
+|             | `~/.local/share/openfox/logs/openfox.log` (Linux)                |
+| Development | same directory with the `-dev` suffix (`openfox-dev`)            |
+
+What lands there:
+
+- every `[WARN]` and `[ERROR]` the logger emits — regardless of console level;
+- `[FATAL] uncaughtException` / `unhandledRejection`: message, stack, memory
+  profile, active tools, active sessions, background processes;
+- `[INFO] memory sample` every 60 s (`rss`, `heapUsed`, `heapTotal`, `external`, in MB);
+- `[BACKOFF] supervisor relaunch #N` when the CLI supervisor relaunches a child
+  that died abnormally (`exit=1`, `signal=SIGKILL`, uptime, last log lines).
+
+Reading it:
+
+```bash
+tail -n 100 "$HOME/Library/Application Support/openfox/logs/openfox.log"
+grep -E "\[(FATAL|BACKOFF)\]" "$HOME/Library/Application Support/openfox/logs/openfox.log"
+```
+
+### Why it exists
+
+The plain `openfox` command (no systemd unit) runs a supervisor: a bare crash
+used to be the end of the process. The CLI now relaunches the server child after
+an abnormal exit (backoff 1 s → 3 s → 10 s → 30 s, up to 4 consecutive crashes)
+and records the cause in the log. A clean exit, `SIGINT`/`SIGTERM` from the human
+or the update restart end the chain (the restart exit code 75 relaunches at once).
+
+`OPENFOX_NO_SUPERVISOR=1` disables supervision (test harnesses, benchmarks);
+`OPENFOX_SUPERVISED=1` marks the child so it never builds a second supervisor.
+
+### Guards against self-inflicted crashes
+
+- Commands captured from `run_command`, workflow shell steps and terminals are
+  memory-bounded (head + rolling tail); a gigabyte of stdout no longer grows the
+  heap between the first chunk and the end of the command.
+- `run_command` refuses commands that would kill the OpenFox process itself:
+  the port it listens on (10369 by default, resolved at runtime), `pkill` on
+  openfox/node, or its own PID. Killing processes on any other port stays
+  allowed.
 - Reproducing bugs from a session log

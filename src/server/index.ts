@@ -8,7 +8,7 @@ import { createServer as createViteServer, type ViteDevServer } from 'vite'
 
 import type { Config, ModelConfig, ProviderBackend } from '../shared/types.js'
 import type { ServerHandle } from './context.js'
-import { respawnSelf, setRestartHandler } from './utils/self-restart.js'
+import { isSupervised, RESTART_EXIT_CODE, respawnSelf, setRestartHandler } from './utils/self-restart.js'
 import type { VisionBackend } from './llm/vision-fallback.js'
 import { initDatabase, getDatabase } from './db/index.js'
 import { getProject, getProjectByWorkdir, deleteProject } from './db/projects.js'
@@ -85,6 +85,8 @@ import { createWhitelistRoutes } from './routes/whitelist.js'
 import { createOpenTargetRoutes } from './routes/open-targets.js'
 import { createInstructionRoutes } from './routes/instructions.js'
 import { logger, setLogLevel } from './utils/logger.js'
+import { appendToLogFile } from './utils/log-file.js'
+import { installCrashGuard, memorySnapshot } from './utils/crash-guard.js'
 import { VERSION } from '../constants.js'
 import {
   loadServerAuthConfig,
@@ -142,6 +144,26 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
   // Initialize database
   const db = initDatabase(config)
+
+  // Crash reports must name what was running when the process died.
+  {
+    const { setCrashContextProvider } = await import('./utils/crash-guard.js')
+    const { getSessionProcesses } = await import('./tools/background-process/store.js')
+    setCrashContextProvider(() => {
+      const activeSessions = listActiveTurnSessionIds()
+      return {
+        activeTurns: activeSessions,
+        backgroundProcesses: activeSessions.flatMap((sessionId) =>
+          getSessionProcesses(sessionId).map((p) => ({
+            sessionId,
+            name: p.name,
+            pid: p.pid,
+            status: p.status,
+          })),
+        ),
+      }
+    })
+  }
 
   // Initialize event store
   initEventStore(db)
@@ -4605,6 +4627,15 @@ export async function createServer(config: Config): Promise<void> {
   // this same CLI instead of exiting, which is how restarts work without
   // systemd (macOS, Windows, bare `openfox`).
   const shutdown = (restart = false) => {
+    // A stop is part of the crash story: a crash right after a stop looks the
+    // same otherwise. Never throws.
+    appendToLogFile(
+      `[${new Date().toISOString()}] [INFO] shutdown requested ${JSON.stringify({
+        restart,
+        pid: process.pid,
+        memoryMB: memorySnapshot(),
+      })}`,
+    )
     // Force exit after 3 seconds if graceful shutdown hangs
     const forceExitTimer = setTimeout(() => {
       // No respawn here: the old process still holds the port, so a fresh copy
@@ -4615,19 +4646,23 @@ export async function createServer(config: Config): Promise<void> {
     forceExitTimer.unref() // Don't keep process alive just for this timer
 
     handle.close().then(() => {
-      if (restart) respawnSelf()
+      if (restart) {
+        // Under the CLI supervisor, hand the relaunch to it instead of spawning
+        // a second copy: two processes would fight over the port.
+        if (isSupervised()) process.exit(RESTART_EXIT_CODE)
+        respawnSelf()
+      }
       process.exit(0)
     })
   }
 
   setRestartHandler(shutdown)
 
-  // Prevent crash on unhandled promise rejections — log and continue
-  process.on('unhandledRejection', (reason) => {
-    const errorInfo =
-      reason instanceof Error ? { message: reason.message, stack: reason.stack } : { message: String(reason) }
-    logger.error('Unhandled promise rejection', errorInfo)
-  })
+  // The CLI installs the fatal guard (report + exit 1, supervisor relaunches)
+  // before anything loads. A server created in-process by tests gets the
+  // non-fatal variant so the report is written without killing the test worker;
+  // other embedders keep Node's default crash behaviour.
+  if (config.mode === 'test') installCrashGuard({ fatalExit: false })
 
   process.on('SIGINT', () => shutdown())
   process.on('SIGTERM', () => shutdown())

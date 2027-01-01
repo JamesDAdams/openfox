@@ -6,7 +6,7 @@ vi.mock('node:child_process', () => ({
   spawn: (...args: unknown[]) => mockSpawn(...args),
 }))
 
-import { isServiceMode, respawnSelf, setRestartHandler, triggerRestart } from './self-restart.js'
+import { isServiceMode, isSupervised, respawnSelf, setRestartHandler, triggerRestart } from './self-restart.js'
 
 describe('self-restart', () => {
   beforeEach(() => {
@@ -78,5 +78,15 @@ describe('self-restart', () => {
     expect(isServiceMode()).toBe(false)
     process.env['OPENFOX_SERVICE'] = 'true'
     expect(isServiceMode()).toBe(true)
+  })
+
+  it('isSupervised follows OPENFOX_SUPERVISED', () => {
+    expect(isSupervised()).toBe(false)
+    process.env['OPENFOX_SUPERVISED'] = '1'
+    try {
+      expect(isSupervised()).toBe(true)
+    } finally {
+      delete process.env['OPENFOX_SUPERVISED']
+    }
   })
 })

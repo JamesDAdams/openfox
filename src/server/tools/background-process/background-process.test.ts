@@ -218,4 +218,49 @@ describe('background-process store', () => {
       expect(store.getSessionProcessCount(sessionId)).toBe(1)
     })
   })
+
+  describe('log ring buffer (memory cap)', () => {
+    it('evicts the oldest lines past MAX_LOG_LINES', () => {
+      const sessionId = 'test-session-ring-lines'
+      const process = store.createProcess(sessionId, 'ring', 'cmd', '/tmp')!
+
+      for (let i = 0; i < store.MAX_LOG_LINES + 500; i++) {
+        store.appendLog(process.id, `line ${i}\n`, 'stdout')
+      }
+
+      const page = store.getLogsPaginated(process.id, 0, store.MAX_LOG_LINES + 1)
+      expect(page.lines.length).toBeLessThanOrEqual(store.MAX_LOG_LINES)
+      // Offsets keep growing: the first retained line is the oldest survivor.
+      expect(page.lines[0]!.offset).toBe(500)
+      expect(page.lines[page.lines.length - 1]!.offset).toBe(store.MAX_LOG_LINES + 499)
+      expect(page.totalLines).toBe(store.MAX_LOG_LINES + 500)
+    })
+
+    it('evicts past MAX_LOG_BYTES even for few big chunks', () => {
+      const sessionId = 'test-session-ring-bytes'
+      const process = store.createProcess(sessionId, 'ring-bytes', 'cmd', '/tmp')!
+
+      const big = 'x'.repeat(100_000)
+      for (let i = 0; i < 40; i++) store.appendLog(process.id, big, 'stdout')
+
+      const page = store.getLogsPaginated(process.id, 0, 1000)
+      const retainedBytes = page.lines.reduce((sum, line) => sum + line.content.length, 0)
+      expect(retainedBytes).toBeLessThanOrEqual(store.MAX_LOG_BYTES)
+      expect(page.lines.length).toBeLessThan(40)
+    })
+
+    it('still pages correctly after eviction', () => {
+      const sessionId = 'test-session-ring-paging'
+      const process = store.createProcess(sessionId, 'ring-paging', 'cmd', '/tmp')!
+
+      for (let i = 0; i < store.MAX_LOG_LINES + 10; i++) {
+        store.appendLog(process.id, `line ${i}\n`, 'stdout')
+      }
+
+      const page = store.getLogsPaginated(process.id, 15, 5)
+      expect(page.lines[0]!.content).toBe('line 15\n')
+      expect(page.lines[0]!.offset).toBe(15)
+      expect(page.hasMore).toBe(true)
+    })
+  })
 })

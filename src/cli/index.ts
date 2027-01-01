@@ -27,10 +27,60 @@ if (currentHeap < MIN_HEAP_MB && !process.env['OPENFOX_HEAP_INCREASED']) {
 }
 
 import { runCli } from './main.js'
+import { configureLogFile } from '../server/utils/log-file.js'
+import { installCrashGuard } from '../server/utils/crash-guard.js'
 import { logger } from '../server/utils/logger.js'
+import { isServiceMode } from '../server/utils/self-restart.js'
+import { runSupervisor } from './supervisor.js'
 
 const mode = (process.env['OPENFOX_MODE'] ?? 'production') as 'production' | 'development' | 'test'
-runCli({ mode }).catch((error) => {
-  logger.error('CLI fatal error', { error: error instanceof Error ? error.message : String(error) })
-  process.exit(1)
-})
+
+// Crash evidence must exist before anything else loads: a throw during plugin
+// loading, in a timer, or in a listener would otherwise kill the process silently.
+configureLogFile(mode)
+installCrashGuard()
+
+/** First non-flag argument (a CLI subcommand), skipping option values. */
+function getSubcommand(args: string[]): string | undefined {
+  const valueTaking = new Set(['--port', '-p', '--password', '--channel'])
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    if (valueTaking.has(arg)) {
+      i++
+      continue
+    }
+    if (arg.startsWith('-')) continue
+    return arg
+  }
+  return undefined
+}
+
+const args = process.argv.slice(2)
+const supervisedChild = process.env['OPENFOX_SUPERVISED'] === '1'
+const asksForInfo = args.some((a) => a === '--help' || a === '-h' || a === '--version' || a === '-v')
+// Only the server (`openfox` with no subcommand and no info flag) is supervised:
+// subcommands are one-shot and must not be relaunched. tsx watch (dev), systemd
+// (service) and the harnesses own their own restart, and a supervised child
+// would loop.
+const shouldSupervise =
+  !supervisedChild &&
+  !asksForInfo &&
+  mode !== 'test' &&
+  !isServiceMode() &&
+  process.env['OPENFOX_DEV'] !== 'true' &&
+  process.env['OPENFOX_NO_SUPERVISOR'] !== '1' &&
+  getSubcommand(args) === undefined
+
+if (shouldSupervise) {
+  runSupervisor()
+    .then((code) => process.exit(code))
+    .catch((error) => {
+      logger.error('Supervisor failed', { error: error instanceof Error ? error.message : String(error) })
+      process.exit(1)
+    })
+} else {
+  runCli({ mode }).catch((error) => {
+    logger.error('CLI fatal error', { error: error instanceof Error ? error.message : String(error) })
+    process.exit(1)
+  })
+}

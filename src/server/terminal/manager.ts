@@ -36,11 +36,35 @@ export interface TerminalOutput {
 export type OutputCallback = (output: TerminalOutput) => void
 export type ExitCallback = (sessionId: string, exitCode: number) => void
 
+export const MAX_TERMINAL_HISTORY_BYTES = 4 * 1024 * 1024
+/** Hard cap on retained chunks; the byte cap usually binds first. */
+export const MAX_TERMINAL_HISTORY_CHUNKS = 10_000
+
+/**
+ * Append one chunk to a terminal's history and evict the oldest chunks past
+ * either cap. Returns the new byte size.
+ */
+export function appendTerminalHistory(
+  history: string[],
+  bytes: number,
+  data: string,
+  maxBytes: number = MAX_TERMINAL_HISTORY_BYTES,
+): number {
+  history.push(data)
+  bytes += data.length
+  // Cap by volume as well as count: a terminal `yes` would otherwise keep
+  // 10 000 chunks of arbitrary size in memory per open terminal.
+  while (bytes > maxBytes && history.length > 1) bytes -= history.shift()!.length
+  if (history.length > MAX_TERMINAL_HISTORY_CHUNKS) bytes -= history.shift()!.length
+  return bytes
+}
+
 class TerminalManager {
   private sessions = new Map<string, TerminalSession>()
   private outputCallbacks = new Set<OutputCallback>()
   private exitCallbacks = new Set<ExitCallback>()
   private outputHistory = new Map<string, string[]>()
+  private outputHistoryBytes = new Map<string, number>()
 
   private generateId(): string {
     return `term_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`
@@ -86,15 +110,16 @@ class TerminalManager {
         cb(output)
       }
       const history = this.outputHistory.get(id) || []
-      history.push(data)
-      if (history.length > 10000) history.shift()
+      const bytes = appendTerminalHistory(history, this.outputHistoryBytes.get(id) ?? 0, data)
       this.outputHistory.set(id, history)
+      this.outputHistoryBytes.set(id, bytes)
     })
 
     ptyProcess.onExit(({ exitCode }) => {
       logger.info('Terminal session exited', { id, exitCode })
       this.sessions.delete(id)
       this.outputHistory.delete(id)
+      this.outputHistoryBytes.delete(id)
       for (const cb of this.exitCallbacks) {
         cb(id, exitCode)
       }
@@ -139,6 +164,8 @@ class TerminalManager {
     }
     void killPty(session.pty)
     this.sessions.delete(sessionId)
+    this.outputHistory.delete(sessionId)
+    this.outputHistoryBytes.delete(sessionId)
     logger.info('Terminal session killed', { id: sessionId })
     return true
   }
