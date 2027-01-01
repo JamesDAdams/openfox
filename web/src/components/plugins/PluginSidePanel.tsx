@@ -16,6 +16,7 @@ import {
   panelPluginId,
   resolvePanelView,
   useInitPanelContent,
+  useLivePanelContent,
   type PluginActionContext,
 } from './plugin-ui-utils'
 import type { PluginUiPanel, PluginUiPanelWidth } from '@shared/plugin.js'
@@ -182,6 +183,7 @@ function PluginSidePanelDock({
   }
 
   useInitPanelContent(targetPluginId, activePanel.panelId, !activePanel.skipInitPanel, panelContext)
+  useLivePanelContent(targetPluginId, activePanel.panelId, panel, activePanel.params, panelContext)
 
   useEffect(() => {
     if (!fullscreen) return

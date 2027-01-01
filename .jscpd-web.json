@@ -1,4 +1,4 @@
 {
   "threshold": 0.1,
-  "ignore": ["**/*.test.ts", "**/*.test.tsx", "**/*.test.js"]
+  "ignore": ["**/*.test.ts", "**/*.test.tsx", "**/*.test.js", "**/components/docs/docs-content.tsx"]
 }

@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { useProjects } from '../../hooks/useProjects'
 import { useSessionStore } from '../../stores/session'
+import { useProjectStore } from '../../stores/project'
 import { Modal } from '../shared/Modal'
 import { Button } from '../shared/Button'
 import { Input } from '../shared/Input'
-import { FolderIcon, SearchIcon, StarFilledIcon, PlusMdIcon } from '../shared/icons'
+import { FolderIcon, SearchIcon, StarFilledIcon, PlusMdIcon, TrashIcon } from '../shared/icons'
 import { truncateMiddle } from '../../lib/path'
 import { handleModalNavigation } from '../../lib/modal-utils'
 import { shouldAutofocus } from '../../lib/device'
 import { ScrollArea } from '../shared/ScrollArea'
 import { DirectoryBrowser } from '../shared/DirectoryBrowser'
 import { CreateProjectModal } from '../CreateProjectModal'
+import { DeleteProjectConfirmationModal } from '../DeleteProjectConfirmationModal'
 import { PermissionDeniedModal } from '../PermissionDeniedModal'
 import { useAddProjectFromFolder } from '../../hooks/useAddProjectFromFolder'
 import { useWorkdir } from '../../hooks/useWorkdir'
@@ -46,9 +48,11 @@ export function SplitNewSessionModal({ isOpen, onClose }: SplitNewSessionModalPr
   const openPane = useSessionStore((state) => state.openPane)
   const resetPendingSessionCreate = useSessionStore((state) => state.resetPendingSessionCreate)
   const addProjectFromFolder = useAddProjectFromFolder()
+  const deleteProject = useProjectStore((state) => state.deleteProject)
   const baseWorkdir = useWorkdir()
   const [showBrowser, setShowBrowser] = useState(false)
   const [showCreateProject, setShowCreateProject] = useState(false)
+  const [projectToDelete, setProjectToDelete] = useState<{ id: string; name: string } | null>(null)
   const [permissionDeniedPath, setPermissionDeniedPath] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -71,6 +75,7 @@ export function SplitNewSessionModal({ isOpen, onClose }: SplitNewSessionModalPr
       setShowBrowser(false)
       setShowCreateProject(false)
       setPermissionDeniedPath(null)
+      setProjectToDelete(null)
       if (shouldAutofocus()) inputRef.current?.focus()
     }
   }, [isOpen])
@@ -124,6 +129,23 @@ export function SplitNewSessionModal({ isOpen, onClose }: SplitNewSessionModalPr
     }
     setShowBrowser(false)
     setError(t({ en: 'Could not add the project.', fr: 'Impossible d’ajouter le projet.' }))
+  }
+
+  const handleDeleteClick = (project: { id: string; name: string }, event: MouseEvent) => {
+    event.stopPropagation()
+    setProjectToDelete(project)
+  }
+
+  const handleConfirmDelete = async () => {
+    const project = projectToDelete
+    setProjectToDelete(null)
+    if (!project) return
+    const deleted = await deleteProject(project.id)
+    if (!deleted) {
+      setError(t({ en: 'Could not delete the project.', fr: 'Impossible de supprimer le projet.' }))
+      return
+    }
+    setActiveIndex(0)
   }
 
   const retryPermissionDenied = async () => {
@@ -238,33 +260,47 @@ export function SplitNewSessionModal({ isOpen, onClose }: SplitNewSessionModalPr
                 {visibleProjects.map((project, index) => {
                   const isActive = index === activeIndex
                   return (
-                    <button
+                    <div
                       key={project.id}
-                      ref={isActive ? activeRowRef : undefined}
-                      id={`split-new-session-option-${project.id}`}
-                      type="button"
-                      role="option"
-                      aria-selected={isActive}
                       data-project-row
                       data-project-active={isActive || undefined}
                       data-starred={project.isStarred || undefined}
                       onMouseEnter={() => setActiveIndex(index)}
-                      onClick={() => void handleSelect(project.id)}
-                      disabled={creating}
-                      className={`flex items-center gap-3 rounded px-3 py-2 text-left transition-colors disabled:opacity-50 ${
+                      className={`group flex items-center gap-1 rounded pr-1 transition-colors ${
                         isActive ? 'bg-accent-primary/10' : 'hover:bg-bg-tertiary/70'
                       }`}
                     >
-                      {project.isStarred ? (
-                        <StarFilledIcon className="w-4 h-4 text-yellow-500 shrink-0" />
-                      ) : (
-                        <FolderIcon className="w-4 h-4 text-accent-primary shrink-0" />
-                      )}
-                      <span className="font-medium text-sm shrink-0">{project.name}</span>
-                      <span className="text-xs text-text-muted truncate ml-auto min-w-0">
-                        {truncateMiddle(project.workdir, 48)}
-                      </span>
-                    </button>
+                      <button
+                        ref={isActive ? activeRowRef : undefined}
+                        id={`split-new-session-option-${project.id}`}
+                        type="button"
+                        role="option"
+                        aria-selected={isActive}
+                        onClick={() => void handleSelect(project.id)}
+                        disabled={creating}
+                        className="flex items-center gap-3 rounded px-3 py-2 text-left disabled:opacity-50 flex-1 min-w-0"
+                      >
+                        {project.isStarred ? (
+                          <StarFilledIcon className="w-4 h-4 text-yellow-500 shrink-0" />
+                        ) : (
+                          <FolderIcon className="w-4 h-4 text-accent-primary shrink-0" />
+                        )}
+                        <span className="font-medium text-sm shrink-0">{project.name}</span>
+                        <span className="text-xs text-text-muted truncate ml-auto min-w-0">
+                          {truncateMiddle(project.workdir, 48)}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(event) => handleDeleteClick(project, event)}
+                        className="shrink-0 p-1.5 rounded text-text-muted hover:text-accent-error hover:bg-accent-error/10 transition-colors"
+                        title={t({ en: 'Delete project', fr: 'Supprimer le projet' })}
+                        aria-label={t({ en: 'Delete project', fr: 'Supprimer le projet' })}
+                        data-testid={`delete-project-${project.id}`}
+                      >
+                        <TrashIcon className="w-4 h-4" />
+                      </button>
+                    </div>
                   )
                 })}
               </div>
@@ -284,6 +320,14 @@ export function SplitNewSessionModal({ isOpen, onClose }: SplitNewSessionModalPr
           isOpen={showCreateProject}
           onClose={() => setShowCreateProject(false)}
           onCreated={() => setShowCreateProject(false)}
+        />
+      )}
+      {projectToDelete && (
+        <DeleteProjectConfirmationModal
+          isOpen={true}
+          onClose={() => setProjectToDelete(null)}
+          projectName={projectToDelete.name}
+          onConfirm={() => void handleConfirmDelete()}
         />
       )}
       {permissionDeniedPath && (

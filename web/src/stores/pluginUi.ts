@@ -11,6 +11,21 @@ function sidePanelKey(sessionId?: string): string {
   return sessionId || GLOBAL_SIDE_PANEL_KEY
 }
 
+function buildPanel(
+  pluginId: string,
+  panelId: string,
+  context: PluginPanelContext | undefined,
+  options: { skipInitPanel?: boolean; params?: Record<string, unknown> } | undefined,
+): ActivePluginPanel {
+  return {
+    pluginId,
+    panelId,
+    ...(context && Object.keys(context).length > 0 ? { context } : {}),
+    ...(options?.params ? { params: options.params } : {}),
+    ...(options?.skipInitPanel ? { skipInitPanel: true } : {}),
+  }
+}
+
 export interface PluginPanelContext {
   sessionId?: string
   workdir?: string
@@ -21,6 +36,12 @@ export interface ActivePluginPanel {
   pluginId: string
   panelId: string
   context?: PluginPanelContext
+  /**
+   * Params of the action that opened the panel (e.g. `{ name: 'backend' }`).
+   * Forwarded back to the panel's refresh RPC so a live panel can recompute
+   * its content for the same target it was opened on.
+   */
+  params?: Record<string, unknown>
   /**
    * Set when the panel was opened by an RPC action that already supplied the
    * panel `content`. The host then skips the on-open `initPanel` refresh so it
@@ -40,14 +61,14 @@ interface PluginUiStore {
     pluginId: string,
     panelId: string,
     context?: PluginPanelContext,
-    options?: { skipInitPanel?: boolean },
+    options?: { skipInitPanel?: boolean; params?: Record<string, unknown> },
   ) => void
   closePanel: () => void
   openSidePanel: (
     pluginId: string,
     panelId: string,
     context?: PluginPanelContext,
-    options?: { skipInitPanel?: boolean },
+    options?: { skipInitPanel?: boolean; params?: Record<string, unknown> },
   ) => void
   closeSidePanel: (sessionId?: string) => void
   getSidePanel: (sessionId?: string) => ActivePluginPanel | null
@@ -75,14 +96,7 @@ export const usePluginUiStore = create<PluginUiStore>((set, get) => ({
       }
     }),
   openPanel: (pluginId, panelId, context, options) =>
-    set({
-      activePanel: {
-        pluginId,
-        panelId,
-        ...(context && Object.keys(context).length > 0 ? { context } : {}),
-        ...(options?.skipInitPanel ? { skipInitPanel: true } : {}),
-      },
-    }),
+    set({ activePanel: buildPanel(pluginId, panelId, context, options) }),
   closePanel: () => set({ activePanel: null }),
   openSidePanel: (pluginId, panelId, context, options) =>
     set((state) => {
@@ -90,12 +104,7 @@ export const usePluginUiStore = create<PluginUiStore>((set, get) => ({
       return {
         sidePanels: {
           ...state.sidePanels,
-          [key]: {
-            pluginId,
-            panelId,
-            ...(context && Object.keys(context).length > 0 ? { context } : {}),
-            ...(options?.skipInitPanel ? { skipInitPanel: true } : {}),
-          },
+          [key]: buildPanel(pluginId, panelId, context, options),
         },
       }
     }),

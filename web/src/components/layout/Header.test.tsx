@@ -226,6 +226,33 @@ describe('Header', () => {
     expect(btn).toBeTruthy()
   })
 
+  it('navigates to the projects page from the header projects button', async () => {
+    const { useLocation } = await import('wouter')
+    const setLocation = vi.fn()
+    vi.mocked(useLocation).mockReturnValue(['/p/p1/', setLocation])
+
+    const { Header } = await import('./Header')
+    const container = render(<Header />)
+    const btn = container.querySelector('[data-testid="header-projects"]') as HTMLButtonElement | null
+    expect(btn).toBeTruthy()
+    act(() => {
+      btn!.click()
+    })
+    expect(setLocation).toHaveBeenCalledWith('/home')
+  })
+
+  it('opens the documentation modal from the header docs button', async () => {
+    const { Header } = await import('./Header')
+    const container = render(<Header />)
+    const btn = container.querySelector('[data-testid="header-docs"]') as HTMLButtonElement | null
+    expect(btn).toBeTruthy()
+    expect(document.body.querySelector('[data-testid="docs-modal"]')).toBeNull()
+    act(() => {
+      btn!.click()
+    })
+    expect(document.body.querySelector('[data-testid="docs-modal"]')).toBeTruthy()
+  })
+
   it('shows project name when project exists', async () => {
     projectState.currentProject = { id: 'p1', name: 'My Project', workdir: '/tmp' }
     projectState.projects = [{ id: 'p1', name: 'My Project', workdir: '/tmp' }]

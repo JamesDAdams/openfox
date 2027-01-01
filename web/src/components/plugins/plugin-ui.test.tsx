@@ -690,6 +690,103 @@ describe('plugin UI slots', () => {
     expect(invokePluginRpc).not.toHaveBeenCalledWith('demo', 'initPanel', expect.anything(), expect.anything())
   })
 
+  it('re-runs the panel refresh RPC while a live panel stays open, with the params it was opened with', async () => {
+    vi.useFakeTimers()
+    try {
+      contributionsRef.current = {
+        ...contributionsRef.current,
+        actions: [
+          {
+            id: 'open-logs',
+            pluginId: 'demo',
+            slot: 'header.actions',
+            label: { en: 'Open logs', fr: 'Ouvrir les journaux' },
+            onActivate: { kind: 'rpc', method: 'openLogs', params: { name: 'backend' } },
+          },
+        ],
+        panels: [
+          {
+            id: 'logs',
+            pluginId: 'demo',
+            title: { en: 'Logs', fr: 'Journaux' },
+            kind: 'declarative',
+            content: [],
+            refreshMs: 1000,
+            refreshMethod: 'refreshLogs',
+          },
+        ],
+      }
+      invokePluginRpc.mockImplementation(async (_pluginId: string, method: string) => {
+        if (method === 'openLogs') {
+          return { openPanel: 'logs', content: [{ type: 'text', text: { en: 'line 1', fr: 'ligne 1' } }] }
+        }
+        if (method === 'refreshLogs') {
+          return { content: [{ type: 'text', text: { en: 'line 2', fr: 'ligne 2' } }] }
+        }
+        return undefined
+      })
+
+      render(<PluginPanelHost />)
+      // Drive the opening action through a real click so the panel opens the way a plugin opens it.
+      await activatePluginAction('demo', { kind: 'rpc', method: 'openLogs', params: { name: 'backend' } }, {})
+      expect(screen.getByText('line 1')).toBeDefined()
+
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(invokePluginRpc).toHaveBeenCalledWith(
+        'demo',
+        'refreshLogs',
+        { name: 'backend', panelId: 'logs' },
+        expect.anything(),
+      )
+      expect(screen.getByText('line 2')).toBeDefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('never refreshes a static panel', async () => {
+    vi.useFakeTimers()
+    try {
+      contributionsRef.current = {
+        ...contributionsRef.current,
+        actions: [
+          {
+            id: 'open-info',
+            pluginId: 'demo',
+            slot: 'header.actions',
+            label: { en: 'Open info', fr: 'Ouvrir les infos' },
+            onActivate: { kind: 'rpc', method: 'openInfo' },
+          },
+        ],
+        panels: [
+          {
+            id: 'info',
+            pluginId: 'demo',
+            title: { en: 'Info', fr: 'Infos' },
+            kind: 'declarative',
+            content: [],
+          },
+        ],
+      }
+      invokePluginRpc.mockImplementation(async (_pluginId: string, method: string) => {
+        if (method === 'openInfo') {
+          return { openPanel: 'info', content: [{ type: 'text', text: { en: 'static', fr: 'statique' } }] }
+        }
+        return undefined
+      })
+
+      render(<PluginPanelHost />)
+      await activatePluginAction('demo', { kind: 'rpc', method: 'openInfo' }, {})
+      expect(screen.getByText('static')).toBeDefined()
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      const calls = invokePluginRpc.mock.calls.filter((call: unknown[]) => call[1] === 'initPanel')
+      expect(calls).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('pre-fills all pack fields (name, description, incremented version, components, MCP configs) upon opening publish modal via Edit RPC flow', async () => {
     const user = userEvent.setup()
 

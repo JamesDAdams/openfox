@@ -250,6 +250,16 @@ are cached by plugin+method+item+zone context so a remounted zone (collapsed/edg
 paints its cards on first render; `usePrewarmZoneContent` warms `session.sidebar.*` zones while
 the sidebar is collapsed. Call `clearContentSourceCache()` in tests.
 
+**Live plugin panels:** a declarative `PluginUiPanel` is fetched once on open (`initPanel`, or skipped when
+the opening action already returned `content`). A panel that must keep changing while it stays open
+(logs, progress, quota) opts in with `refreshMs` (and optionally `refreshMethod`, default `initPanel`)
+on the panel contribution; the host then re-calls that RPC on the interval through
+`useLivePanelContent` (`web/src/components/plugins/plugin-ui-utils.tsx`), passing `{ panelId }` plus the
+params of the opening action (`ActivePluginPanel.params` in `web/src/stores/pluginUi.ts`) so the panel
+refreshes the same target it was opened on. A failing refresh keeps the last content. Panels without
+`refreshMs` only change via `context.publish(...)` (`plugin.ui_state`). Documented in `docs/PLUGINS.md`
+(panel lifecycle hooks).
+
 ## APM integration (Agent Package Manager)
 
 The `apm` CLI (https://github.com/microsoft/apm) is a first-class package source. Settings' global modal has an **APM** tab, and each project's settings have an **APM** section; both edit a git repo URL and let you install / update / remove APM packages.
@@ -290,6 +300,22 @@ The `apm` CLI (https://github.com/microsoft/apm) is a first-class package source
 ## TDD Workflow
 
 When fixing or refactoring: write/update the failing test FIRST, then make it pass.
+
+## In-App Documentation Sync (mandatory)
+
+The user-facing docs modal (`web/src/components/docs/docs-content.tsx` → `DOC_SECTIONS`) is part of the product, not decoration. **Whenever you add, rename, move or remove a feature in `openfox/`, check whether `DOC_SECTIONS` is affected and update it in the same change** — a new export command, a new button, a new setting, a changed screen or flow.
+
+Rules:
+
+- One section per capability; `summary` + `points` must describe what the UI actually does today (no aspirational text, no feature that no longer exists).
+- Every string uses `tr(en, fr)` — English and French both updated, never one left stale.
+- Each section keeps its image: PNG for a static screen, GIF for something that moves (click cycles, drawer opening, tab switching). Assets live in `web/public/assets/docs/` — the one canonical location.
+- Screenshots are captured on a throwaway dev instance with `/tmp` demo repositories: **no personal data** (no real user/host names, no real project paths or repo names, no secrets) may appear in an image.
+- No image type other than a file-backed visual: `DocMedia` is `{ src, caption }`.
+- `web/src/components/docs/DocsModal.test.tsx` enforces that every section renders an image that exists on disk.
+- Feature flips that are user-visible also get a line in the README screenshot list when they change a shown screen.
+
+If a change makes a doc point wrong and you cannot update the doc in the same change, treat that as an incomplete change, not as a follow-up.
 
 ## Debugging
 
@@ -334,6 +360,8 @@ NEVER modify production configuration files (e.g., `~/.config/openfox/`). These 
 - MCP OAuth works without a config flag: any `http` server is signable (`mcpOAuthAvailable` in `web/src/lib/mcp-utils.ts` gates the `McpOAuthPanel` on transport, not on `config.oauth`). The OAuth routes (`/api/mcp/servers/:name/oauth/{start,complete}`, DELETE `.../oauth`) take the `workdir` scope, and `src/server/mcp/manager.ts` uses a stored token even when `config.oauth` is unset. A server may allowlist `client_name` during dynamic registration (Figma only accepts known names): the chosen name is posted to `oauth/start` as `{ clientName }` and persisted in `mcp-auth.json` (`McpOAuthEntry.clientName`, `saveMcpOAuthClientName`), so an APM config never needs editing to sign in.
 - An APM MCP server never loses its `source` on update: `applyMcpServerUpdate` (`src/server/mcp/update-server.ts`) re-adds the server with the original `source`/`projectWorkdir` (a server re-added without them looked like a user server, and `.openfox/mcp.json` sync then deleted it — it vanished from the list on toggle). Its edits (disabled, disabledTools, env values) persist to the APM override store (`setApmMcpOverride`), never to `config.json` or `.openfox/mcp.json`; `PUT /api/mcp/servers/:name` accepts `disabledTools: string[]` for the per-server "all tools" toggle (`onToggleAllTools` on `McpServerCard`). MCP toggles (server, single tool, all tools) are **optimistic**: they write the next list into the resource cache (`mcpServersResource.write` / `projectMcpServersResource.write`) so the switch moves on click, and roll the previous list back if the PUT fails — keep that when touching these handlers.
 - Customizations modal: the header shows the current project name, and its sidebar exposes the project tabs (Workspace, Default Danger Level, APM) plus one entry per project-scoped plugin settings tab (`plugin:<pluginId>:<tabId>`, rendered with `PluginSettingsTabContent`, same order as Project Settings → tabs). Its Tools page lists **Built-in first** (open by default) with each MCP server group collapsed until opened or searched. The Default Danger Level page mirrors Project Settings → General: same selector (`Default`, `Normal`, plugin levels, `Dangerous`) and, for a selected level, `WhitelistSettingsForm` (core levels: whitelisted paths + rejection message) or `PluginSettingsForm` (plugin levels).
+- Documentation modal: the header book button (`data-testid="header-docs"`, tooltip _Documentation_, plus an entry in the mobile menu) opens `web/src/components/docs/DocsModal.tsx` — same split layout as the Customizations modal (left nav, content in a `ScrollArea`, Escape via `useEscapeClose`). Sections live in `web/src/components/docs/docs-content.tsx` (`DOC_SECTIONS`): short summary + bullets + one image per section (`DocMedia = { src, caption }`), every string `t({en, fr})` (the `tr(en, fr)` helper); `docs-content.tsx` is exempt from `jscpd` in `.jscpd-web.json` (pure repeated data shape). Media are PNG/GIF files in `web/public/assets/docs/` reached via `appUrl('/assets/docs/…')` — that is the one canonical screenshots location (README points there too). They are captured from a throwaway dev instance on `/tmp` demo repos (never a real project or home path), so no personal data ships in them; `DocsModal.test.tsx` fails if a section points at a missing file. To add a section, append to `DOC_SECTIONS` and drop its image in `web/public/assets/docs/`.
+- Nested modal Escape: `web/src/lib/modalStack.ts` (`enterModalLayer` + `ModalDepthContext`) holds the topmost-only rule — one Escape closes only the innermost dialog. `Modal` (`SelfContainedModal.tsx`) and `useEscapeClose` (used by `CustomizationsModal` and `DocsModal`) both register a layer; a modal that embeds other modals must wrap its children in `ModalDepthContext.Provider value={depth}` (the depth returned by `useEscapeClose`) so the inner one registers deeper.
 - `e2e-playwright/` is heavy, read only for e2e tests.
 - Dev server may already be running. Do not kill it.
 - `.test.ts` files are co-located in `src/`, not in a separate `tests/` directory.

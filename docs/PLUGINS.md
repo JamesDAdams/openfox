@@ -611,6 +611,21 @@ content, so the static declaration is only ever the fallback.
 
 When a declarative panel or settings tab opens, the host automatically calls the plugin's `initPanel` RPC method with `{ panelId: string, tabId?: string }` and the effective project/session context (`workdir`, `projectId`, `sessionId`). The RPC can return `{ content: DeclarativeNode[] }` or publish state to dynamically hydrate or refresh content upon modal display. When a panel is opened via an action returning `{ openPanel, content }`, the pre-filled content takes precedence and `initPanel` is not invoked to prevent accidental overwrites. `registerSettingsTab` tabs are global by default; set `scope: 'project'` to show the tab in the project settings modal instead (the host passes the modal's `projectId`/`workdir` to `initPanel`).
 
+**Live panels** (logs, progress, quota — anything that changes while the modal stays open) opt in with two fields on the `PluginUiPanel`:
+
+```ts
+registry.registerUiPanel({
+  id: 'dev-logs',
+  title: { en: 'Dev Server Logs', fr: 'Journaux du serveur de dev' },
+  kind: 'declarative',
+  content: [],
+  refreshMs: 2000, // host re-calls the refresh RPC on this interval while open
+  refreshMethod: 'refreshLogs', // optional, defaults to 'initPanel'
+})
+```
+
+The refresh RPC receives `{ panelId }` **plus the params of the action that opened the panel** (for example `{ name: 'backend' }` from `onActivate: { kind: 'rpc', method: 'openLogs', params: { name: 'backend' } }`), so a panel opened on one target refreshes that same target. Returning `{ content }`/`{ nodes }` replaces the rendered content; a failing refresh keeps the last content on screen. Panels without `refreshMs` stay static: they are fetched once on open and only change through `context.publish(...)` (`plugin.ui_state`) or an explicit RPC action.
+
 Iframe panels:
 
 ```ts

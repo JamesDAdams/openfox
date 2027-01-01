@@ -12,6 +12,7 @@ import {
   panelPluginId,
   resolvePanelView,
   useInitPanelContent,
+  useLivePanelContent,
   type PluginActionContext,
 } from './plugin-ui-utils'
 import type { PluginUiPanel } from '@shared/plugin.js'
@@ -48,6 +49,7 @@ export function PluginPanelHost() {
     Boolean(activePanel && !activePanel.skipInitPanel),
     panelContext,
   )
+  useLivePanelContent(targetPluginId, activePanel?.panelId, panel, activePanel?.params, panelContext)
 
   if (!activePanel || !panel || !targetPluginId || panel.placement === 'side') return null
 

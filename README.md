@@ -5,13 +5,13 @@
 Autonomous coding agent for local LLMs with contract-driven execution.
 
 _Session — Criteria tracking, tool calls, and streaming responses_
-![Session](docs/screenshots/session.png)
+![Session](web/public/assets/docs/session.png)
 
 _Providers — Local LLM backend configuration_
-![Providers](docs/screenshots/providers.png)
+![Providers](web/public/assets/docs/providers.png)
 
 _Workflows — Contract-driven execution pipeline_
-![Workflows](docs/screenshots/workflows.png)
+![Workflows](web/public/assets/docs/workflows.png)
 
 ## Quick Start
 
@@ -153,29 +153,29 @@ Authoring guide: [docs/PLUGINS.md](docs/PLUGINS.md) — working reference plugin
 
 ## Screenshots
 
-_Homepage — Project overview and session history_
-![Homepage](docs/screenshots/homepage.png)
+_Projects — Project overview and session history_
+![Projects](web/public/assets/docs/projects.gif)
 
-_Project Selected — Active session with context stats_
-![Project Selected](docs/screenshots/project-selected.png)
+_Session — Active session with criteria and context meter_
+![Session](web/public/assets/docs/session.png)
 
 _Stats — Prefill time, generation speed, token usage_
-![Stats](docs/screenshots/stats.png)
+![Stats](web/public/assets/docs/stats.png)
 
 _Terminal — Integrated terminal for running commands_
-![Terminal](docs/screenshots/terminal.png)
+![Terminal](web/public/assets/docs/terminal.png)
 
 _Notifications — Event log and system messages_
-![Notifications](docs/screenshots/notifications.png)
+![Notifications](web/public/assets/docs/notifications.png)
 
 _Agents — Sub-agent management and execution_
-![Agents](docs/screenshots/agents.png)
+![Agents](web/public/assets/docs/agents.png)
 
 _General Instructions — Global custom instructions_
-![General Instructions](docs/screenshots/general-instructions.png)
+![General Instructions](web/public/assets/docs/instructions.png)
 
 _Vision Fallback — Image processing configuration_
-![Vision Fallback](docs/screenshots/vision-fallback.png)
+![Vision Fallback](web/public/assets/docs/vision.png)
 
 ## Environment Variables
 

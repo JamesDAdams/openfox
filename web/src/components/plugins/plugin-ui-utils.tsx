@@ -297,6 +297,44 @@ export function useInitPanelContent(
   }, [pluginId, panelId, enabled, contextKey])
 }
 
+/**
+ * Keep a live plugin panel up to date while it stays open. A panel opts in
+ * with `refreshMs` (and optionally `refreshMethod`); the RPC receives
+ * `{ panelId }` plus the params the panel was opened with, so a panel opened
+ * on a specific target (a dev server, a provider) refreshes that same target.
+ */
+export function useLivePanelContent(
+  pluginId: string | undefined,
+  panelId: string | undefined,
+  panel: { refreshMs?: number; refreshMethod?: string } | undefined,
+  openParams: Record<string, unknown> | undefined,
+  context: Parameters<typeof pluginRpcContext>[0],
+): void {
+  const refreshMs = panel?.refreshMs
+  const method = panel?.refreshMethod ?? 'initPanel'
+  const paramsKey = JSON.stringify(openParams ?? {})
+  const contextKey = JSON.stringify(context)
+  useEffect(() => {
+    if (!pluginId || !panelId || !refreshMs || refreshMs <= 0) return
+    let cancelled = false
+    const params = { ...(openParams ?? {}), panelId }
+    const refresh = async () => {
+      try {
+        const res = await invokePluginRpc(pluginId, method, params, pluginRpcContext(context))
+        if (!cancelled) applyPanelContent(pluginId, panelId, res)
+      } catch {
+        // A failing refresh keeps the last rendered content.
+      }
+    }
+    const timer = window.setInterval(() => void refresh(), refreshMs)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+    // `paramsKey`/`contextKey` capture the identity of the two objects.
+  }, [pluginId, panelId, method, refreshMs, paramsKey, contextKey])
+}
+
 export function extractScopedValues(
   publishedValues: Record<string, unknown>,
   pluginId: string,
@@ -426,10 +464,12 @@ export async function activatePluginAction(
           if (isSidePanel(pluginId, panelId)) {
             usePluginUiStore.getState().openSidePanel(pluginId, panelId, rpcCtx, {
               skipInitPanel: suppliedContent,
+              ...(activation.params ? { params: activation.params } : {}),
             })
           } else {
             usePluginUiStore.getState().openPanel(pluginId, panelId, rpcCtx, {
               skipInitPanel: suppliedContent,
+              ...(activation.params ? { params: activation.params } : {}),
             })
           }
           applyPanelContent(pluginId, panelId, resultObj)

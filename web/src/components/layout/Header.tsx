@@ -9,6 +9,7 @@ import {
   FolderIcon,
   ChevronDownIcon,
   ReloadIcon,
+  HomeIcon,
 } from '../shared/icons'
 import { Link, useLocation } from 'wouter'
 import { useSessionStore } from '../../stores/session'
@@ -29,12 +30,13 @@ import { ProjectDropdown } from './ProjectDropdown'
 import { SessionDropdown } from './SessionDropdown'
 import { TasksModal } from '../tasks/TasksModal'
 import { useTasksStore } from '../../stores/tasks'
-import { TasksIcon, ArrowRightIcon, BellIcon, PuzzleIcon } from '../shared/icons'
+import { TasksIcon, ArrowRightIcon, BellIcon, PuzzleIcon, BookIcon } from '../shared/icons'
 import { PluginZone } from '../plugins/PluginZone'
 import { PluginMenu, usePluginMenuItems } from '../plugins/PluginMenu'
 import { NotificationBell } from '../notifications/NotificationBell'
+import { DocsModal } from '../docs/DocsModal'
 import { useNotificationMenuItems } from '../notifications/NotificationCenter'
-import { useIsSplit } from '../../lib/splitPersistence'
+import { useIsSplit, HOME_ROUTE } from '../../lib/splitPersistence'
 import { DropdownMenu, type DropdownMenuItem } from '../shared/DropdownMenu'
 import { ProjectOpenMenu } from './ProjectOpenMenu'
 import { openNewSessionModal } from '../../lib/new-session-event'
@@ -52,6 +54,7 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
   const [isFullscreen, setIsFullscreen] = useState(!!document.fullscreenElement)
   const [location, setLocation] = useLocation()
   const [tasksModalOpen, setTasksModalOpen] = useState(false)
+  const [docsModalOpen, setDocsModalOpen] = useState(false)
   const lastAutoLaunch = useTasksStore((state) => state.lastAutoLaunch)
   const clearAutoLaunch = useTasksStore((state) => state.clearAutoLaunch)
 
@@ -174,6 +177,11 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
     }
   }
   mobileMenuItems.push({
+    label: t({ en: 'Projects', fr: 'Projets' }),
+    icon: <HomeIcon className="w-4 h-4" />,
+    onClick: () => setLocation(HOME_ROUTE),
+  })
+  mobileMenuItems.push({
     label: (
       <span className="flex items-center gap-2">
         {t({ en: 'Settings', fr: 'Paramètres' })}
@@ -185,6 +193,11 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
       setSettingsTab('instructions')
       setShowSettings(true)
     },
+  })
+  mobileMenuItems.push({
+    label: t({ en: 'Documentation', fr: 'Documentation' }),
+    icon: <BookIcon />,
+    onClick: () => setDocsModalOpen(true),
   })
   mobileMenuItems.push({
     label: isFullscreen
@@ -358,6 +371,26 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
             {isProjectPage && project && <ProjectOpenMenu projectId={project.id} />}
 
             <button
+              onClick={() => setLocation(HOME_ROUTE)}
+              className="p-2.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors"
+              title={t({ en: 'Projects', fr: 'Projets' })}
+              aria-label={t({ en: 'Open projects page', fr: 'Ouvrir la page des projets' })}
+              data-testid="header-projects"
+            >
+              <HomeIcon className="w-4 h-4" />
+            </button>
+
+            <button
+              onClick={() => setDocsModalOpen(true)}
+              className="p-2.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors"
+              title={t({ en: 'Documentation', fr: 'Documentation' })}
+              aria-label={t({ en: 'Open documentation', fr: 'Ouvrir la documentation' })}
+              data-testid="header-docs"
+            >
+              <BookIcon className="w-4 h-4" />
+            </button>
+
+            <button
               onClick={() => {
                 setSettingsTab('instructions')
                 setShowSettings(true)
@@ -426,6 +459,7 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
         </div>
 
         <GlobalSettingsModal isOpen={showSettings} onClose={() => setShowSettings(false)} initialTab={settingsTab} />
+        <DocsModal isOpen={docsModalOpen} onClose={() => setDocsModalOpen(false)} />
         <TerminalDrawer isOpen={terminalIsOpen} onClose={() => setTerminalOpen(false)} />
         {project && (
           <TasksModal isOpen={tasksModalOpen} onClose={() => setTasksModalOpen(false)} projectId={project.id} />

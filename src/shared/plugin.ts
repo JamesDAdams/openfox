@@ -338,6 +338,22 @@ export interface PluginUiPanel {
   allowDirectLoopback?: boolean
   /** Optional safe sandbox tokens for iframe panels (defaults to `['allow-scripts', 'allow-forms']`). */
   sandbox?: PluginIframeSandboxToken[]
+  /**
+   * How the host keeps a declarative panel live while it stays open.
+   *
+   * A panel is normally refreshed once, through the plugin's `initPanel` RPC.
+   * A panel opened by an RPC action that already returned its `content` skips
+   * that call, so a plugin that streams changes (logs, progress, quota) must
+   * opt in here: `refreshMs` re-runs `initPanel` on that interval, and
+   * `refreshMethod` names a dedicated RPC (called with the panel's open
+   * `params`) for panels whose refresh needs more than the panel id.
+   */
+  refreshMs?: number
+  /**
+   * RPC called to refresh the panel while it stays mounted, with `{ panelId }`
+   * plus the params the panel was opened with. Defaults to `'initPanel'`.
+   */
+  refreshMethod?: string
 }
 
 export interface PluginSettingsTab {

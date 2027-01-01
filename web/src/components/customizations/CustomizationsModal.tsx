@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../../hooks/useT'
+import { useEscapeClose } from '../../hooks/useEscapeClose'
+import { ModalDepthContext } from '../../lib/modalStack'
 import { ScrollArea } from '../shared/ScrollArea'
 import { CloseButton } from '../shared/IconButton'
 import { CustomizationsPageContent } from './CustomizationsPages'
@@ -57,17 +59,7 @@ export function CustomizationsModal({ isOpen, onClose, initialPage = 'plugins', 
     if (isOpen) setPage(initialPage)
   }, [isOpen, initialPage])
 
-  useEffect(() => {
-    if (!isOpen) return
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        onClose()
-      }
-    }
-    document.addEventListener('keydown', handler)
-    return () => document.removeEventListener('keydown', handler)
-  }, [isOpen, onClose])
+  const depth = useEscapeClose(isOpen, onClose)
 
   if (!isOpen || typeof document === 'undefined') return null
 
@@ -96,65 +88,70 @@ export function CustomizationsModal({ isOpen, onClose, initialPage = 'plugins', 
   ]
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div
-        role="dialog"
-        aria-label={t({ en: 'Customizations', fr: 'Personnalisations' })}
-        data-testid="customizations-modal"
-        className="relative w-full max-w-5xl h-[85vh] bg-bg-secondary border border-border rounded shadow-xl flex flex-col overflow-hidden"
-      >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <h2 className="flex items-baseline gap-2 text-base font-semibold text-text-primary min-w-0">
-            <span>{t({ en: 'Customizations', fr: 'Personnalisations' })}</span>
-            {projectName ? (
-              <span className="text-sm font-normal text-text-muted truncate" data-testid="customizations-project-name">
-                {projectName}
-              </span>
-            ) : null}
-          </h2>
-          <CloseButton
-            onClick={onClose}
-            aria-label={t({ en: 'Close', fr: 'Fermer' })}
-            iconSize="w-5 h-5"
-            className="shrink-0"
-          />
-        </div>
-        <div className="flex flex-1 min-h-0">
-          <nav className="w-48 shrink-0 border-r border-border py-2 overflow-y-auto" role="tablist">
-            {tabs.map((item) => {
-              const active = page === item
-              const count = counts[item]
-              const pluginTab = projectPluginTabs.find((tab) => `plugin:${tab.pluginId}:${tab.id}` === item)
-              const label = pluginTab ? loc(pluginTab.label) : (labels[item] ?? item)
-              return (
-                <button
-                  key={item}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  data-testid={`customizations-tab-${item}`}
-                  onClick={() => setPage(item)}
-                  className={`w-full flex items-center justify-between px-3 py-1.5 text-sm text-left transition-colors ${
-                    active
-                      ? 'bg-bg-tertiary text-text-primary font-medium'
-                      : 'text-text-muted hover:text-text-primary hover:bg-bg-tertiary'
-                  }`}
+    <ModalDepthContext.Provider value={depth}>
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+        <div
+          role="dialog"
+          aria-label={t({ en: 'Customizations', fr: 'Personnalisations' })}
+          data-testid="customizations-modal"
+          className="relative w-full max-w-5xl h-[85vh] bg-bg-secondary border border-border rounded shadow-xl flex flex-col overflow-hidden"
+        >
+          <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+            <h2 className="flex items-baseline gap-2 text-base font-semibold text-text-primary min-w-0">
+              <span>{t({ en: 'Customizations', fr: 'Personnalisations' })}</span>
+              {projectName ? (
+                <span
+                  className="text-sm font-normal text-text-muted truncate"
+                  data-testid="customizations-project-name"
                 >
-                  <span>{label}</span>
-                  {count !== undefined ? <span className="text-xs text-text-muted">{count}</span> : null}
-                </button>
-              )
-            })}
-          </nav>
-          <ScrollArea className="flex-1 min-h-0">
-            <div className="p-6">
-              <CustomizationsPageContent page={page} workdir={workdir} onClose={onClose} />
-            </div>
-          </ScrollArea>
+                  {projectName}
+                </span>
+              ) : null}
+            </h2>
+            <CloseButton
+              onClick={onClose}
+              aria-label={t({ en: 'Close', fr: 'Fermer' })}
+              iconSize="w-5 h-5"
+              className="shrink-0"
+            />
+          </div>
+          <div className="flex flex-1 min-h-0">
+            <nav className="w-48 shrink-0 border-r border-border py-2 overflow-y-auto" role="tablist">
+              {tabs.map((item) => {
+                const active = page === item
+                const count = counts[item]
+                const pluginTab = projectPluginTabs.find((tab) => `plugin:${tab.pluginId}:${tab.id}` === item)
+                const label = pluginTab ? loc(pluginTab.label) : (labels[item] ?? item)
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-testid={`customizations-tab-${item}`}
+                    onClick={() => setPage(item)}
+                    className={`w-full flex items-center justify-between px-3 py-1.5 text-sm text-left transition-colors ${
+                      active
+                        ? 'bg-bg-tertiary text-text-primary font-medium'
+                        : 'text-text-muted hover:text-text-primary hover:bg-bg-tertiary'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    {count !== undefined ? <span className="text-xs text-text-muted">{count}</span> : null}
+                  </button>
+                )
+              })}
+            </nav>
+            <ScrollArea className="flex-1 min-h-0">
+              <div className="p-6">
+                <CustomizationsPageContent page={page} workdir={workdir} onClose={onClose} />
+              </div>
+            </ScrollArea>
+          </div>
         </div>
       </div>
-    </div>,
+    </ModalDepthContext.Provider>,
     document.body,
   )
 }

@@ -3,12 +3,14 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { SplitNewSessionModal } from './SplitNewSessionModal'
 
-const { createSessionMock, openPaneMock, resetPendingSessionCreateMock, createProjectMock } = vi.hoisted(() => ({
-  createSessionMock: vi.fn(),
-  openPaneMock: vi.fn(async () => undefined),
-  resetPendingSessionCreateMock: vi.fn(),
-  createProjectMock: vi.fn(),
-}))
+const { createSessionMock, openPaneMock, resetPendingSessionCreateMock, createProjectMock, deleteProjectMock } =
+  vi.hoisted(() => ({
+    createSessionMock: vi.fn(),
+    openPaneMock: vi.fn(async () => undefined),
+    resetPendingSessionCreateMock: vi.fn(),
+    createProjectMock: vi.fn(),
+    deleteProjectMock: vi.fn(),
+  }))
 
 let projects: Array<Record<string, unknown>>
 
@@ -22,7 +24,8 @@ vi.mock('../../stores/session', () => ({
 }))
 
 vi.mock('../../stores/project', () => ({
-  useProjectStore: (selector: (state: unknown) => unknown) => selector({ createProject: createProjectMock }),
+  useProjectStore: (selector: (state: unknown) => unknown) =>
+    selector({ createProject: createProjectMock, deleteProject: deleteProjectMock }),
 }))
 
 vi.mock('../../hooks/useWorkdir', () => ({
@@ -250,5 +253,35 @@ describe('SplitNewSessionModal', () => {
     rerender(<SplitNewSessionModal isOpen={false} onClose={() => {}} />)
     rerender(<SplitNewSessionModal isOpen onClose={() => {}} />)
     expect(screen.queryByTestId('create-project-modal')).toBeNull()
+  })
+
+  it('asks for confirmation before deleting a project', () => {
+    projects = [makeProject({ id: 'g', name: 'Gamma' })]
+    renderModal()
+    fireEvent.click(screen.getByTestId('delete-project-g'))
+    expect(screen.getByText('Delete Project')).toBeDefined()
+    expect(deleteProjectMock).not.toHaveBeenCalled()
+  })
+
+  it('deletes the project once confirmed and never starts a session', async () => {
+    deleteProjectMock.mockResolvedValue(true)
+    projects = [makeProject({ id: 'g', name: 'Gamma' })]
+    renderModal()
+    fireEvent.click(screen.getByTestId('delete-project-g'))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(deleteProjectMock).toHaveBeenCalledWith('g'))
+    expect(createSessionMock).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByText('Delete Project')).toBeNull())
+  })
+
+  it('keeps the modal open and reports an error when the delete fails', async () => {
+    deleteProjectMock.mockResolvedValue(false)
+    projects = [makeProject({ id: 'g', name: 'Gamma' })]
+    renderModal()
+    fireEvent.click(screen.getByTestId('delete-project-g'))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(screen.getByText('Could not delete the project.')).toBeDefined())
   })
 })

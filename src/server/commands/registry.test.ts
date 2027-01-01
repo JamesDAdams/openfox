@@ -286,6 +286,19 @@ describe('mark-done default command', () => {
   })
 })
 
+describe('create-workspace default command', () => {
+  it('should ship a create-workspace command that drives the workspace tool', async () => {
+    const defaults = await loadDefaultCommands()
+    const createWorkspace = defaults.find((c) => c.metadata.id === 'create-workspace')
+
+    expect(createWorkspace).toBeDefined()
+    expect(createWorkspace!.metadata.name).toBe('Create Workspace')
+    expect(createWorkspace!.metadata.agentMode).toBe('builder')
+    expect(createWorkspace!.prompt).toContain('`workspace` tool')
+    expect(createWorkspace!.prompt).toContain("action: 'switch'")
+  })
+})
+
 async function createProjectCommandFile(projectDir: string, id: string, name: string, prompt: string): Promise<void> {
   const commandsDir = join(projectDir, '.openfox', 'commands')
   await mkdir(commandsDir, { recursive: true })

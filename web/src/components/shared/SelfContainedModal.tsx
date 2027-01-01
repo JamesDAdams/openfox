@@ -1,8 +1,9 @@
 import { ScrollArea } from './ScrollArea'
-import { useState, useCallback, useContext, createContext, useEffect, useRef, type ReactNode } from 'react'
+import { useState, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { CloseButton } from './IconButton'
 import { useT } from '../../hooks/useT'
+import { ModalDepthContext, enterModalLayer } from '../../lib/modalStack'
 
 interface ModalProps {
   label?: ReactNode
@@ -29,17 +30,6 @@ const sizeClasses = {
   '2xl': 'max-w-6xl',
   '3xl': 'max-w-7xl',
   full: 'max-w-[95vw] h-[90vh] flex-1',
-}
-
-// Nested modals all listen for Escape on document; only the innermost open one
-// may react, otherwise a single Escape closes the whole stack (e.g. a picker
-// and the folder browser opened from it). Depth comes from React nesting, so it
-// does not depend on portal/DOM order.
-const openModalDepths: Array<{ depth: number; id: symbol }> = []
-const ModalDepthContext = createContext(0)
-
-function isTopmost(id: symbol, depth: number): boolean {
-  return !openModalDepths.some((m) => m.depth > depth || (m.depth === depth && m.id !== id))
 }
 
 export function Modal({
@@ -78,11 +68,10 @@ export function Modal({
 
   useEffect(() => {
     if (!isOpen || !closeOnEscape) return
-    const self = { depth, id: Symbol('modal') }
-    openModalDepths.push(self)
+    const layer = enterModalLayer(depth)
     const handler = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      if (!isTopmost(self.id, depth)) return
+      if (!layer.isTopmost()) return
       const active = document.activeElement
       if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return
       e.stopPropagation()
@@ -91,8 +80,7 @@ export function Modal({
     document.addEventListener('keydown', handler)
     return () => {
       document.removeEventListener('keydown', handler)
-      const index = openModalDepths.indexOf(self)
-      if (index !== -1) openModalDepths.splice(index, 1)
+      layer.exit()
     }
   }, [isOpen, closeOnEscape, depth])
 
