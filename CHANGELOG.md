@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.26.2 - 2027-01-01
+
+### Bug Fixes
+
+- **Resuming a conversation stopped inside a sub-agent now truly resumes that sub-agent** — `findInterruptedSubAgentsFromEvents` and `buildSubAgentContextMessages` now inspect consolidated `turn.snapshot` messages (including externalized `snapshot_messages`), so prior tool calls, results and reasoning are preserved across snapshots and restarts. Resuming a workflow parked on a `sub_agent` step also ignores the 30-minute auto-resume cutoff and sends a short continuation prompt instead of duplicating the full task prompt.
+
 ## 3.26.1 - 2027-01-01
 
 ### Bug Fixes

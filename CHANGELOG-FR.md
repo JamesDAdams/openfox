@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.26.2 - 2027-01-01
+
+### Corrections de bugs
+
+- **La reprise d’une conversation arrêtée dans un sub-agent reprend désormais vraiment dans ce sub-agent** — `findInterruptedSubAgentsFromEvents` et `buildSubAgentContextMessages` lisent maintenant les messages consolidés dans `turn.snapshot` (y compris `snapshot_messages`), afin de préserver tout l’historique, les appels d’outils et les résultats après snapshot ou redémarrage. La reprise d’un workflow arrêté sur une étape `sub_agent` ignore aussi la limite de 30 minutes et envoie un prompt de reprise court au lieu de dupliquer la consigne complète.
+
 ## 3.26.1 - 2027-01-01
 
 ### Corrections de bugs
