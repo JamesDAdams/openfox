@@ -379,7 +379,8 @@ export class SessionManager {
    * Uses workspace path when active, otherwise the project workdir.
    */
   getEffectiveWorkdir(sessionId: string): string {
-    const session = this.requireSession(sessionId)
+    const session = this.getSessionMeta(sessionId)
+    if (!session) throw new SessionNotFoundError(sessionId)
     return session.workspace ?? session.workdir
   }
 
@@ -390,7 +391,8 @@ export class SessionManager {
    * workflows) lives and is managed from.
    */
   getProjectWorkdir(sessionId: string): string {
-    const session = this.requireSession(sessionId)
+    const session = this.getSessionMeta(sessionId)
+    if (!session) throw new SessionNotFoundError(sessionId)
     return session.workdir
   }
 
@@ -684,6 +686,17 @@ export class SessionManager {
     this.emit({ type: 'session_created', session: this.requireSession(session.id) })
 
     return this.requireSession(session.id)
+  }
+
+  /**
+   * Lightweight metadata-only session read from the `sessions` table.
+   *
+   * Does NOT touch EventStore, fold messages, or parse `cached_tools`. Use this
+   * whenever only row fields (`projectId`, `workdir`, `workspace`, `mode`,
+   * `phase`, `isRunning`, `providerId`, `providerModel`, etc.) are needed.
+   */
+  getSessionMeta(id: string): Session | null {
+    return dbGetSession(id)
   }
 
   /**
@@ -2041,7 +2054,10 @@ export class SessionManager {
   /**
    * Get the current context state for a session.
    */
-  getContextState(sessionId: string): ContextState {
+  getContextState(
+    sessionId: string,
+    preloaded?: { state?: import('../events/fold-types.js').FoldedSessionState | undefined },
+  ): ContextState {
     const providerManager = this.providerManager
 
     // Get maxTokens from the session's effective model if resolvable, otherwise use global
@@ -2065,7 +2081,7 @@ export class SessionManager {
       }
     }
 
-    const state = getSessionState(sessionId, maxTokens)
+    const state = preloaded ? preloaded.state : getSessionState(sessionId, maxTokens)
     const dynamicContextChanged = this.getDynamicContextChanged(sessionId)
     const debugDump = this.debugDumpStore.get(sessionId)
     const warmCache = !!this.getCachedPrompt(sessionId)
@@ -2439,6 +2455,67 @@ export class SessionManager {
   // ============================================================================
   // Private Helpers
   // ============================================================================
+
+  /**
+   * Build a Session object from DB metadata + pre-folded EventStore state.
+   */
+  buildSessionFromFolded(
+    dbSession: Session,
+    eventState: import('../events/fold-types.js').FoldedSessionState | undefined,
+    messageCountOverride?: number,
+  ): Session {
+    if (!eventState) {
+      return {
+        ...dbSession,
+        mode: dbSession.mode,
+        phase: 'plan',
+        isRunning: dbSession.isRunning,
+        pauseState: this.getPauseState(dbSession.id),
+        messages: [],
+        criteria: [],
+        contextWindows: [],
+        executionState: null,
+      }
+    }
+
+    const isRunning = dbSession.isRunning
+    const cachedPrompt = getSessionCachedPrompt(dbSession.id)
+    const messageCount = messageCountOverride ?? eventState.messages.length
+
+    return {
+      ...dbSession,
+      mode: eventState.mode,
+      phase: eventState.phase,
+      isRunning,
+      pauseState: this.getPauseState(dbSession.id),
+      messages: [],
+      messageCount,
+      criteria: eventState.criteria,
+      metadataEntries: eventState.metadataEntries,
+      contextWindows: [],
+      executionState:
+        eventState.cachedSystemPrompt || cachedPrompt
+          ? {
+              iteration: 0,
+              readFiles: {},
+              consecutiveFailures: 0,
+              currentTokenCount: 0,
+              messageCountAtLastUpdate: messageCount,
+              compactionCount: 0,
+              startedAt: new Date().toISOString(),
+              lastActivityAt: new Date().toISOString(),
+              ...(cachedPrompt?.systemPrompt ? { cachedSystemPrompt: cachedPrompt.systemPrompt } : {}),
+              ...(eventState.cachedSystemPrompt && !cachedPrompt?.systemPrompt
+                ? { cachedSystemPrompt: eventState.cachedSystemPrompt }
+                : {}),
+              ...(cachedPrompt?.hash ? { dynamicContextHash: cachedPrompt.hash } : {}),
+              ...(eventState.dynamicContextHash && !cachedPrompt?.hash
+                ? { dynamicContextHash: eventState.dynamicContextHash }
+                : {}),
+            }
+          : null,
+    }
+  }
 
   /**
    * Build a full Session object from DB session + EventStore state

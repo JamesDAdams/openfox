@@ -53,7 +53,18 @@ interface GlobalSubscriber {
   callback: (event: StoredEvent) => void
   close: () => void
   closed: boolean
+  filter?: (sessionId: string) => boolean
 }
+
+interface PendingEventRow {
+  seq: number
+  timestamp: number
+  eventType: TurnEvent['type']
+  payload: string
+}
+
+const STREAM_DELTA_FLUSH_MS = 150
+const BUFFERED_EVENT_TYPES = new Set<TurnEvent['type']>(['message.delta', 'message.thinking'])
 
 interface EventRow {
   id: number
@@ -149,6 +160,10 @@ function createSubscriber(
 
 export class EventStore {
   private db: Database.Database
+  private statements: Map<string, Database.Statement> = new Map()
+  private nextSeqCache: Map<string, number> = new Map()
+  private pendingDeltas: Map<string, PendingEventRow[]> = new Map()
+  private deltaFlushTimer: ReturnType<typeof setTimeout> | null = null
   private subscribers: Map<string, Set<Subscriber>> = new Map()
   private globalSubscribers: Map<number, GlobalSubscriber> = new Map()
   private globalSubscriberIdCounter = 0
@@ -176,6 +191,74 @@ export class EventStore {
   constructor(db: Database.Database) {
     this.db = db
     this.initSchema()
+  }
+
+  private stmt(sql: string): Database.Statement {
+    let prepared = this.statements.get(sql)
+    if (!prepared) {
+      prepared = this.db.prepare(sql)
+      this.statements.set(sql, prepared)
+    }
+    return prepared
+  }
+
+  private scheduleDeltaFlush(): void {
+    if (this.deltaFlushTimer !== null) return
+    this.deltaFlushTimer = setTimeout(() => {
+      this.deltaFlushTimer = null
+      this.flushAllPendingDeltas()
+    }, STREAM_DELTA_FLUSH_MS)
+    this.deltaFlushTimer.unref?.()
+  }
+
+  /**
+   * Persist buffered high-frequency streaming events (`message.delta` /
+   * `message.thinking`) for one session in a single SQLite transaction.
+   *
+   * Called automatically before any read, non-delta write, deletion, or
+   * consolidation so readers always observe the exact ordered event log.
+   */
+  flushPendingDeltas(sessionId: string): void {
+    const batch = this.pendingDeltas.get(sessionId)
+    if (!batch || batch.length === 0) return
+    this.pendingDeltas.delete(sessionId)
+    if (this.db.open === false) return
+
+    const insert = this.stmt(
+      `INSERT INTO events (session_id, seq, timestamp, event_type, payload)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+
+    let offset = 0
+    for (let attempt = 0; attempt < 100; attempt++) {
+      try {
+        const transaction = this.db.transaction(() => {
+          for (const row of batch) {
+            insert.run(sessionId, row.seq + offset, row.timestamp, row.eventType, row.payload)
+          }
+        })
+        transaction()
+        if (offset > 0) {
+          this.nextSeqCache.delete(sessionId)
+        }
+        return
+      } catch (error) {
+        if (!isUniqueConstraintError(error) || attempt === 99) throw error
+        offset++
+      }
+    }
+  }
+
+  /** Persist buffered streaming events for all sessions. */
+  flushAllPendingDeltas(): void {
+    if (this.deltaFlushTimer !== null) {
+      clearTimeout(this.deltaFlushTimer)
+      this.deltaFlushTimer = null
+    }
+    if (this.pendingDeltas.size === 0) return
+    for (const sessionId of Array.from(this.pendingDeltas.keys())) {
+      this.flushPendingDeltas(sessionId)
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -416,37 +499,70 @@ export class EventStore {
     }
 
     const timestamp = Date.now()
-    const insert = this.db.prepare(
+    const isBuffered = BUFFERED_EVENT_TYPES.has(event.type)
+
+    if (isBuffered) {
+      // Preserve FK safety when a session is deleted mid-stream: only skip the
+      // existence check when `nextSeqCache` proves the session is live.
+      if (!this.nextSeqCache.has(sessionId)) {
+        const exists = this.stmt(`SELECT 1 FROM sessions WHERE id = ?`).get(sessionId)
+        if (!exists) {
+          throw new Error('FOREIGN KEY constraint failed')
+        }
+      }
+      const seq = this.allocateNextSeq(sessionId)
+      const payload = JSON.stringify(event.data)
+      let queue = this.pendingDeltas.get(sessionId)
+      if (!queue) {
+        queue = []
+        this.pendingDeltas.set(sessionId, queue)
+      }
+      queue.push({ seq, timestamp, eventType: event.type, payload })
+      this.scheduleDeltaFlush()
+
+      const stored: StoredEvent = {
+        seq,
+        timestamp,
+        sessionId,
+        type: event.type,
+        data: event.data,
+      }
+      this.notifySubscribers(sessionId, stored)
+      touchActiveTurn(sessionId, timestamp)
+      return stored
+    }
+
+    // Preserve strict causal ordering: flush any buffered deltas before a
+    // non-delta event is persisted.
+    this.flushPendingDeltas(sessionId)
+
+    const insert = this.stmt(
       `INSERT INTO events (session_id, seq, timestamp, event_type, payload)
        VALUES (?, ?, ?, ?, ?)`,
     )
 
     // Multi-process safety: another openfox instance may have taken our
-    // computed seq between the MAX read and the INSERT. Probe forward.
-    let seq = this.getNextSeq(sessionId)
+    // computed seq between the cached/MAX read and the INSERT. Probe forward.
+    let seq = this.allocateNextSeq(sessionId)
     // Externalised snapshot write: move the messages into their own rows and
     // shrink the event payload. Computed before the INSERT so both writes use
     // the same object, and so the caller still receives the full snapshot.
     const serialized = this.serializeEventData(sessionId, seq, event)
     for (let attempt = 0; attempt < 100; attempt++) {
       try {
-        insert.run(sessionId, seq, timestamp, event.type, serialized.payload)
+        const writeTx = this.db.transaction(() => {
+          insert.run(sessionId, seq, timestamp, event.type, serialized.payload)
+          if (serialized.externalMessages) {
+            this.externalizeSnapshotMessagesInTx(sessionId, seq, serialized.externalMessages)
+          }
+        })
+        writeTx()
+        this.nextSeqCache.set(sessionId, seq + 1)
         break
       } catch (error) {
         if (!isUniqueConstraintError(error) || attempt === 99) throw error
         seq++
-      }
-    }
-
-    if (serialized.externalMessages) {
-      try {
-        this.externalizeSnapshotMessages(sessionId, seq, serialized.externalMessages)
-      } catch (error) {
-        logger.warn('Failed to externalize snapshot messages (snapshot still readable inline)', {
-          sessionId,
-          seq,
-          error: error instanceof Error ? error.message : String(error),
-        })
+        this.nextSeqCache.delete(sessionId)
       }
     }
 
@@ -506,9 +622,11 @@ export class EventStore {
   appendBatch(sessionId: string, events: TurnEvent[]): StoredEvent[] {
     if (events.length === 0) return []
 
+    this.flushPendingDeltas(sessionId)
+
     const timestamp = Date.now()
 
-    const insert = this.db.prepare(
+    const insert = this.stmt(
       `INSERT INTO events (session_id, seq, timestamp, event_type, payload)
        VALUES (?, ?, ?, ?, ?)`,
     )
@@ -524,7 +642,11 @@ export class EventStore {
         const transaction = this.db.transaction(() => {
           let seq = baseSeq
           for (const event of events) {
-            insert.run(sessionId, seq, timestamp, event.type, JSON.stringify(event.data))
+            const serialized = this.serializeEventData(sessionId, seq, event)
+            insert.run(sessionId, seq, timestamp, event.type, serialized.payload)
+            if (serialized.externalMessages) {
+              this.externalizeSnapshotMessagesInTx(sessionId, seq, serialized.externalMessages)
+            }
             const stored: StoredEvent = {
               seq,
               timestamp,
@@ -538,6 +660,7 @@ export class EventStore {
         })
         transaction()
 
+        this.nextSeqCache.set(sessionId, baseSeq + events.length)
         this.invalidateSessionCache(sessionId)
 
         // Notify after transaction commits
@@ -549,6 +672,7 @@ export class EventStore {
       } catch (error) {
         if (!isUniqueConstraintError(error) || attempt === 99) throw error
         baseSeq++
+        this.nextSeqCache.delete(sessionId)
       }
     }
 
@@ -586,6 +710,7 @@ export class EventStore {
     })
     transaction()
 
+    this.nextSeqCache.delete(sessionId)
     this.invalidateSessionCache(sessionId)
 
     const stored: StoredEvent[] = events.map((event) => ({ ...event, sessionId }))
@@ -595,8 +720,19 @@ export class EventStore {
     return stored
   }
 
+  private allocateNextSeq(sessionId: string): number {
+    const cached = this.nextSeqCache.get(sessionId)
+    if (cached !== undefined) {
+      this.nextSeqCache.set(sessionId, cached + 1)
+      return cached
+    }
+    const next = this.getNextSeq(sessionId)
+    this.nextSeqCache.set(sessionId, next + 1)
+    return next
+  }
+
   private getNextSeq(sessionId: string): number {
-    const row = this.db.prepare(`SELECT MAX(seq) as max_seq FROM events WHERE session_id = ?`).get(sessionId) as
+    const row = this.stmt(`SELECT MAX(seq) as max_seq FROM events WHERE session_id = ?`).get(sessionId) as
       { max_seq: number | null } | undefined
 
     return (row?.max_seq ?? 0) + 1
@@ -610,21 +746,21 @@ export class EventStore {
    * Get all events for a session, optionally starting from a specific seq
    */
   getEvents(sessionId: string, fromSeq?: number): StoredEvent[] {
-    const query =
-      fromSeq !== undefined
-        ? `SELECT e.* FROM events e
-           LEFT JOIN tombstones t ON e.session_id = t.session_id AND e.seq = t.seq
-           WHERE e.session_id = ? AND e.seq >= ? AND t.seq IS NULL
-           ORDER BY e.seq`
-        : `SELECT e.* FROM events e
-           LEFT JOIN tombstones t ON e.session_id = t.session_id AND e.seq = t.seq
-           WHERE e.session_id = ? AND t.seq IS NULL
-           ORDER BY e.seq`
-
+    this.flushPendingDeltas(sessionId)
     const rows =
       fromSeq !== undefined
-        ? (this.db.prepare(query).all(sessionId, fromSeq) as EventRow[])
-        : (this.db.prepare(query).all(sessionId) as EventRow[])
+        ? (this.stmt(
+            `SELECT e.* FROM events e
+             LEFT JOIN tombstones t ON e.session_id = t.session_id AND e.seq = t.seq
+             WHERE e.session_id = ? AND e.seq >= ? AND t.seq IS NULL
+             ORDER BY e.seq`,
+          ).all(sessionId, fromSeq) as EventRow[])
+        : (this.stmt(
+            `SELECT e.* FROM events e
+             LEFT JOIN tombstones t ON e.session_id = t.session_id AND e.seq = t.seq
+             WHERE e.session_id = ? AND t.seq IS NULL
+             ORDER BY e.seq`,
+          ).all(sessionId) as EventRow[])
 
     return rows.map((row) => this.rowToStoredEvent(row))
   }
@@ -639,9 +775,10 @@ export class EventStore {
    */
   tombstoneEvents(sessionId: string, seqs: number[]): number {
     if (seqs.length === 0) return 0
+    this.flushPendingDeltas(sessionId)
 
     const timestamp = Date.now()
-    const insert = this.db.prepare(
+    const insert = this.stmt(
       `INSERT OR IGNORE INTO tombstones (session_id, seq, timestamp)
        VALUES (?, ?, ?)`,
     )
@@ -663,9 +800,12 @@ export class EventStore {
    * Used to persist enriched data (e.g., vision fallback descriptions) back to the store.
    */
   updateEventPayload(sessionId: string, seq: number, data: unknown): void {
-    this.db
-      .prepare(`UPDATE events SET payload = ? WHERE session_id = ? AND seq = ?`)
-      .run(JSON.stringify(data), sessionId, seq)
+    this.flushPendingDeltas(sessionId)
+    this.stmt(`UPDATE events SET payload = ? WHERE session_id = ? AND seq = ?`).run(
+      JSON.stringify(data),
+      sessionId,
+      seq,
+    )
     this.invalidateSessionCache(sessionId)
   }
 
@@ -673,7 +813,8 @@ export class EventStore {
    * Get the latest sequence number for a session
    */
   getLatestSeq(sessionId: string): number | undefined {
-    const row = this.db.prepare(`SELECT MAX(seq) as max_seq FROM events WHERE session_id = ?`).get(sessionId) as
+    this.flushPendingDeltas(sessionId)
+    const row = this.stmt(`SELECT MAX(seq) as max_seq FROM events WHERE session_id = ?`).get(sessionId) as
       { max_seq: number | null } | undefined
 
     return row?.max_seq ?? undefined
@@ -728,17 +869,85 @@ export class EventStore {
     }
   }
 
-  /** Persist a snapshot's messages into their own rows (idempotent per seq). */
-  private externalizeSnapshotMessages(sessionId: string, snapshotSeq: number, messages: unknown[]): void {
+  /**
+   * Load the latest snapshot with only its last `maxMessages` messages hydrated
+   * (when stored externally in `snapshot_messages`). Avoids reading and
+   * JSON-parsing tens of MB of older messages when the UI only renders a tail.
+   */
+  getEventsSinceSnapshotTail(
+    sessionId: string,
+    maxMessages: number,
+  ): { snapshot: SessionSnapshot | undefined; events: StoredEvent[]; totalSnapshotMessages: number } {
+    this.flushPendingDeltas(sessionId)
+    const cached = this.snapshotCache.get(sessionId)
+    if (cached) {
+      const snap = cached.stored.data as SessionSnapshot
+      const events = this.getEvents(sessionId, cached.stored.seq + 1)
+      return { snapshot: snap, events, totalSnapshotMessages: snap.messages.length }
+    }
+
+    const row = this.stmt(
+      `SELECT * FROM events
+       WHERE session_id = ? AND event_type = 'turn.snapshot'
+       ORDER BY seq DESC LIMIT 1`,
+    ).get(sessionId) as EventRow | undefined
+
+    if (!row) {
+      return { snapshot: undefined, events: this.getEvents(sessionId), totalSnapshotMessages: 0 }
+    }
+
+    const data = JSON.parse(row.payload) as SessionSnapshot & { messagesExternalized?: boolean }
+    let totalSnapshotMessages = Array.isArray(data.messages) ? data.messages.length : 0
+
+    if (data.messagesExternalized) {
+      try {
+        const countRow = this.stmt(
+          `SELECT COUNT(*) AS cnt FROM snapshot_messages WHERE session_id = ? AND snapshot_seq = ?`,
+        ).get(sessionId, row.seq) as { cnt: number } | undefined
+        totalSnapshotMessages = countRow?.cnt ?? 0
+
+        const tailRows =
+          maxMessages > 0
+            ? (this.stmt(
+                `SELECT payload FROM snapshot_messages
+                 WHERE session_id = ? AND snapshot_seq = ?
+                 ORDER BY position DESC LIMIT ?`,
+              ).all(sessionId, row.seq, maxMessages) as Array<{ payload: string }>)
+            : (this.stmt(
+                `SELECT payload FROM snapshot_messages
+                 WHERE session_id = ? AND snapshot_seq = ?
+                 ORDER BY position`,
+              ).all(sessionId, row.seq) as Array<{ payload: string }>)
+
+        data.messages = (maxMessages > 0 ? tailRows.reverse() : tailRows).map(
+          (r) => JSON.parse(r.payload) as SnapshotMessage,
+        )
+      } catch {
+        // Table missing — degrade gracefully
+      }
+    }
+
+    const events = this.getEvents(sessionId, row.seq + 1)
+    return { snapshot: data, events, totalSnapshotMessages }
+  }
+
+  /** Persist a snapshot's messages into their own rows within an active transaction. */
+  private externalizeSnapshotMessagesInTx(sessionId: string, snapshotSeq: number, messages: unknown[]): void {
     if (messages.length === 0) return
-    const insert = this.db.prepare(
+    const insert = this.stmt(
       `INSERT OR REPLACE INTO snapshot_messages (session_id, snapshot_seq, position, payload)
        VALUES (?, ?, ?, ?)`,
     )
+    messages.forEach((message, position) => {
+      insert.run(sessionId, snapshotSeq, position, JSON.stringify(message))
+    })
+  }
+
+  /** Persist a snapshot's messages into their own rows (idempotent per seq). */
+  private externalizeSnapshotMessages(sessionId: string, snapshotSeq: number, messages: unknown[]): void {
+    if (messages.length === 0) return
     const transaction = this.db.transaction(() => {
-      messages.forEach((message, position) => {
-        insert.run(sessionId, snapshotSeq, position, JSON.stringify(message))
-      })
+      this.externalizeSnapshotMessagesInTx(sessionId, snapshotSeq, messages)
     })
     transaction()
   }
@@ -791,11 +1000,9 @@ export class EventStore {
         if (data.role !== 'user') return
         if (data.isSystemGenerated || data.messageKind || data.subAgentType) return
         if (!data.messageId) return
-        this.db
-          .prepare(
-            `INSERT OR REPLACE INTO session_prompts (session_id, message_id, content, timestamp) VALUES (?, ?, ?, ?)`,
-          )
-          .run(sessionId, data.messageId, data.content ?? '', timestamp)
+        this.stmt(
+          `INSERT OR REPLACE INTO session_prompts (session_id, message_id, content, timestamp) VALUES (?, ?, ?, ?)`,
+        ).run(sessionId, data.messageId, data.content ?? '', timestamp)
         return
       }
 
@@ -811,15 +1018,20 @@ export class EventStore {
             subAgentType?: string
           }>
         }
-        const insert = this.db.prepare(
+        const messages = snapshot.messages ?? []
+        if (messages.length === 0) return
+        const insert = this.stmt(
           `INSERT OR REPLACE INTO session_prompts (session_id, message_id, content, timestamp) VALUES (?, ?, ?, ?)`,
         )
-        for (const msg of snapshot.messages ?? []) {
-          if (msg.role !== 'user') continue
-          if (msg.isSystemGenerated || msg.messageKind || msg.subAgentType) continue
-          if (!msg.id) continue
-          insert.run(sessionId, msg.id, msg.content ?? '', Number(msg.timestamp ?? timestamp))
-        }
+        const tx = this.db.transaction(() => {
+          for (const msg of messages) {
+            if (msg.role !== 'user') continue
+            if (msg.isSystemGenerated || msg.messageKind || msg.subAgentType) continue
+            if (!msg.id) continue
+            insert.run(sessionId, msg.id, msg.content ?? '', Number(msg.timestamp ?? timestamp))
+          }
+        })
+        tx()
       }
     } catch {
       // Table missing (partial schema) — non-critical, list degrades gracefully.
@@ -1120,27 +1332,32 @@ export class EventStore {
       }
     }
 
-    // Notify global subscribers (receives ALL events)
-    const globalSubscribersCopy = Array.from(this.globalSubscribers.values())
-    for (const subscriber of globalSubscribersCopy) {
-      if (!subscriber.closed) {
-        subscriber.callback(event)
-      }
+    // Notify global subscribers (receives matching events only when filtered)
+    if (this.globalSubscribers.size === 0) return
+    for (const subscriber of this.globalSubscribers.values()) {
+      if (subscriber.closed) continue
+      if (subscriber.filter && !subscriber.filter(sessionId)) continue
+      subscriber.callback(event)
     }
   }
 
   /**
    * Subscribe to ALL events across ALL sessions.
-   * Unlike subscribe() which is session-specific, this receives every event.
-   * Used by WebSocket clients to receive real-time updates for all sessions.
+   * Unlike subscribe() which is session-specific, this receives every event
+   * matching the optional `filter` predicate (so WS tabs viewing one session
+   * are not woken up by streaming deltas from unrelated sessions).
    *
    * Returns an async iterator that yields events and an unsubscribe function
    */
-  subscribeAll(): { iterator: AsyncIterableIterator<StoredEvent>; unsubscribe: () => void } {
+  subscribeAll(filter?: (sessionId: string) => boolean): {
+    iterator: AsyncIterableIterator<StoredEvent>
+    unsubscribe: () => void
+  } {
     const state = createIteratorState()
     const wsId = ++this.globalSubscriberIdCounter
 
     const subscriber = createSubscriber(state, { wsId }) as GlobalSubscriber
+    if (filter) subscriber.filter = filter
 
     this.globalSubscribers.set(wsId, subscriber)
 
@@ -1161,14 +1378,16 @@ export class EventStore {
    * Delete all events for a session
    */
   deleteSession(sessionId: string): void {
-    this.db.prepare(`DELETE FROM events WHERE session_id = ?`).run(sessionId)
+    this.pendingDeltas.delete(sessionId)
+    this.nextSeqCache.delete(sessionId)
+    this.stmt(`DELETE FROM events WHERE session_id = ?`).run(sessionId)
     try {
-      this.db.prepare(`DELETE FROM snapshot_messages WHERE session_id = ?`).run(sessionId)
+      this.stmt(`DELETE FROM snapshot_messages WHERE session_id = ?`).run(sessionId)
     } catch {
       // Table absent (partial schema) — events are the source of truth.
     }
     try {
-      this.db.prepare(`DELETE FROM session_prompts WHERE session_id = ?`).run(sessionId)
+      this.stmt(`DELETE FROM session_prompts WHERE session_id = ?`).run(sessionId)
     } catch {
       // Prompt index absent (partial schema) — events are the source of truth.
     }
@@ -1194,7 +1413,9 @@ export class EventStore {
    * @returns The number of events deleted
    */
   deleteEventsUpToSeq(sessionId: string, upToSeq: number): number {
-    const result = this.db.prepare(`DELETE FROM events WHERE session_id = ? AND seq <= ?`).run(sessionId, upToSeq)
+    this.flushPendingDeltas(sessionId)
+    const result = this.stmt(`DELETE FROM events WHERE session_id = ? AND seq <= ?`).run(sessionId, upToSeq)
+    this.nextSeqCache.delete(sessionId)
     this.invalidateSessionCache(sessionId)
 
     return result.changes as number
@@ -1210,7 +1431,9 @@ export class EventStore {
    * @returns The number of events deleted
    */
   deleteEventsAfterSeq(sessionId: string, fromSeq: number): number {
-    const result = this.db.prepare(`DELETE FROM events WHERE session_id = ? AND seq > ?`).run(sessionId, fromSeq)
+    this.flushPendingDeltas(sessionId)
+    const result = this.stmt(`DELETE FROM events WHERE session_id = ? AND seq > ?`).run(sessionId, fromSeq)
+    this.nextSeqCache.delete(sessionId)
     this.invalidateSessionCache(sessionId)
 
     return result.changes as number
@@ -1229,6 +1452,7 @@ export class EventStore {
    * @returns The number of events deleted
    */
   cleanupOldEvents(sessionId: string): number {
+    this.flushPendingDeltas(sessionId)
     // Get the latest snapshot sequence
     const latestSnapshotSeq = this.getLatestSnapshotSeq(sessionId)
 
@@ -1280,19 +1504,22 @@ export class EventStore {
    * Safe to run multiple times (idempotent).
    */
   optimizeStorage(): { deletedSnapshots: number } {
+    this.flushAllPendingDeltas()
+    // Single grouped MAX(seq) pass instead of correlated subquery per snapshot row.
     const deleteResult = this.db
       .prepare(
         `
         DELETE FROM events
         WHERE event_type = 'turn.snapshot'
-        AND id NOT IN (
-          SELECT e1.id FROM events e1
-          WHERE e1.event_type = 'turn.snapshot'
-          AND e1.seq = (
-            SELECT MAX(e2.seq) FROM events e2
-            WHERE e2.session_id = e1.session_id
-            AND e2.event_type = 'turn.snapshot'
-          )
+        AND EXISTS (
+          SELECT 1 FROM (
+            SELECT session_id, MAX(seq) AS max_seq
+            FROM events
+            WHERE event_type = 'turn.snapshot'
+            GROUP BY session_id
+          ) latest
+          WHERE latest.session_id = events.session_id
+            AND events.seq < latest.max_seq
         )
       `,
       )
@@ -1344,6 +1571,7 @@ export class EventStore {
    * @returns Object with snapshotSeq and deletedCount, or null if no events to consolidate
    */
   consolidateSession(sessionId: string): { snapshotSeq: number; deletedCount: number } | null {
+    this.flushPendingDeltas(sessionId)
     const transaction = this.db.transaction(() => {
       const events = this.getEvents(sessionId)
       if (events.length === 0) return null
@@ -1411,48 +1639,33 @@ export class EventStore {
    * and are not currently running.
    */
   findOrphanedSessions(): string[] {
+    this.flushAllPendingDeltas()
     const cutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString()
     logger.debug('Looking for orphaned sessions', { cutoff })
 
-    const sessions = this.db
+    // Single SQL pass instead of 3 queries per idle session.
+    const rows = this.db
       .prepare(
         `
-      SELECT id, is_running 
-      FROM sessions 
-      WHERE is_running = 0 AND updated_at < ?
+      SELECT s.id
+      FROM sessions s
+      JOIN (
+        SELECT session_id, MAX(seq) AS snap_seq
+        FROM events
+        WHERE event_type = 'turn.snapshot'
+        GROUP BY session_id
+      ) snap ON snap.session_id = s.id
+      WHERE s.is_running = 0
+        AND s.updated_at < ?
+        AND EXISTS (
+          SELECT 1 FROM events e
+          WHERE e.session_id = s.id AND e.seq > snap.snap_seq
+        )
     `,
       )
-      .all(cutoff) as Array<{ id: string; is_running: number }>
+      .all(cutoff) as Array<{ id: string }>
 
-    logger.debug('Idle sessions found', { count: sessions.length })
-
-    const orphaned: string[] = []
-
-    for (const session of sessions) {
-      const hasSnapshot = this.db
-        .prepare(
-          `
-        SELECT 1 FROM events WHERE session_id = ? AND event_type = 'turn.snapshot' LIMIT 1
-      `,
-        )
-        .get(session.id)
-
-      if (hasSnapshot) {
-        const latestSnapshotSeq = this.getLatestSnapshotSeq(session.id)
-        const eventsAfter = this.db
-          .prepare(
-            `
-          SELECT 1 FROM events WHERE session_id = ? AND seq > ? LIMIT 1
-        `,
-          )
-          .get(session.id, latestSnapshotSeq)
-
-        if (eventsAfter) {
-          orphaned.push(session.id)
-        }
-      }
-    }
-
+    const orphaned = rows.map((row) => row.id)
     logger.info('Orphaned sessions found', { count: orphaned.length, ids: orphaned })
     return orphaned
   }
@@ -1715,6 +1928,7 @@ export class EventStore {
    * call anytime; a no-op when the WAL is empty.
    */
   checkpointWal(): { busy: number; log: number; checkpointed: number } {
+    this.flushAllPendingDeltas()
     const result = this.db.pragma('wal_checkpoint(TRUNCATE)') as Array<{
       busy: number
       log: number
@@ -1799,25 +2013,37 @@ export function initEventStore(db: Database.Database): EventStore {
     }
   })
 
-  // Consolidate orphaned sessions asynchronously (don't block startup)
+  // Consolidate orphaned sessions asynchronously (one per macrotask so we
+  // never block streaming or incoming requests across a large corpus).
   setImmediate(() => {
     try {
       logger.info('Starting orphaned session consolidation')
       const orphanedSessions = eventStoreInstance!.findOrphanedSessions()
-      if (orphanedSessions.length > 0) {
-        logger.info('Found orphaned sessions to consolidate', { count: orphanedSessions.length })
-        let consolidated = 0
-        for (const sessionId of orphanedSessions) {
+      if (orphanedSessions.length === 0) {
+        logger.info('No orphaned sessions to consolidate')
+        return
+      }
+      logger.info('Found orphaned sessions to consolidate', { count: orphanedSessions.length })
+      let index = 0
+      let consolidated = 0
+      const step = (): void => {
+        if (index >= orphanedSessions.length) {
+          logger.info('Sessions consolidated', { consolidated, total: orphanedSessions.length })
+          return
+        }
+        const sessionId = orphanedSessions[index++]!
+        try {
           const result = eventStoreInstance!.consolidateSession(sessionId)
           if (result) {
             consolidated++
             logger.debug('Consolidated session', { sessionId, deletedCount: result.deletedCount })
           }
+        } catch {
+          // Best-effort per session
         }
-        logger.info('Sessions consolidated', { consolidated, total: orphanedSessions.length })
-      } else {
-        logger.info('No orphaned sessions to consolidate')
+        setImmediate(step)
       }
+      setImmediate(step)
     } catch {
       // Ignore errors during startup consolidation - this is best-effort
     }
@@ -1844,35 +2070,38 @@ export function initEventStore(db: Database.Database): EventStore {
  * to clean up stale running states from server crashes/restarts.
  */
 function resetStaleRunningSessions(eventStore: EventStore, db: Database.Database): void {
-  // Get all session IDs
-  const sessions = db.prepare(`SELECT id FROM sessions`).all() as { id: string }[]
+  // Single query returning each session's latest `running.changed` payload.
+  const rows = db
+    .prepare(
+      `
+    SELECT e.session_id, e.payload
+    FROM events e
+    JOIN (
+      SELECT session_id, MAX(seq) AS max_seq
+      FROM events
+      WHERE event_type = 'running.changed'
+      GROUP BY session_id
+    ) latest ON latest.session_id = e.session_id AND latest.max_seq = e.seq
+  `,
+    )
+    .all() as Array<{ session_id: string; payload: string }>
 
   let resetCount = 0
   staleRunningSessionIds = []
 
-  for (const { id: sessionId } of sessions) {
-    // Get the last running.changed event for this session
-    const lastRunningEvent = db
-      .prepare(
-        `
-      SELECT payload FROM events 
-      WHERE session_id = ? AND event_type = 'running.changed'
-      ORDER BY seq DESC LIMIT 1
-    `,
-      )
-      .get(sessionId) as { payload: string } | undefined
-
-    if (lastRunningEvent) {
-      const data = JSON.parse(lastRunningEvent.payload) as { isRunning: boolean }
+  for (const row of rows) {
+    try {
+      const data = JSON.parse(row.payload) as { isRunning: boolean }
       if (data.isRunning === true) {
-        // This session was left in running state - emit false to reset
-        eventStore.append(sessionId, {
+        eventStore.append(row.session_id, {
           type: 'running.changed',
           data: { isRunning: false },
         })
         resetCount++
-        staleRunningSessionIds.push(sessionId)
+        staleRunningSessionIds.push(row.session_id)
       }
+    } catch {
+      // Malformed payload — skip
     }
   }
 
@@ -1886,41 +2115,43 @@ function resetStaleRunningSessions(eventStore: EventStore, db: Database.Database
  * The agent that created them is gone, so they can never be resolved.
  */
 function rejectStaleConfirmations(eventStore: EventStore, db: Database.Database): void {
-  const sessions = db.prepare(`SELECT id FROM sessions`).all() as { id: string }[]
+  // Single pass over confirmation events instead of N+1 correlated subqueries.
+  const rows = db
+    .prepare(
+      `
+    SELECT session_id, event_type, payload
+    FROM events
+    WHERE event_type IN ('path.confirmation_pending', 'path.confirmation_responded')
+  `,
+    )
+    .all() as Array<{ session_id: string; event_type: string; payload: string }>
+
+  const responded = new Set<string>()
+  const pending: Array<{ sessionId: string; callId: string }> = []
+
+  for (const row of rows) {
+    try {
+      const data = JSON.parse(row.payload) as { callId?: string }
+      if (!data.callId) continue
+      const key = `${row.session_id}\0${data.callId}`
+      if (row.event_type === 'path.confirmation_responded') {
+        responded.add(key)
+      } else {
+        pending.push({ sessionId: row.session_id, callId: data.callId })
+      }
+    } catch {
+      // Malformed payload — skip
+    }
+  }
 
   let rejectedCount = 0
-
-  for (const { id: sessionId } of sessions) {
-    // Find all path.confirmation_pending events without a matching path.confirmation_responded
-    // Using raw SQL aggregation since getEvents wouldn't be efficient for all sessions
-    const pendingRows = db
-      .prepare(
-        `
-      SELECT e1.seq, e1.payload FROM events e1
-      WHERE e1.session_id = ? 
-        AND e1.event_type = 'path.confirmation_pending'
-        AND NOT EXISTS (
-          SELECT 1 FROM events e2
-          WHERE e2.session_id = e1.session_id
-            AND e2.event_type = 'path.confirmation_responded'
-            AND json_extract(e2.payload, '$.callId') = json_extract(e1.payload, '$.callId')
-        )
-    `,
-      )
-      .all(sessionId) as Array<{ seq: number; payload: string }>
-
-    for (const row of pendingRows) {
-      try {
-        const data = JSON.parse(row.payload) as { callId: string }
-        eventStore.append(sessionId, {
-          type: 'path.confirmation_responded',
-          data: { callId: data.callId, approved: false, alwaysAllow: false },
-        })
-        rejectedCount++
-      } catch {
-        // Malformed payload — skip
-      }
-    }
+  for (const item of pending) {
+    if (responded.has(`${item.sessionId}\0${item.callId}`)) continue
+    eventStore.append(item.sessionId, {
+      type: 'path.confirmation_responded',
+      data: { callId: item.callId, approved: false, alwaysAllow: false },
+    })
+    rejectedCount++
   }
 
   if (rejectedCount > 0) {

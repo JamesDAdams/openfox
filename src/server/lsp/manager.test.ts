@@ -69,7 +69,14 @@ vi.mock('./server.js', () => {
   return { LspServer: MockLspServer }
 })
 
-import { LspManager, getLspManager, shutdownAllLspManagers, shutdownLspManager } from './manager.js'
+import {
+  LspManager,
+  evictIdleLspManagers,
+  getLspManager,
+  getLspPoolStats,
+  shutdownAllLspManagers,
+  shutdownLspManager,
+} from './manager.js'
 
 const tsConfig = {
   id: 'typescript',
@@ -315,20 +322,36 @@ describe('LspManager', () => {
     })
   })
 
-  it('manages session-scoped registry lifecycle', async () => {
+  it('pools LSP managers by workdir with session refcounting and idle eviction', async () => {
     const first = getLspManager('session-a', '/tmp/project')
     const second = getLspManager('session-a', '/tmp/project')
     const third = getLspManager('session-b', '/tmp/project')
+    const other = getLspManager('session-c', '/tmp/other-project')
+
     expect(first).toBe(second)
-    expect(first).not.toBe(third)
+    expect(first).toBe(third)
+    expect(first).not.toBe(other)
+    expect(getLspPoolStats()).toEqual({ workdirs: 2, sessions: 3 })
 
-    const shutdownSpyA = vi.spyOn(first, 'shutdown').mockResolvedValue(undefined)
-    const shutdownSpyB = vi.spyOn(third, 'shutdown').mockResolvedValue(undefined)
+    const shutdownSpyShared = vi.spyOn(first, 'shutdown').mockResolvedValue(undefined)
+    const shutdownSpyOther = vi.spyOn(other, 'shutdown').mockResolvedValue(undefined)
 
+    // Detaching one session keeps the shared workdir manager alive.
     await shutdownLspManager('session-a')
-    expect(shutdownSpyA).toHaveBeenCalledTimes(1)
+    expect(shutdownSpyShared).not.toHaveBeenCalled()
+    expect(getLspPoolStats()).toEqual({ workdirs: 2, sessions: 2 })
+
+    // Detaching the last session on that workdir shuts it down.
+    await shutdownLspManager('session-b')
+    expect(shutdownSpyShared).toHaveBeenCalledTimes(1)
+    expect(getLspPoolStats()).toEqual({ workdirs: 1, sessions: 1 })
+
+    // Idle eviction reclaims remaining unused workdir managers.
+    const evicted = await evictIdleLspManagers(-1)
+    expect(evicted).toBe(1)
+    expect(shutdownSpyOther).toHaveBeenCalledTimes(1)
+    expect(getLspPoolStats()).toEqual({ workdirs: 0, sessions: 0 })
 
     await shutdownAllLspManagers()
-    expect(shutdownSpyB).toHaveBeenCalledTimes(1)
   })
 })

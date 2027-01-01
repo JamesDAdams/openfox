@@ -48,6 +48,7 @@ vi.mock('../llm/index.js', () => ({
 vi.mock('../session/index.js', () => ({
   createSessionManager: vi.fn(() => ({
     getSession: vi.fn(),
+    getSessionMeta: vi.fn(),
     requireSession: vi.fn(),
     getQueueState: vi.fn(() => ({ messages: [] })),
     drainAsapMessages: vi.fn(() => []),
@@ -138,8 +139,27 @@ describe('WebSocket Message Ordering Integration', () => {
     const eventStoreInternal = getEventStore()
 
     const sessionManager = {
-      getSession: vi.fn(() => ({
+      getSessionMeta: vi.fn(() => ({
         id: 'test-session',
+        projectId: 'test-project',
+        workdir: '/tmp/test',
+        mode: 'builder',
+        phase: 'build',
+        isRunning: false,
+        criteria: [],
+        summary: 'test',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        messages: [],
+        contextWindows: [],
+        executionState: null,
+        metadata: {
+          totalTokensUsed: 0,
+          totalToolCalls: 0,
+          iterationCount: 0,
+        },
+      })),
+      getSession: vi.fn(() => ({
         projectId: 'test-project',
         workdir: '/tmp/test',
         mode: 'builder',
@@ -288,8 +308,27 @@ describe('WebSocket Message Ordering Integration', () => {
     const eventStoreInternal = getEventStore()
 
     const sessionManager = {
-      getSession: vi.fn(() => ({
+      getSessionMeta: vi.fn(() => ({
         id: 'test-session-2',
+        projectId: 'test-project',
+        workdir: '/tmp/test',
+        mode: 'builder',
+        phase: 'build',
+        isRunning: false,
+        criteria: [],
+        summary: 'test',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        messages: [],
+        contextWindows: [],
+        executionState: null,
+        metadata: {
+          totalTokensUsed: 0,
+          totalToolCalls: 0,
+          iterationCount: 0,
+        },
+      })),
+      getSession: vi.fn(() => ({
         projectId: 'test-project',
         workdir: '/tmp/test',
         mode: 'builder',

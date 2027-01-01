@@ -357,6 +357,44 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   // OAuth credentials live next to the config they belong to, never inside it.
   setMcpOAuthStorePath(config.globalConfigPath ? join(dirname(config.globalConfigPath), 'mcp-auth.json') : undefined)
   const mcpServers = (config.mcpServers ?? {}) as Record<string, import('./mcp/types.js').McpServerConfig>
+  // Lazy per-project MCP sync: defer spawning stdio/HTTP MCP servers for every
+  // project until a session or MCP view for that project is actually accessed.
+  // This keeps startup fast and RAM low on installs with many projects.
+  const syncedProjectMcpDirs = new Set<string>()
+  const inFlightProjectMcpSyncs = new Map<string, Promise<void>>()
+
+  function ensureProjectMcpSynced(workdir: string): Promise<void> {
+    if (!workdir || syncedProjectMcpDirs.has(workdir)) return Promise.resolve()
+    const inFlight = inFlightProjectMcpSyncs.get(workdir)
+    if (inFlight) return inFlight
+
+    const task = (async () => {
+      try {
+        const { syncApmMcpServers } = await import('./apm/mcp-sync.js')
+        const { relocateApmProjectFiles } = await import('./apm/relocate.js')
+        const { syncProjectMcpServers } = await import('./mcp/project-config.js')
+        const syncedApm = await syncApmMcpServers(mcpManager, 'project', workdir)
+        await relocateApmProjectFiles(workdir).catch(() => undefined)
+        const syncedUser = await syncProjectMcpServers(mcpManager, workdir).catch((err) => {
+          logger.warn('Failed to sync project MCP servers', { workdir, error: String(err) })
+          return { changed: false }
+        })
+        syncedProjectMcpDirs.add(workdir)
+        if (syncedApm.changed || syncedUser.changed) {
+          await rebuildMcpTools()
+          wssExports.broadcastAll(createServerMessage('mcp.servers.changed', { servers: mcpManager.getAllServers() }))
+        }
+      } catch (err) {
+        logger.warn('Failed to lazily sync project MCP servers', { workdir, error: String(err) })
+      } finally {
+        inFlightProjectMcpSyncs.delete(workdir)
+      }
+    })()
+
+    inFlightProjectMcpSyncs.set(workdir, task)
+    return task
+  }
+
   // Connect configured MCP servers only once the HTTP server is listening:
   // a self-referencing server (OpenFox as its own MCP client) would otherwise
   // race the listen and land in an error state. Invoked from start() below.
@@ -371,21 +409,8 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     try {
       const { syncApmMcpServers } = await import('./apm/mcp-sync.js')
       await syncApmMcpServers(mcpManager, 'global')
-      const { listProjects } = await import('./db/projects.js')
-      const { relocateApmProjectFiles } = await import('./apm/relocate.js')
-      const { syncProjectMcpServers } = await import('./mcp/project-config.js')
-      for (const proj of listProjects()) {
-        await syncApmMcpServers(mcpManager, 'project', proj.workdir)
-        await relocateApmProjectFiles(proj.workdir).catch(() => undefined)
-        await syncProjectMcpServers(mcpManager, proj.workdir).catch((err) =>
-          logger.warn('Failed to sync project MCP servers on startup', {
-            workdir: proj.workdir,
-            error: String(err),
-          }),
-        )
-      }
     } catch (err) {
-      logger.warn('Failed to sync APM MCP servers on startup', { error: String(err) })
+      logger.warn('Failed to sync global APM MCP servers on startup', { error: String(err) })
     }
     const mcpTools = createMcpTools(mcpManager)
     if (mcpTools.length > 0) {
@@ -1075,6 +1100,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
     // maxTokens is no longer passed - it comes from providerManager.getCurrentModelContext() at query time
     const session = sessionManager.createSession(projectId, title, providerId ?? null, model ?? null)
+    void ensureProjectMcpSynced(project.workdir)
 
     wssExports.broadcastAll(buildSessionCreatedMessage(session))
     res.status(201).json({ session: toClientSession(session) })
@@ -1082,7 +1108,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
   /** Switch to a workspace — target is "original" or a workspace name */
   app.post('/api/sessions/:id/switch-workspace', async (req, res) => {
-    const session = sessionManager.getSession(req.params.id)
+    const session = sessionManager.getSessionMeta(req.params.id)
     if (!session) return res.status(404).json({ error: 'Session not found' })
 
     const { target, branch, sourceBranch } = req.body
@@ -1105,7 +1131,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
   /** Delete a workspace */
   app.post('/api/sessions/:id/delete-workspace', async (req, res) => {
-    const session = sessionManager.getSession(req.params.id)
+    const session = sessionManager.getSessionMeta(req.params.id)
     if (!session) return res.status(404).json({ error: 'Session not found' })
 
     const { target, force } = req.body
@@ -1134,40 +1160,67 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
   app.get('/api/sessions/:id', async (req, res) => {
     const { getEventStore, combineEventsWithSnapshot } = await import('./events/index.js')
-    const { buildMessagesFromStoredEvents, buildSessionStatsMessages, foldPendingConfirmations, foldContextState } =
-      await import('./events/folding.js')
+    const {
+      buildMessagesFromStoredEvents,
+      buildSessionStatsMessages,
+      foldPendingConfirmations,
+      foldContextState,
+      foldSessionState,
+    } = await import('./events/folding.js')
     const { computeSessionStatsSummary } = await import('../shared/stats.js')
     const { getPendingQuestionsForSession } = await import('./tools/index.js')
     const { getMaxVisibleItems } = await import('./db/settings.js')
 
-    const session = sessionManager.getSession(req.params.id)
-    if (!session) {
+    const sessionMeta = sessionManager.getSessionMeta(req.params.id)
+    if (!sessionMeta) {
       return res.status(404).json({ error: 'Session not found' })
     }
 
-    // Read-only for provider: the stored provider/model is the user's sticky
-    // preference and is returned as-is. The effective model (agent override >
-    // session preference > default) is derived client-side and at runtime.
+    // Lazily warm up this project's MCP servers in the background on first open.
+    void ensureProjectMcpSynced(sessionMeta.workdir)
+
+    // Single EventStore read using tail pagination for externalized snapshots:
+    // avoids loading/JSON-parsing tens of MB of older messages when only the
+    // visible tail is rendered.
     const eventStore = getEventStore()
-    const { snapshot, events: eventsSinceSnapshot } = eventStore.getEventsSinceSnapshot(req.params.id)
+    const maxVisibleItems = req.query['full'] === 'true' ? undefined : getMaxVisibleItems() || undefined
+    const {
+      snapshot,
+      events: eventsSinceSnapshot,
+      totalSnapshotMessages,
+    } = eventStore.getEventsSinceSnapshotTail(req.params.id, maxVisibleItems ?? 0)
     const events = combineEventsWithSnapshot(req.params.id, snapshot, eventsSinceSnapshot)
 
-    const maxVisibleItems = req.query['full'] === 'true' ? undefined : getMaxVisibleItems() || undefined
-    const { messages, hiddenCount } = buildMessagesFromStoredEvents(events, maxVisibleItems)
+    const { messages, hiddenCount: tailHiddenCount } = buildMessagesFromStoredEvents(events, maxVisibleItems)
+    const snapshotHiddenCount = snapshot ? Math.max(0, totalSnapshotMessages - snapshot.messages.length) : 0
+    const hiddenCount = snapshotHiddenCount + tailHiddenCount
+
     const sessionStats = computeSessionStatsSummary(buildSessionStatsMessages(events))
-    const contextState = sessionManager.getContextState(req.params.id)
+    const contextMaxTokens = sessionManager.getCurrentModelContext(req.params.id)
+    const initialWindowId =
+      events.find((e) => e.type === 'session.initialized')?.data &&
+      'contextWindowId' in (events.find((e) => e.type === 'session.initialized')!.data as object)
+        ? (events.find((e) => e.type === 'session.initialized')!.data as { contextWindowId: string }).contextWindowId
+        : (snapshot?.sessionInit?.contextWindowId ?? snapshot?.currentContextWindowId)
+    const foldedState =
+      events.length > 0 && initialWindowId
+        ? foldSessionState(events, initialWindowId, contextMaxTokens, undefined, sessionMeta.mode)
+        : undefined
+
+    const session = sessionManager.buildSessionFromFolded(
+      sessionMeta,
+      foldedState,
+      totalSnapshotMessages + eventsSinceSnapshot.filter((e) => e.type === 'message.start').length,
+    )
+    const contextState = sessionManager.getContextState(req.params.id, { state: foldedState })
     const queueState = sessionManager.getQueueState(req.params.id)
     const pendingQuestions = getPendingQuestionsForSession(req.params.id)
     const pendingConfirmations = foldPendingConfirmations(events)
     const activeWorkflowExecution = sessionManager.getDisplayWorkflowExecution(req.params.id)
-    // Per-sub-agent context states folded from the log the route ALREADY holds
-    // (the client store is in-memory, so a reload would otherwise lose the
-    // context bar of a sub-agent that already finished). foldContextState only
-    // walks the context events — no second full session fold.
     const subAgentContextStates = foldContextState(events, '').subAgentContextStates
 
     res.json({
-      session: toClientSession(session!),
+      session: toClientSession(session),
       messages,
       hiddenCount,
       sessionStats,
@@ -1193,7 +1246,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       return res.status(400).json({ error: 'Session id is required' })
     }
 
-    const session = sessionManager.getSession(sessionId)
+    const session = sessionManager.getSessionMeta(sessionId)
     if (!session) {
       return res.status(404).json({ error: 'Session not found' })
     }
@@ -1204,7 +1257,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     const pendingQuestions = getPendingQuestionsForSession(sessionId)
 
     const eventStore = getEventStore()
-    const { snapshot, events: eventsSinceSnapshot } = eventStore.getEventsSinceSnapshot(sessionId)
+    const { snapshot, events: eventsSinceSnapshot } = eventStore.getEventsSinceSnapshotTail(sessionId, 1)
     const events = combineEventsWithSnapshot(sessionId, snapshot, eventsSinceSnapshot)
     const pendingConfirmations = foldPendingConfirmations(events)
 
@@ -1230,7 +1283,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
   app.delete('/api/sessions/:id', async (req, res) => {
     const sessionId = req.params['id'] as string
-    const session = sessionManager.getSession(sessionId)
+    const session = sessionManager.getSessionMeta(sessionId)
     if (!session) {
       return res.status(404).json({ error: 'Session not found' })
     }
@@ -3110,12 +3163,16 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     const workdir =
       typeof req.query['workdir'] === 'string' && req.query['workdir'].trim() ? req.query['workdir'].trim() : undefined
     if (workdir) {
-      try {
-        const { syncProjectMcpServers } = await import('./mcp/project-config.js')
-        const synced = await syncProjectMcpServers(mcpManager, workdir)
-        if (synced.changed) await rebuildMcpTools()
-      } catch (err) {
-        logger.warn('Failed to sync project MCP config file', { workdir, error: String(err) })
+      if (!syncedProjectMcpDirs.has(workdir)) {
+        await ensureProjectMcpSynced(workdir)
+      } else {
+        try {
+          const { syncProjectMcpServers } = await import('./mcp/project-config.js')
+          const synced = await syncProjectMcpServers(mcpManager, workdir)
+          if (synced.changed) await rebuildMcpTools()
+        } catch (err) {
+          logger.warn('Failed to sync project MCP config file', { workdir, error: String(err) })
+        }
       }
     }
     const servers = mcpManager.getAllServers(workdir)
@@ -4592,6 +4649,14 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
           stopAllInspectProxies()
           const { cleanupAllProcesses } = await import('./tools/background-process/store.js')
           cleanupAllProcesses()
+          const { shutdownAllLspManagers } = await import('./lsp/index.js')
+          await shutdownAllLspManagers()
+          try {
+            const { getEventStore } = await import('./events/index.js')
+            getEventStore().flushAllPendingDeltas()
+          } catch {
+            // EventStore may not be initialized in minimal server tests
+          }
           viteServer?.close()
 
           // Clean up isolated config file if one was created

@@ -307,6 +307,16 @@ function createEventStore() {
       const events = eventsBySession.get(sessionId) ?? []
       return events.at(-1)?.seq ?? null
     }),
+    getEventsSinceSnapshotTail: vi.fn((sessionId: string) => {
+      const events = eventsBySession.get(sessionId) ?? []
+      const snapshot = [...events].reverse().find((event) => event.type === 'turn.snapshot')
+      const snapshotData = snapshot?.data as { messages?: unknown[] } | undefined
+      return {
+        snapshot: snapshotData,
+        events: snapshot ? events.filter((event) => event.seq > snapshot.seq) : events,
+        totalSnapshotMessages: snapshotData?.messages?.length ?? 0,
+      }
+    }),
     getEventsSinceSnapshot: vi.fn((sessionId: string) => {
       const events = eventsBySession.get(sessionId) ?? []
       const snapshot = [...events].reverse().find((event) => event.type === 'turn.snapshot')
@@ -407,6 +417,7 @@ function createSessionManager(overrides: Record<string, unknown> = {}) {
     subscribe: vi.fn(() => () => {}),
     createSession: vi.fn(() => session),
     getSession: vi.fn(() => session),
+    getSessionMeta: vi.fn((id: string) => (manager as { getSession: (id: string) => any }).getSession(id)),
     requireSession: vi.fn(() => session),
     getLatestWorkflowExecution: vi.fn(() => null),
     resolveEffectiveProviderModel: vi.fn((sessionId: string) => {

@@ -13,6 +13,11 @@ export function initDatabase(config: Config): Database.Database {
 
   db = new Database(config.database.path)
   db.pragma('journal_mode = WAL')
+  db.pragma('synchronous = NORMAL')
+  db.pragma('cache_size = -64000') // 64 MB page cache
+  db.pragma('mmap_size = 268435456') // 256 MB memory-mapped I/O
+  db.pragma('temp_store = MEMORY')
+  db.pragma('busy_timeout = 5000')
   db.pragma('foreign_keys = ON')
 
   runMigrations(db)
@@ -45,6 +50,11 @@ export function getDatabase(): Database.Database {
 
 export function closeDatabase(): void {
   if (db) {
+    try {
+      db.pragma('optimize')
+    } catch {
+      // Best-effort planner statistics refresh on shutdown
+    }
     db.close()
     db = null
   }
@@ -86,6 +96,9 @@ function runMigrations(db: Database.Database): void {
   // Create indexes
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_sessions_project ON sessions(project_id)
+  `)
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_sessions_updated_at ON sessions(updated_at DESC)
   `)
 
   // Migration: Add mode, is_running, summary columns if they don't exist
@@ -340,6 +353,34 @@ function runMigrations(db: Database.Database): void {
     logger.info('Migrating sessions table: adding cached_prompt_hash column')
     db.exec(`ALTER TABLE sessions ADD COLUMN cached_prompt_hash TEXT`)
   }
+
+  // Separate table for large prompt/tools prefix cache payloads so scanning or
+  // updating the `sessions` table never drags multi-KB/MB blobs through pages.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS session_prompt_cache (
+      session_id TEXT PRIMARY KEY,
+      system_prompt TEXT NOT NULL,
+      tools TEXT NOT NULL,
+      hash TEXT NOT NULL,
+      prompt_hash TEXT,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+    )
+  `)
+
+  // Covering/partial indexes added after all migrated columns exist
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_sessions_project_fav_updated
+    ON sessions(project_id, is_favorite DESC, updated_at DESC)
+  `)
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_sessions_fav_updated
+    ON sessions(is_favorite DESC, updated_at DESC)
+  `)
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_sessions_running
+    ON sessions(is_running) WHERE is_running = 1
+  `)
 
   // Migration: Rename worktree → workspace
   if (!columnNames.includes('workspace') && columnNames.includes('worktree')) {

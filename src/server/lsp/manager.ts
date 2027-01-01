@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { which } from '../utils/which.js'
 import type { Diagnostic } from '../../shared/types.js'
 import type { LanguageConfig, LspManagerInterface } from './types.js'
@@ -327,42 +328,146 @@ export class LspManager implements LspManagerInterface {
 }
 
 // ============================================================================
-// Session LSP Manager Registry
+// Workdir-Pooled LSP Manager Registry (with idle eviction)
 // ============================================================================
 
-const sessionManagers = new Map<string, LspManager>()
+interface PooledLspEntry {
+  workdir: string
+  manager: LspManager
+  sessions: Set<string>
+  lastUsedAt: number
+}
+
+const DEFAULT_LSP_IDLE_TIMEOUT_MS = 10 * 60_000
+const LSP_SWEEP_INTERVAL_MS = 60_000
+
+const workdirManagers = new Map<string, PooledLspEntry>()
+const sessionToWorkdir = new Map<string, string>()
+let idleSweepTimer: ReturnType<typeof setInterval> | null = null
+
+function getLspIdleTimeoutMs(): number {
+  const raw = process.env['OPENFOX_LSP_IDLE_TIMEOUT_MS']
+  if (raw) {
+    const parsed = parseInt(raw, 10)
+    if (Number.isFinite(parsed) && parsed > 0) return parsed
+  }
+  return DEFAULT_LSP_IDLE_TIMEOUT_MS
+}
+
+function normalizeWorkdir(workdir: string): string {
+  return resolve(workdir)
+}
+
+function startIdleSweeper(): void {
+  if (idleSweepTimer !== null) return
+  idleSweepTimer = setInterval(() => {
+    void evictIdleLspManagers()
+  }, LSP_SWEEP_INTERVAL_MS)
+  idleSweepTimer.unref?.()
+}
+
+function stopIdleSweeper(): void {
+  if (idleSweepTimer !== null) {
+    clearInterval(idleSweepTimer)
+    idleSweepTimer = null
+  }
+}
 
 /**
- * Get or create an LSP manager for a session.
+ * Shut down pooled LSP managers that have not been touched within the idle TTL.
+ */
+export async function evictIdleLspManagers(maxIdleMs: number = getLspIdleTimeoutMs()): Promise<number> {
+  const cutoff = Date.now() - maxIdleMs
+  const toEvict: Array<[string, PooledLspEntry]> = []
+  for (const [key, entry] of workdirManagers) {
+    if (entry.lastUsedAt <= cutoff) {
+      toEvict.push([key, entry])
+    }
+  }
+  for (const [key, entry] of toEvict) {
+    workdirManagers.delete(key)
+    for (const sid of entry.sessions) {
+      if (sessionToWorkdir.get(sid) === key) {
+        sessionToWorkdir.delete(sid)
+      }
+    }
+  }
+  await Promise.all(toEvict.map(([, entry]) => entry.manager.shutdown()))
+  if (workdirManagers.size === 0) {
+    stopIdleSweeper()
+  }
+  return toEvict.length
+}
+
+/**
+ * Get or create a pooled LSP manager shared across all sessions working in the
+ * same normalized directory.
+ *
+ * Keying by workdir instead of sessionId avoids spawning duplicate tsserver /
+ * pyright / language-server processes for concurrent conversations on one repo.
  */
 export function getLspManager(sessionId: string, workdir: string): LspManager {
-  let manager = sessionManagers.get(sessionId)
-  if (!manager) {
-    manager = new LspManager(workdir, sessionId)
-    sessionManagers.set(sessionId, manager)
+  const key = normalizeWorkdir(workdir)
+
+  const prevKey = sessionToWorkdir.get(sessionId)
+  if (prevKey && prevKey !== key) {
+    const prevEntry = workdirManagers.get(prevKey)
+    prevEntry?.sessions.delete(sessionId)
   }
-  return manager
+
+  let entry = workdirManagers.get(key)
+  if (!entry) {
+    entry = {
+      workdir: key,
+      manager: new LspManager(workdir, `pool:${key}`),
+      sessions: new Set(),
+      lastUsedAt: Date.now(),
+    }
+    workdirManagers.set(key, entry)
+    startIdleSweeper()
+  } else {
+    entry.lastUsedAt = Date.now()
+  }
+
+  entry.sessions.add(sessionId)
+  sessionToWorkdir.set(sessionId, key)
+  return entry.manager
 }
 
 /**
- * Shutdown and remove LSP manager for a session.
+ * Detach a session from its pooled LSP manager, shutting down the underlying
+ * servers once no other session shares that workdir.
  */
 export async function shutdownLspManager(sessionId: string): Promise<void> {
-  const manager = sessionManagers.get(sessionId)
-  if (manager) {
-    await manager.shutdown()
-    sessionManagers.delete(sessionId)
+  const key = sessionToWorkdir.get(sessionId)
+  if (!key) return
+  sessionToWorkdir.delete(sessionId)
+
+  const entry = workdirManagers.get(key)
+  if (!entry) return
+  entry.sessions.delete(sessionId)
+
+  if (entry.sessions.size === 0) {
+    workdirManagers.delete(key)
+    await entry.manager.shutdown()
+    if (workdirManagers.size === 0) {
+      stopIdleSweeper()
+    }
   }
 }
 
 /**
- * Shutdown all LSP managers.
+ * Shutdown all pooled LSP managers.
  */
 export async function shutdownAllLspManagers(): Promise<void> {
-  const promises: Promise<void>[] = []
-  for (const manager of sessionManagers.values()) {
-    promises.push(manager.shutdown())
-  }
-  await Promise.all(promises)
-  sessionManagers.clear()
+  stopIdleSweeper()
+  const entries = Array.from(workdirManagers.values())
+  workdirManagers.clear()
+  sessionToWorkdir.clear()
+  await Promise.all(entries.map((entry) => entry.manager.shutdown()))
+}
+
+/** Pool diagnostics for monitoring and tests. */
+export function getLspPoolStats(): { workdirs: number; sessions: number } {
+  return { workdirs: workdirManagers.size, sessions: sessionToWorkdir.size }
 }

@@ -1,4 +1,16 @@
+import type Database from 'better-sqlite3'
 import { getDatabase } from './index.js'
+
+const settingsCache = new WeakMap<Database.Database, Map<string, string | null>>()
+
+function getCache(db: Database.Database): Map<string, string | null> {
+  let cache = settingsCache.get(db)
+  if (!cache) {
+    cache = new Map()
+    settingsCache.set(db, cache)
+  }
+  return cache
+}
 
 // ============================================================================
 // Settings Operations
@@ -163,6 +175,10 @@ interface SettingsRow {
 export function getSetting(key: string): string | null {
   try {
     const db = getDatabase()
+    const cache = getCache(db)
+    if (cache.has(key)) {
+      return cache.get(key) ?? null
+    }
     const row = db
       .prepare(
         `
@@ -170,7 +186,9 @@ export function getSetting(key: string): string | null {
     `,
       )
       .get(key) as { value: string } | undefined
-    return row?.value ?? null
+    const value = row?.value ?? null
+    cache.set(key, value)
+    return value
   } catch {
     return null
   }
@@ -187,11 +205,13 @@ export function setSetting(key: string, value: string): void {
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
   `,
   ).run(key, value, now)
+  getCache(db).set(key, value)
 }
 
 export function deleteSetting(key: string): void {
   const db = getDatabase()
   db.prepare(`DELETE FROM settings WHERE key = ?`).run(key)
+  getCache(db).delete(key)
 }
 
 export function getAllSettings(): Record<string, string> {
