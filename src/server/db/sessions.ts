@@ -5,15 +5,40 @@
  * is stored in the events table and derived via EventStore folding.
  */
 
+import type Database from 'better-sqlite3'
 import type { Session, SessionSummary, SessionMode, SessionPhase, DangerLevel } from '../../shared/types.js'
 import { getDatabase } from './index.js'
 import { resolveDefaultAgentId } from '../agents/registry.js'
 export type { DangerLevel } from '../../shared/types.js'
 
+const statementCache = new WeakMap<Database.Database, Map<string, Database.Statement>>()
+
+function stmt(sql: string): Database.Statement {
+  const db = getDatabase()
+  let cache = statementCache.get(db)
+  if (!cache) {
+    cache = new Map()
+    statementCache.set(db, cache)
+  }
+  let prepared = cache.get(sql)
+  if (!prepared) {
+    prepared = db.prepare(sql)
+    cache.set(sql, prepared)
+  }
+  return prepared
+}
+
+const SESSION_META_COLUMNS = `
+  id, project_id, workdir, workspace, branch, phase, mode, workflow_phase,
+  is_running, provider_id, provider_model, provider_reasoning_effort,
+  provider_pinned_effort, provider_manual, provider_manual_active,
+  created_at, updated_at, title, total_tokens_used, total_tool_calls,
+  iteration_count, danger_level, night_mode
+`
+
 function getProjectDangerLevel(projectId: string): DangerLevel {
   try {
-    const db = getDatabase()
-    const row = db.prepare('SELECT danger_level FROM projects WHERE id = ?').get(projectId) as
+    const row = stmt('SELECT danger_level FROM projects WHERE id = ?').get(projectId) as
       { danger_level: string | null } | undefined
     return (row?.danger_level as DangerLevel) ?? 'normal'
   } catch {
@@ -100,22 +125,12 @@ export function createSession(
  * must never pay for `getSession()`, which reconstructs the whole conversation.
  */
 export function getSessionProjectId(id: string): string | undefined {
-  const db = getDatabase()
-  const row = db.prepare('SELECT project_id FROM sessions WHERE id = ?').get(id) as
-    { project_id: string | null } | undefined
+  const row = stmt('SELECT project_id FROM sessions WHERE id = ?').get(id) as { project_id: string | null } | undefined
   return row?.project_id ?? undefined
 }
 
 export function getSession(id: string): Session | null {
-  const db = getDatabase()
-
-  const row = db
-    .prepare(
-      `
-    SELECT * FROM sessions WHERE id = ?
-  `,
-    )
-    .get(id) as SessionRow | undefined
+  const row = stmt(`SELECT ${SESSION_META_COLUMNS} FROM sessions WHERE id = ?`).get(id) as SessionRow | undefined
 
   if (!row) {
     return null
@@ -290,14 +305,29 @@ export function updateSessionCachedPrompt(
   hash: string,
   promptHash?: string,
 ): void {
-  const db = getDatabase()
   const now = new Date().toISOString()
+  const serializedTools = JSON.stringify(tools)
 
-  db.prepare(
-    `
-    UPDATE sessions SET cached_system_prompt = ?, cached_tools = ?, cached_hash = ?, cached_prompt_hash = ?, updated_at = ? WHERE id = ?
-  `,
-  ).run(systemPrompt, JSON.stringify(tools), hash, promptHash ?? null, now, id)
+  try {
+    stmt(
+      `INSERT INTO session_prompt_cache (session_id, system_prompt, tools, hash, prompt_hash, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(session_id) DO UPDATE SET
+         system_prompt = excluded.system_prompt,
+         tools = excluded.tools,
+         hash = excluded.hash,
+         prompt_hash = excluded.prompt_hash,
+         updated_at = excluded.updated_at`,
+    ).run(id, systemPrompt, serializedTools, hash, promptHash ?? null, now)
+    stmt(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(now, id)
+    return
+  } catch {
+    // Fallback for partial test schemas without session_prompt_cache
+  }
+
+  stmt(
+    `UPDATE sessions SET cached_system_prompt = ?, cached_tools = ?, cached_hash = ?, cached_prompt_hash = ?, updated_at = ? WHERE id = ?`,
+  ).run(systemPrompt, serializedTools, hash, promptHash ?? null, now, id)
 }
 
 export function getSessionCachedPrompt(id: string): {
@@ -306,14 +336,33 @@ export function getSessionCachedPrompt(id: string): {
   hash: string
   promptHash?: string
 } | null {
-  const db = getDatabase()
-  const row = db
-    .prepare(
-      `
-    SELECT cached_system_prompt, cached_tools, cached_hash, cached_prompt_hash FROM sessions WHERE id = ?
-  `,
-    )
-    .get(id) as
+  try {
+    const cachedRow = stmt(
+      `SELECT system_prompt, tools, hash, prompt_hash FROM session_prompt_cache WHERE session_id = ?`,
+    ).get(id) as
+      | {
+          system_prompt: string
+          tools: string
+          hash: string
+          prompt_hash: string | null
+        }
+      | undefined
+    if (cachedRow) {
+      const tools = JSON.parse(cachedRow.tools) as import('../llm/types.js').LLMToolDefinition[]
+      return {
+        systemPrompt: cachedRow.system_prompt,
+        tools,
+        hash: cachedRow.hash,
+        ...(cachedRow.prompt_hash ? { promptHash: cachedRow.prompt_hash } : {}),
+      }
+    }
+  } catch {
+    // Table missing or corrupt entry — fall through to legacy columns
+  }
+
+  const row = stmt(
+    `SELECT cached_system_prompt, cached_tools, cached_hash, cached_prompt_hash FROM sessions WHERE id = ?`,
+  ).get(id) as
     | {
         cached_system_prompt: string | null
         cached_tools: string | null
@@ -621,7 +670,6 @@ interface SessionRow {
   mode: string
   workflow_phase: string
   is_running: number
-  summary: string | null
   provider_id: string | null
   provider_model: string | null
   provider_reasoning_effort: string | null
@@ -636,10 +684,6 @@ interface SessionRow {
   iteration_count: number
   danger_level: string
   night_mode: number
-  cached_system_prompt: string | null
-  cached_tools: string | null
-  cached_hash: string | null
-  cached_prompt_hash: string | null
 }
 
 interface SessionSummaryRow {

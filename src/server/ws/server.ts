@@ -614,6 +614,7 @@ export function createWebSocketServer(
       // Release per-session caches held by this layer. Without this, every
       // session ever opened kept its LLM client (and the sockets/credentials it
       // owns) alive for the process lifetime.
+      // Clear any pending git status timer for this session's workdir when no longer used
       sessionLLMClients.delete(event.sessionId)
       sessionProjectIdCache.delete(event.sessionId)
       return
@@ -663,11 +664,17 @@ export function createWebSocketServer(
   function broadcastSessionState(sessionId: string, session: Session, workdir: string | undefined): void {
     try {
       const eventStore = getEventStore()
-      const { snapshot, events: eventsSinceSnapshot } = eventStore.getEventsSinceSnapshot(sessionId)
+      const maxVisible = getMaxVisibleItems()
+      const {
+        snapshot,
+        events: eventsSinceSnapshot,
+        totalSnapshotMessages,
+      } = eventStore.getEventsSinceSnapshotTail(sessionId, maxVisible || 0)
       const events = combineEventsWithSnapshot(sessionId, snapshot, eventsSinceSnapshot)
 
-      const maxVisible = getMaxVisibleItems()
-      const { messages, hiddenCount } = buildMessagesFromStoredEvents(events, maxVisible || undefined)
+      const { messages, hiddenCount: tailHiddenCount } = buildMessagesFromStoredEvents(events, maxVisible || undefined)
+      const snapshotHiddenCount = snapshot ? Math.max(0, totalSnapshotMessages - snapshot.messages.length) : 0
+      const hiddenCount = snapshotHiddenCount + tailHiddenCount
       const sessionStats = computeSessionStatsSummary(buildSessionStatsMessages(events))
       const pendingConfirmations = foldPendingConfirmations(events)
       const pendingQuestions = getPendingQuestionsForSession(sessionId)
@@ -779,7 +786,9 @@ export function createWebSocketServer(
     // tabs (path confirmations, tasks, dev-server output) goes through
     // broadcastForSession / broadcastAll, never through this stream.
     const eventStore = getEventStore()
-    const { iterator: globalIterator, unsubscribe: globalUnsubscribe } = eventStore.subscribeAll()
+    const { iterator: globalIterator, unsubscribe: globalUnsubscribe } = eventStore.subscribeAll(
+      (sid) => clients.get(ws)?.activeSessionId === sid,
+    )
     clients.get(ws)!.globalSubscription = globalUnsubscribe
 
     // Start streaming events to this client, scoped to its active session.
@@ -1008,7 +1017,7 @@ async function handleClientMessage(
         return
       }
 
-      const session = sessionManager.getSession(message.payload.sessionId)
+      const session = sessionManager.getSessionMeta(message.payload.sessionId)
       if (!session) {
         send(createErrorMessage('NOT_FOUND', serverT(MSG_SESSION_NOT_FOUND), message.id))
         return

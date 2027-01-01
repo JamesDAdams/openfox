@@ -162,9 +162,17 @@ export function applyTurnEventsToSnapshotMessages(
  * message finished after the snapshot was taken). Sessions with no snapshot
  * yet fall back to walking raw message.done events.
  */
+function findLatestSnapshotEvent(events: StoredEvent[]): StoredEvent | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!
+    if (event.type === 'turn.snapshot') return event
+  }
+  return undefined
+}
+
 export function buildSessionStatsMessages(events: StoredEvent[]): StatsSource[] {
   const statsById = new Map<string, StatsSource>()
-  const snapshotEvent = [...events].reverse().find((event) => event.type === 'turn.snapshot')
+  const snapshotEvent = findLatestSnapshotEvent(events)
   const snapshotSeq = snapshotEvent?.seq ?? 0
 
   if (snapshotEvent) {
@@ -216,7 +224,7 @@ export function buildMessagesFromStoredEvents(
   // expanded items are treated as belonging to their parent message, so
   // truncation that removes a message also removes its children without
   // inflating the hidden count.
-  const snapshotEvent = [...events].reverse().find((event) => event.type === 'turn.snapshot')
+  const snapshotEvent = findLatestSnapshotEvent(events)
   if (snapshotEvent) {
     const snapshot = snapshotEvent.data as SessionSnapshot
     const laterEvents = events.filter((event) => event.seq > snapshotEvent.seq)
@@ -274,6 +282,7 @@ export function buildContextMessagesFromStoredEvents(
   const includeVerifier = options?.includeVerifier ?? true
   const messages: Array<ContextMessage & { id: string }> = []
   const messageMap = new Map<string, ContextMessage & { id: string }>()
+  const messageIndexMap = new Map<string, number>()
   const fulfilledToolCallIds = new Set<string>()
 
   for (const event of events) {
@@ -293,6 +302,7 @@ export function buildContextMessagesFromStoredEvents(
             ...(data.attachments !== undefined && { attachments: data.attachments }),
           }
           messageMap.set(data.messageId, message)
+          messageIndexMap.set(data.messageId, messages.length)
           messages.push(message)
         }
         break
@@ -315,6 +325,7 @@ export function buildContextMessagesFromStoredEvents(
           messageMap,
           fulfilledToolCallIds,
           event.data as Extract<TurnEvent, { type: 'tool.result' }>['data'],
+          messageIndexMap,
         )
         break
       }
@@ -371,6 +382,7 @@ export function handleToolResult(
       metadata?: { mimeType?: string; dataUrl?: string; path?: string; size?: number }
     }
   },
+  messageIndexMap?: Map<string, number>,
 ): void {
   fulfilled.add(data.toolCallId)
   if (messageMap.has(data.messageId)) {
@@ -398,13 +410,25 @@ export function handleToolResult(
     // before any interleaved user messages (e.g. system-reminder injected
     // during tool execution). This ensures stable ordering regardless of
     // whether the context is assembled from raw events or a snapshot.
-    const parentIdx = messages.findIndex((m) => m.id === data.messageId)
+    const mappedIdx = messageIndexMap?.get(data.messageId)
+    const parentIdx =
+      mappedIdx !== undefined && messages[mappedIdx]?.id === data.messageId
+        ? mappedIdx
+        : messages.findIndex((m) => m.id === data.messageId)
     if (parentIdx >= 0) {
       let insertIdx = parentIdx + 1
       while (insertIdx < messages.length && messages[insertIdx]!.role === 'tool' && messages[insertIdx]!.toolCallId) {
         insertIdx++
       }
       messages.splice(insertIdx, 0, toolMsg)
+      if (messageIndexMap) {
+        for (let i = insertIdx + 1; i < messages.length; i++) {
+          const id = messages[i]!.id
+          if (messageMap.has(id)) {
+            messageIndexMap.set(id, i)
+          }
+        }
+      }
     } else {
       messages.push(toolMsg)
     }
@@ -475,7 +499,7 @@ export function buildContextMessagesFromEventHistory(
   windowId?: string,
   options?: ContextMessageBuildOptions,
 ): ContextMessage[] {
-  const snapshotEvent = [...events].reverse().find((event) => event.type === 'turn.snapshot')
+  const snapshotEvent = findLatestSnapshotEvent(events)
   if (!snapshotEvent) {
     return buildContextMessagesFromStoredEvents(events, windowId, options)
   }

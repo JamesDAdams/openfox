@@ -136,6 +136,7 @@ export function prewarmZoneContent(
   contributions: { overrides?: PluginUiOverride[]; components?: PluginUiComponent[] },
   ancestors: string[] = [],
 ): void {
+  if (typeof document !== 'undefined' && document.hidden) return
   const items = [
     ...(contributions.overrides ?? []).filter((o) => o.zone === zoneId),
     ...(contributions.components ?? []).filter((c) => c.zone === zoneId),
