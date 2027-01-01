@@ -869,10 +869,13 @@ export async function executeWorkflow(
 
       case 'sub_agent': {
         const subStep = step as SubAgentStep
-        const outcome = await runSubAgentChild(
-          subStep,
-          buildStepChildDeps(options, templateCtx, eventStore, currentWindowMessageOptions),
-        )
+        const isResumingCurrentStep = isResume && step.id === resumeFromStep && !resumeConsumed
+        const childDeps = buildStepChildDeps(options, templateCtx, eventStore, currentWindowMessageOptions)
+        if (isResumingCurrentStep) {
+          childDeps.ignoreResumeWindow = true
+          resumeConsumed = true
+        }
+        const outcome = await runSubAgentChild(subStep, childDeps)
         lastStepOutput = outcome.output
         stepOutcome = { result: outcome.result, output: lastStepOutput }
         break

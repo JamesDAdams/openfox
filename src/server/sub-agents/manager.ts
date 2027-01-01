@@ -66,6 +66,12 @@ export interface SubAgentExecutionOptions {
   onMessage?: (msg: ServerMessage) => void
   subAgentId?: string
   isResuming?: boolean
+  /**
+   * When true, resume the last interrupted sub-agent of the same type even if
+   * it is older than `AUTO_RESUME_WINDOW_MS` (used when explicitly resuming a
+   * workflow parked on a `sub_agent` step).
+   */
+  ignoreResumeWindow?: boolean
 }
 
 export interface SubAgentResult {
@@ -177,7 +183,10 @@ export async function executeSubAgent(options: SubAgentExecutionOptions): Promis
   // subAgentId resumes at any age.
   if (!subAgentId) {
     const lastInterrupted = sessionManager.getLastInterruptedSubAgentForType(sessionId, subAgentType)
-    if (lastInterrupted && Date.now() - lastInterrupted.interruptedAt <= AUTO_RESUME_WINDOW_MS) {
+    const withinWindow =
+      lastInterrupted &&
+      (options.ignoreResumeWindow || Date.now() - lastInterrupted.interruptedAt <= AUTO_RESUME_WINDOW_MS)
+    if (lastInterrupted && withinWindow) {
       subAgentId = lastInterrupted.subAgentId
       isResuming = true
       resumed = true
@@ -296,10 +305,14 @@ export async function executeSubAgent(options: SubAgentExecutionOptions): Promis
     eventStore.append(sessionId, { type: 'message.done', data: { messageId: resetMsgId } })
   }
 
+  // When auto-resuming an interrupted sub-agent, avoid duplicating the entire
+  // original task prompt (it is already in the sub-agent's history).
+  const effectivePrompt = resumed ? 'Continue where you left off. Do not repeat completed work or tool calls.' : prompt
+
   const promptMsgId = crypto.randomUUID()
   eventStore.append(
     sessionId,
-    createMessageStartEvent(promptMsgId, 'user', prompt, {
+    createMessageStartEvent(promptMsgId, 'user', effectivePrompt, {
       ...(windowOptions ?? {}),
       isSystemGenerated: true,
       messageKind: 'auto-prompt',
@@ -318,7 +331,7 @@ export async function executeSubAgent(options: SubAgentExecutionOptions): Promis
       createChatMessageMessage({
         id: promptMsgId,
         role: 'user',
-        content: prompt,
+        content: effectivePrompt,
         timestamp: new Date().toISOString(),
         isSystemGenerated: true,
         messageKind: 'auto-prompt',

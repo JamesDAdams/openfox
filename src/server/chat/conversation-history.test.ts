@@ -724,5 +724,95 @@ describe('buildContextMessages', () => {
       expect(result[result.length - 1]!.source).toBe('history')
       expect(result[result.length - 2]!.role).toBe('assistant')
     })
+
+    it('rehydrates sub-agent messages, tool calls and results from turn.snapshot on resume', () => {
+      const events: StoredEvent[] = [
+        makeEvent({
+          seq: nextSeq(),
+          type: 'turn.snapshot',
+          data: {
+            mode: 'builder',
+            phase: 'verification',
+            isRunning: false,
+            criteria: [],
+            metadataEntries: {},
+            todos: [],
+            currentContextWindowId: 'window-1',
+            snapshotSeq: 1,
+            snapshotAt: 1002,
+            contextState: {
+              currentTokens: 100,
+              maxTokens: 128000,
+              compactionCount: 0,
+              dangerZone: false,
+              canCompact: false,
+              dynamicContextChanged: false,
+            },
+            messages: [
+              {
+                id: 'sa-reset',
+                role: 'user',
+                content: 'Fresh Context - Code Reviewer Sub-Agent',
+                timestamp: 1000,
+                subAgentId: 'sa-snap',
+                subAgentType: 'code_reviewer',
+                messageKind: 'context-reset',
+              },
+              {
+                id: 'sa-prompt',
+                role: 'user',
+                content: 'Review modified files',
+                timestamp: 1001,
+                subAgentId: 'sa-snap',
+                subAgentType: 'code_reviewer',
+                messageKind: 'auto-prompt',
+              },
+              {
+                id: 'sa-asst',
+                role: 'assistant',
+                content: '',
+                timestamp: 1002,
+                subAgentId: 'sa-snap',
+                subAgentType: 'code_reviewer',
+                toolCalls: [
+                  {
+                    id: 'tc-1',
+                    name: 'run_command',
+                    arguments: { command: 'git status' },
+                    result: { success: true, output: 'M index.ts', durationMs: 4, truncated: false },
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+        makeEvent({
+          seq: nextSeq(),
+          type: 'message.start',
+          data: {
+            messageId: 'sa-resume-prompt',
+            role: 'user',
+            content: 'Continue where you left off.',
+            subAgentId: 'sa-snap',
+            subAgentType: 'code_reviewer',
+          },
+        }),
+      ]
+      ;(getEventStore as ReturnType<typeof vi.fn>).mockReturnValue({
+        getEvents: () => events,
+      })
+
+      const scope: SubAgentScope = {
+        type: 'subagent',
+        sessionId: 'session-1',
+        subAgentId: 'sa-snap',
+        subAgentType: 'code_reviewer',
+      }
+      const result = getConversationMessages(scope)
+      expect(result.some((m) => m.role === 'user' && m.content === 'Review modified files')).toBe(true)
+      expect(result.some((m) => m.role === 'user' && m.content.includes('Fresh Context'))).toBe(false)
+      expect(result.some((m) => m.role === 'tool' && m.content.includes('M index.ts'))).toBe(true)
+      expect(result[result.length - 1]!.content).toBe('Continue where you left off.')
+    })
   })
 })

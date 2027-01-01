@@ -127,6 +127,8 @@ export interface RunChildDeps {
   statsIdentity?: StatsIdentity
   /** Agents loaded once per step/parallel run; loaded when omitted */
   agents?: AgentDefinition[]
+  /** When true, ignore AUTO_RESUME_WINDOW_MS when resuming an interrupted sub-agent step */
+  ignoreResumeWindow?: boolean
 }
 
 function isAbortError(error: unknown): boolean {
@@ -196,6 +198,7 @@ export async function runSubAgentChild(child: SubAgentChildStep, deps: RunChildD
     const result = await executeSubAgent({
       subAgentType: child.subAgentType,
       prompt: resolvedPrompt,
+      ...(deps.ignoreResumeWindow ? { ignoreResumeWindow: true } : {}),
       sessionManager,
       sessionId,
       llmClient,
