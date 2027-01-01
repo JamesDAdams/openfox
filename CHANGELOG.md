@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.23.0 - 2027-01-01
+
+### Features
+
+- **Automatic plugin updates** — Settings → Plugins gains an "Auto-update plugins" toggle (on by default): when a check finds a newer version of an installed plugin, it is reinstalled automatically, with notifications for update available, update in progress, and success or failure. Disabled plugins are skipped, and the manual "Check for updates" button stays read-only.
+- **New projects get `git init`** — the agent is told to always initialize a git repository when it creates a new project, so OpenFox detects it.
+
 ## 3.22.0 - 2027-01-01
 
 ### Features

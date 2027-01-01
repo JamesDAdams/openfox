@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## 3.23.0 - 2027-01-01
+
+### Nouveautés
+
+- **Mise à jour automatique des plugins** — Paramètres → Plugins gagne un interrupteur « Mise à jour auto des plugins » (activé par défaut) : lorsqu’une vérification trouve une nouvelle version d’un plugin installé, il est réinstallé automatiquement, avec des notifications pour la mise à jour disponible, en cours, puis réussie ou échouée. Les plugins désactivés sont ignorés et le bouton « Vérifier les mises à jour » reste en lecture seule.
+- **Les nouveaux projets reçoivent `git init`** — l’agent reçoit la consigne d’initialiser systématiquement un dépôt git lorsqu’il crée un nouveau projet, pour qu’OpenFox le détecte.
+
 ## 3.22.0 - 2027-01-01
 
 ### Nouveautés
