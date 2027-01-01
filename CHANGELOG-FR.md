@@ -1,5 +1,19 @@
 # Journal des modifications
 
+## 3.25.0 - 2027-01-01
+
+### Nouveautés
+
+- **Zones de plugin par dépôt sur la ligne de branche** — un autre plugin peut désormais s’afficher dans une carte de dépôt : `session.sidebar.git.branch.row` se place dans la ligne de branche à gauche du nom de branche (une seule ligne défilante), `session.sidebar.git.branch` sous la ligne, et le nom de branche devient lui-même le bouton de changement de branche. Les deux zones sont aussi montées dans la barre latérale mono-projet et reçoivent `repoPath`, `branch`, `repoName` et `workspaceName`.
+- **Un arbre de plugin peut héberger des zones de plugin** — un nœud déclaratif `pluginZone` monte une autre zone de plugin sur place, avec garde anti-récursion, cache de contenu borné et préchauffage, pour que la ligne imbriquée s’affiche avec la carte qui la porte au lieu d’un aller-retour plus tard.
+- **Nœuds diff, log, image et markdown** — un plugin peut rendre un diff unifié (gouttière de numéros de ligne, lignes `+`/`-`, fonds rouge/vert), un journal avec gouttière et couleurs ANSI, une image distante avec vignette de remplacement, et un corps markdown GFM ; les boutons `pill` acceptent une tonalité et les badges/textes une infobulle.
+- **Outils de plugin accordés directement à un agent** — un plugin peut déclarer `defaultAgents: ['builder']` pour que ses outils atteignent cet agent dès que le plugin est activé, et l’éditeur d’agent les affiche cochés, verrouillés et marqués `auto`.
+
+### Corrections
+
+- **Les classes CSS propres aux plugins ne manquent plus** — le build Tailwind ne scannait pas les plugins, une classe qu’aucun composant du cœur n’utilisait s’affichait sans style ; la safelist les porte désormais et un test en fige la liste.
+- **Images en ligne dans les commentaires markdown** — un badge dans un élément de liste ne passe plus à la ligne, et un bloc de code n’est plus entouré d’un `<pre>` superflu.
+
 ## 3.24.0 - 2027-01-01
 
 ### Nouveautés

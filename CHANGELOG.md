@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.25.0 - 2027-01-01
+
+### Features
+
+- **Per-repo branch plugin zones** — another plugin can now draw inside a repository card: `session.sidebar.git.branch.row` sits in the branch row left of the branch name (one scrollable line), `session.sidebar.git.branch` under the row, and the branch name itself becomes the switch-branch button. Both zones also mount in the single-project sidebar and receive `repoPath`, `branch`, `repoName` and `workspaceName`.
+- **Plugin trees can host plugin zones** — a declarative `pluginZone` node mounts another plugin's zone in place, with a recursion guard, a bounded content cache and prewarming, so the nested row paints with the card it belongs in instead of a round-trip later.
+- **Diff, log, image and markdown nodes** — a plugin can render a unified diff (line-number gutter, `+`/`-` rows, red/green backgrounds), a log with gutter and ANSI colors, a remote image with an avatar placeholder, and a GFM markdown body; pill buttons take a tone and badges/text a tooltip.
+- **Plugin tools granted directly to an agent** — a plugin can declare `defaultAgents: ['builder']` so its tools reach that agent as soon as the plugin is enabled, and the agent editor shows them as on, locked and badged `auto`.
+
+### Bug Fixes
+
+- **Plugin-only CSS classes are no longer missing** — the Tailwind build never scanned plugins, so a class no core component used rendered unstyled; the safelist now carries them and a test pins the list.
+- **Inline images in markdown comments** — a badge inside a list item no longer lands on its own line, and a fenced block is no longer wrapped in an extra `<pre>`.
+
 ## 3.24.0 - 2027-01-01
 
 ### Features
