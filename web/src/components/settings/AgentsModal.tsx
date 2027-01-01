@@ -106,6 +106,7 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir, embedd
       topLevelOnly?: boolean
       isMcp?: boolean
       mcpServer?: string
+      defaultAgents?: string[]
     }[]
   >([])
   const [alwaysAllowedNames, setAlwaysAllowedNames] = useState<Set<string>>(new Set())
@@ -181,6 +182,7 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir, embedd
             topLevelOnly?: boolean
             isMcp?: boolean
             mcpServer?: string
+            defaultAgents?: string[]
           }[] = d.tools || []
           setAlwaysAllowedNames(new Set(tools.filter((t) => t.alwaysAllowed).map((t) => t.name)))
           setAvailableTools(tools.filter((t) => !t.alwaysAllowed))

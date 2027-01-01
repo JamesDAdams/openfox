@@ -1,9 +1,18 @@
 import { useState, useEffect, useRef, type ChangeEvent, type FocusEvent } from 'react'
 import { useLocalizedString } from '../../hooks/useLocalizedString'
-import { activatePluginAction, badgeToneClasses, pluginIcon, type PluginActionContext } from './plugin-ui-utils'
+import {
+  activatePluginAction,
+  badgeToneClasses,
+  mergeZoneContext,
+  pluginIcon,
+  type PluginActionContext,
+} from './plugin-ui-utils'
 import type { DeclarativeNode, PluginBadgeTone } from '@shared/plugin.js'
 import { ChevronDownIcon } from '../shared/icons'
 import { Toggle } from '../shared/Toggle'
+import { Markdown } from '../shared/Markdown'
+import { ansiToReact } from '../../lib/ansiParser'
+import { PluginZone } from './PluginZone'
 
 const PROGRESS_COLORS: Record<string, string> = {
   neutral: 'bg-text-muted',
@@ -13,16 +22,31 @@ const PROGRESS_COLORS: Record<string, string> = {
   danger: 'bg-accent-error',
 }
 
-const BUTTON_VARIANT_CLASSES: Record<'default' | 'primary' | 'danger' | 'success' | 'ghost' | 'pill' | 'link', string> =
-  {
-    default: 'bg-bg-tertiary text-text-primary hover:bg-bg-primary',
-    primary: 'bg-accent-primary text-white hover:bg-accent-primary/80',
-    danger: 'bg-accent-error text-white hover:bg-accent-error/80',
-    success: 'bg-accent-success text-white hover:bg-accent-success/80',
-    ghost: 'p-2.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary',
-    pill: 'px-1.5 py-0.5 shrink-0 rounded-full border border-accent-primary/40 bg-accent-primary/10 text-accent-primary text-[10px] font-mono font-medium hover:bg-accent-primary/20',
-    link: 'text-xs text-accent-primary hover:text-accent-primary/80 shrink-0',
-  }
+const FILLED_BUTTON_CLASSES = {
+  default: 'bg-bg-tertiary text-text-primary hover:bg-bg-primary',
+  primary: 'bg-accent-primary text-white hover:bg-accent-primary/80',
+  danger: 'bg-accent-error text-white hover:bg-accent-error/80',
+  success: 'bg-accent-success text-white hover:bg-accent-success/80',
+} as const
+
+const GHOST_BUTTON_CLASS = 'p-2.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary'
+const LINK_BUTTON_CLASS = 'text-xs text-accent-primary hover:text-accent-primary/80 shrink-0'
+
+// The pill palette is the badge palette (single source of truth in
+// `badgeToneClasses`) plus a hover state on the same colors.
+const PILL_BASE_CLASSES = 'px-1.5 py-0.5 shrink-0 rounded-full border text-[10px] font-mono font-medium'
+
+const PILL_HOVER_CLASSES: Record<PluginBadgeTone, string> = {
+  neutral: 'hover:bg-bg-primary',
+  info: 'hover:bg-accent-primary/20',
+  success: 'hover:bg-accent-success/20',
+  warning: 'hover:bg-accent-warning/20',
+  danger: 'hover:bg-accent-error/20',
+}
+
+function pillClasses(tone: PluginBadgeTone): string {
+  return `${PILL_BASE_CLASSES} ${badgeToneClasses(tone)} ${PILL_HOVER_CLASSES[tone]}`
+}
 
 const GAP_CLASSES: Record<'none' | 'xs' | 'sm' | 'md' | 'lg', string> = {
   none: 'gap-0',
@@ -325,6 +349,60 @@ function DeclarativeSelect({
   )
 }
 
+/** Remote avatar/logo with a round initial fallback when it cannot load. */
+function DeclarativeImage({
+  node,
+  context,
+}: {
+  node: Extract<DeclarativeNode, { type: 'image' }>
+  context?: PluginActionContext & { pluginId?: string }
+}) {
+  const localize = useLocalizedString()
+  const [broken, setBroken] = useState(false)
+  const alt = node.alt ?? ''
+  const title = node.title ? localize(node.title) : alt || undefined
+  const src = /^https?:\/\//i.test(node.src) ? node.src : ''
+
+  if (!src || broken) {
+    return (
+      <span
+        title={title}
+        className={`inline-flex items-center justify-center shrink-0 bg-bg-tertiary text-[10px] text-text-muted ${
+          node.avatar ? 'rounded-full w-5 h-5' : 'rounded w-8 h-8'
+        } ${node.className ?? ''}`}
+      >
+        {alt.slice(0, 2).toUpperCase()}
+      </span>
+    )
+  }
+
+  const img = (
+    <img
+      src={src}
+      alt={alt}
+      title={title}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => setBroken(true)}
+      className={`object-cover shrink-0 bg-bg-tertiary ${node.avatar ? 'rounded-full w-5 h-5' : 'rounded'} ${
+        node.className ?? ''
+      }`}
+    />
+  )
+
+  if (!node.onActivate) return img
+  return (
+    <button
+      type="button"
+      title={title}
+      onClick={() => void activatePluginAction(context?.pluginId, node.onActivate, context ?? {})}
+      className="shrink-0 cursor-pointer"
+    >
+      {img}
+    </button>
+  )
+}
+
 export function DeclarativeRenderer({ node, values = {}, context = {} }: DeclarativeRendererProps) {
   const localize = useLocalizedString()
 
@@ -373,6 +451,15 @@ export function DeclarativeRenderer({ node, values = {}, context = {} }: Declara
         </div>
       )
     }
+
+    case 'markdown':
+      return (
+        <Markdown
+          content={interpolate(node.text, values)}
+          muted={node.muted ?? false}
+          className={node.className ?? ''}
+        />
+      )
 
     case 'keyValue':
       return (
@@ -452,6 +539,7 @@ export function DeclarativeRenderer({ node, values = {}, context = {} }: Declara
       return (
         <span
           style={customStyle}
+          title={node.title ? localize(node.title) : undefined}
           className={`inline-flex items-center px-2 py-0.5 rounded border text-xs font-medium whitespace-nowrap shrink-0 select-none ${
             node.color ? '' : badgeToneClasses(node.tone)
           } ${node.className ?? ''}`}
@@ -465,14 +553,25 @@ export function DeclarativeRenderer({ node, values = {}, context = {} }: Declara
       const Icon = node.icon ? pluginIcon(node.icon) : null
       const labelText = localize(node.label)
       const isGhost = node.variant === 'ghost'
-      const isSelfStyled = node.variant === 'ghost' || node.variant === 'link'
+      const isPill = node.variant === 'pill'
       const showLabel = Boolean(labelText && (!isGhost || !Icon))
       const tooltipText = node.title ? localize(node.title) : labelText
-      const variantClass = isSelfStyled
-        ? node.variant === 'ghost'
-          ? `${BUTTON_VARIANT_CLASSES.ghost} ${!Icon ? 'px-2.5 py-1.5 text-sm' : ''}`
-          : BUTTON_VARIANT_CLASSES.link
-        : `gap-1.5 px-3 py-1.5 rounded text-sm font-medium ${BUTTON_VARIANT_CLASSES[node.variant ?? 'default']}`
+      // `tone` only tints a `pill`; the other variants already carry their own
+      // colors. No tone = neutral, same default as a `badge`.
+      const toneClass = isPill ? pillClasses(node.tone ?? 'neutral') : ''
+      // A pill is entirely styled by `toneClass`; every other variant comes from
+      // its own fixed class.
+      const filledClass =
+        node.variant === 'primary' || node.variant === 'danger' || node.variant === 'success'
+          ? FILLED_BUTTON_CLASSES[node.variant]
+          : FILLED_BUTTON_CLASSES.default
+      const variantClass = isPill
+        ? ''
+        : isGhost
+          ? `${GHOST_BUTTON_CLASS} ${!Icon ? 'px-2.5 py-1.5 text-sm' : ''}`
+          : node.variant === 'link'
+            ? LINK_BUTTON_CLASS
+            : `gap-1.5 px-3 py-1.5 rounded text-sm font-medium ${filledClass}`
       return (
         <button
           type="button"
@@ -486,7 +585,7 @@ export function DeclarativeRenderer({ node, values = {}, context = {} }: Declara
           }}
           className={`transition-colors inline-flex items-center justify-center shrink-0 ${
             node.disabled ? 'opacity-50 cursor-not-allowed' : ''
-          } ${variantClass} ${node.className ?? ''}`}
+          } ${variantClass} ${toneClass} ${node.className ?? ''}`}
         >
           {Icon && <Icon className="w-3.5 h-3.5 shrink-0" />}
           {showLabel && <span className="truncate text-xs">{labelText}</span>}
@@ -627,6 +726,89 @@ export function DeclarativeRenderer({ node, values = {}, context = {} }: Declara
           style={{ height, width }}
           sandbox="allow-scripts allow-forms allow-same-origin"
           className="border-0 rounded"
+        />
+      )
+    }
+
+    case 'image': {
+      return <DeclarativeImage node={node} context={context} />
+    }
+
+    case 'log': {
+      const lines = node.text.split('\n')
+      const first = node.firstLine ?? 1
+      const height = node.maxHeight ?? '60vh'
+      return (
+        <div
+          className={`font-mono text-xs bg-bg-primary text-text-secondary rounded border border-border overflow-auto select-text w-full ${
+            node.className ?? ''
+          }`}
+          style={{ maxHeight: height }}
+        >
+          <table className="border-separate border-spacing-0 w-full">
+            <tbody>
+              {lines.map((line, index) => (
+                <tr key={index} className="align-top">
+                  <td className="sticky left-0 bg-bg-primary pr-3 pl-3 text-right text-text-muted select-none tabular-nums border-r border-border">
+                    {first + index}
+                  </td>
+                  <td className="pl-3 pr-3 whitespace-pre-wrap break-all">{ansiToReact(line)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )
+    }
+
+    case 'diff': {
+      let number = node.lines[0]?.line ?? 1
+      return (
+        <div className={`rounded border border-border overflow-hidden select-text w-full ${node.className ?? ''}`}>
+          {node.title && (
+            <div className="px-2 py-1 text-xs font-semibold text-text-secondary bg-bg-tertiary border-b border-border">
+              {localize(node.title)}
+            </div>
+          )}
+          <div className="font-mono text-xs overflow-x-auto">
+            <table className="border-separate border-spacing-0 w-full">
+              <tbody>
+                {node.lines.map((line, index) => {
+                  const lineNo = line.line ?? (line.type === 'added' ? undefined : number++)
+                  const rowBg =
+                    line.type === 'added' ? 'diff-added-bg' : line.type === 'removed' ? 'diff-removed-bg' : ''
+                  const marker = line.type === 'added' ? '+' : line.type === 'removed' ? '-' : ' '
+                  const textColor =
+                    line.type === 'added'
+                      ? 'text-accent-success'
+                      : line.type === 'removed'
+                        ? 'text-accent-error'
+                        : 'text-text-secondary'
+                  return (
+                    <tr key={index} className={`align-top ${rowBg}`}>
+                      <td className="pl-2 pr-2 text-right text-text-muted select-none tabular-nums w-10">
+                        {lineNo ?? ''}
+                      </td>
+                      <td className={`pl-1 pr-3 whitespace-pre-wrap break-words ${textColor}`}>
+                        <span className="select-none opacity-70">{marker} </span>
+                        {line.content}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )
+    }
+
+    case 'pluginZone': {
+      return (
+        <PluginZone
+          id={node.zone}
+          context={mergeZoneContext(context, node.context)}
+          {...(node.className ? { className: node.className } : {})}
         />
       )
     }

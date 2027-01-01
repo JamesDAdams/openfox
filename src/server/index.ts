@@ -521,6 +521,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       topLevelOnly: TOP_LEVEL_ONLY_TOOLS.has(t.name),
       isMcp: Boolean(t.mcpServer),
       mcpServer: t.mcpServer,
+      ...(t.defaultAgents?.length ? { defaultAgents: t.defaultAgents } : {}),
     }))
     // Plugin tools hidden by a project-scoped gate are still listed, annotated,
     // so the picker can offer them for the project where they are enabled.

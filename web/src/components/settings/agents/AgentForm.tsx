@@ -38,6 +38,7 @@ interface AgentFormProps {
     topLevelOnly?: boolean
     isMcp?: boolean
     mcpServer?: string
+    defaultAgents?: string[]
   }[]
   /** MCP servers (with their tools), listed in the MCP tab even when they expose no tool. */
   mcpServers?: McpServerInfo[]
@@ -449,7 +450,8 @@ export function AgentForm({
                 </div>
               ) : (
                 searchedTools.map((tool) => {
-                  const isSelected = granularTools.has(tool.name)
+                  const autoGranted = Boolean(tool.defaultAgents?.includes(formId))
+                  const isSelected = granularTools.has(tool.name) || autoGranted
                   const hasActions = tool.actions.length > 0
                   const selectedActions = granularTools.get(tool.name) || new Set()
                   const description = tool.description || tool.actions.join(' · ')
@@ -462,6 +464,11 @@ export function AgentForm({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 min-w-0 flex-wrap">
                           <span className="text-sm font-medium text-text-primary font-mono">{tool.name}</span>
+                          {autoGranted && (
+                            <span className="text-xs text-accent-primary shrink-0">
+                              {t({ en: 'auto', fr: 'auto' })}
+                            </span>
+                          )}
                           {tool.estimatedTokens !== undefined && tool.estimatedTokens > 0 && (
                             <span className="text-xs text-text-muted shrink-0">
                               {t(
@@ -532,7 +539,7 @@ export function AgentForm({
                         <Toggle
                           enabled={isSelected}
                           onClick={() => toggleTool(tool.name)}
-                          disabled={isReadOnly}
+                          disabled={isReadOnly || autoGranted}
                           label={tool.name}
                         />
                       </div>

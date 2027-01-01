@@ -331,4 +331,34 @@ describe('Markdown', () => {
       expect(html).toContain('/test')
     })
   })
+
+  describe('provider comment bodies', () => {
+    it('keeps an image inline so a badge and its text share one list line', () => {
+      const content = '- ![Bug](https://sonar.example/bug.svg) 0 Bugs'
+
+      const html = renderToString(<Markdown content={content} />)
+
+      expect(html).toContain('inline-block')
+      expect(html).not.toContain('display:block')
+    })
+
+    it('still renders an unknown language fence as a code block', () => {
+      const content = '```suggestion:-0+0\n  /// Corps de la pop-in.\n  final String message;\n```'
+
+      const html = renderToString(<Markdown content={content} />)
+
+      // The provider plugin renders a `diff` node for these; a markdown body
+      // that reaches the shared renderer keeps showing a plain code block.
+      expect(html).toContain('/// Corps de la pop-in.')
+      expect(html).not.toContain('display:block')
+    })
+
+    it('does not wrap code blocks in a pre', () => {
+      const content = '```dart\nfinal x = 1;\n```'
+
+      const html = renderToString(<Markdown content={content} />)
+
+      expect(html).not.toContain('<pre><div')
+    })
+  })
 })

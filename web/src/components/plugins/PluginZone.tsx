@@ -1,6 +1,14 @@
-import { Component, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Component, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { usePlugins } from '../../hooks/usePlugins'
-import { extractScopedValues, isContributionVisible, type PluginActionContext } from './plugin-ui-utils'
+import {
+  PluginZoneAncestorsContext,
+  extraContextKey,
+  extraContextParams,
+  extractScopedValues,
+  isContributionVisible,
+  mergeZoneContext,
+  type PluginActionContext,
+} from './plugin-ui-utils'
 import { invokePluginRpc } from '../../lib/plugin-actions'
 import { DeclarativeRenderer } from './DeclarativeRenderer'
 import { usePluginUiStore } from '../../stores/pluginUi'
@@ -52,8 +60,64 @@ function contentCacheKey(pluginId: string, method: string, itemId: string, conte
     contextString(context, 'modelId') ?? '',
     contextString(context, 'tabId') ?? '',
     contextString(context, 'projectName') ?? '',
+    extraContextKey(context),
   ]
   return parts.join('\u0000')
+}
+
+/** Ancestor zones of a nested `pluginZone` node, so prewarming recurses the same way. */
+const MAX_CACHE_ENTRIES = 500
+
+function cacheSet(key: string, node: DeclarativeNode): void {
+  contentCache.delete(key)
+  contentCache.set(key, node)
+  // Per-repo entries (repo+branch) are unbounded otherwise: drop the oldest.
+  while (contentCache.size > MAX_CACHE_ENTRIES) {
+    const oldest = contentCache.keys().next().value
+    if (oldest === undefined) break
+    contentCache.delete(oldest)
+  }
+}
+
+/** `{ zone, context }` of every `pluginZone` node in a rendered tree. */
+function nestedZones(
+  node: DeclarativeNode,
+  hostContext: PluginActionContext,
+): Array<{
+  zone: PluginZoneId
+  context: PluginActionContext
+}> {
+  const found: Array<{ zone: PluginZoneId; context: PluginActionContext }> = []
+  const walk = (current: DeclarativeNode): void => {
+    if (current.type === 'pluginZone') {
+      found.push({ zone: current.zone, context: mergeZoneContext(hostContext, current.context) })
+      return
+    }
+    if ('children' in current && Array.isArray(current.children)) {
+      for (const child of current.children) walk(child as DeclarativeNode)
+    }
+  }
+  walk(node)
+  return found
+}
+
+/**
+ * A `pluginZone` node mounts another zone: warm its contentSources from the
+ * node we just resolved, so a nested row does not pop in a round-trip after the
+ * card it lives in paints. Zones already in `ancestors` are skipped — they would
+ * be refused by the render-time recursion guard anyway.
+ */
+function prewarmNestedZones(
+  node: DeclarativeNode,
+  hostContext: PluginActionContext,
+  contributions: { overrides?: PluginUiOverride[]; components?: PluginUiComponent[] },
+  ancestors: string[],
+): void {
+  if (ancestors.length > 3) return
+  for (const nested of nestedZones(node, hostContext)) {
+    if (ancestors.includes(nested.zone)) continue
+    prewarmZoneContent(nested.zone, nested.context, contributions, [...ancestors, nested.zone])
+  }
 }
 
 export function clearContentSourceCache(): void {
@@ -70,6 +134,7 @@ export function prewarmZoneContent(
   zoneId: PluginZoneId,
   context: PluginActionContext,
   contributions: { overrides?: PluginUiOverride[]; components?: PluginUiComponent[] },
+  ancestors: string[] = [],
 ): void {
   const items = [
     ...(contributions.overrides ?? []).filter((o) => o.zone === zoneId),
@@ -90,6 +155,7 @@ export function prewarmZoneContent(
       const v = contextString(context, k)
       if (v) params[k] = v
     }
+    Object.assign(params, extraContextParams(context))
     void invokePluginRpc(item.pluginId, method, params, {
       ...(sessionId ? { sessionId } : {}),
       ...(workdir ? { workdir } : {}),
@@ -97,7 +163,10 @@ export function prewarmZoneContent(
     })
       .then((result) => {
         const node = contentFromResult(result)
-        if (node !== undefined) contentCache.set(key, node)
+        if (node !== undefined) {
+          cacheSet(key, node)
+          prewarmNestedZones(node, context, contributions, [...ancestors, zoneId])
+        }
       })
       .catch(() => undefined)
       .finally(() => prewarmInFlight.delete(key))
@@ -128,7 +197,10 @@ function useContentSource(
   pluginId: string | undefined,
   itemId: string,
   context: PluginActionContext,
+  contributions: { overrides?: PluginUiOverride[]; components?: PluginUiComponent[] },
 ): DeclarativeNode | undefined {
+  const ancestors = useContext(PluginZoneAncestorsContext)
+  const ancestorsKey = ancestors.join('\u0000')
   const method = source?.method
   const refreshMs = source?.refreshMs
   const providerId = contextString(context, 'providerId')
@@ -156,12 +228,12 @@ function useContentSource(
     if (tabId) params['tabId'] = tabId
     if (workdir) params['workdir'] = workdir
     if (projectName) params['projectName'] = projectName
+    Object.assign(params, extraContextParams(context))
 
     // Adopt the cached node for this exact key; if the key has none, clear any
     // stale node from the previous workdir so it never leaks across contexts.
     const cached = contentCache.get(cacheKey)
     setContent(cached)
-
     const load = async () => {
       try {
         const result = await invokePluginRpc(pluginId, method, params, {
@@ -172,8 +244,11 @@ function useContentSource(
         if (cancelled) return
         const node = contentFromResult(result)
         if (node !== undefined) {
-          contentCache.set(cacheKey, node)
+          cacheSet(cacheKey, node)
           setContent(node)
+          // A nested `pluginZone` node will mount a zone of its own: warm it now
+          // so it paints with the card instead of one round-trip later.
+          prewarmNestedZones(node, context, contributions, ancestors)
         }
       } catch {
         // Keep the last rendered content — a failing source must not blank the zone.
@@ -204,6 +279,8 @@ function useContentSource(
     projectId,
     projectName,
     cacheKey,
+    contributions,
+    ancestorsKey,
   ])
 
   return content
@@ -225,11 +302,19 @@ function extractValuesWithSession(
   return values
 }
 
-function DynamicPluginComponent({ comp, context }: { comp: PluginUiComponent; context: PluginActionContext }) {
+function DynamicPluginComponent({
+  comp,
+  context,
+  contributions,
+}: {
+  comp: PluginUiComponent
+  context: PluginActionContext
+  contributions: { overrides?: PluginUiOverride[]; components?: PluginUiComponent[] }
+}) {
   const publishedValues = usePluginUiStore((state) => state.values)
   const pluginId = comp.pluginId ?? 'unknown'
   const values = extractValuesWithSession(publishedValues, pluginId, comp.id, context.sessionId)
-  const sourced = useContentSource(comp.contentSource, comp.pluginId, comp.id, context)
+  const sourced = useContentSource(comp.contentSource, comp.pluginId, comp.id, context, contributions)
   const node: DeclarativeNode = sourced ?? (values['content'] as DeclarativeNode) ?? comp.component
 
   return <DeclarativeRenderer node={node} values={values} context={{ ...context, pluginId: comp.pluginId }} />
@@ -239,15 +324,17 @@ function DynamicPluginOverride({
   override,
   fallback,
   context,
+  contributions,
 }: {
   override: PluginUiOverride
   fallback: ReactNode
   context: PluginActionContext
+  contributions: { overrides?: PluginUiOverride[]; components?: PluginUiComponent[] }
 }) {
   const publishedValues = usePluginUiStore((state) => state.values)
   const pluginId = override.pluginId ?? 'unknown'
   const values = extractValuesWithSession(publishedValues, pluginId, override.id, context.sessionId)
-  const sourced = useContentSource(override.contentSource, override.pluginId, override.id, context)
+  const sourced = useContentSource(override.contentSource, override.pluginId, override.id, context, contributions)
 
   // If the active panel or tab published updated content directly into state under pluginId or override.id, prioritize it
   const node: DeclarativeNode = sourced ?? (values['content'] as DeclarativeNode) ?? override.replacement
@@ -303,6 +390,13 @@ export interface PluginZoneProps {
 
 export function PluginZone({ id, context = {}, children, className }: PluginZoneProps) {
   const { contributions } = usePlugins()
+  const ancestors = useContext(PluginZoneAncestorsContext)
+  // A plugin emitting a `pluginZone` for a zone it contributes to (or two
+  // plugins nesting each other's zones) would recurse forever: a zone already
+  // being rendered higher in the tree is not rendered again.
+  const cyclic = ancestors.includes(id)
+  // Stable identity, so a consumer's effect does not re-run on every render.
+  const descendantZones = useMemo(() => [...ancestors, id], [ancestors, id])
 
   const { beforeComponents, insideComponents, afterComponents, override } = useMemo(() => {
     const rawComponents = contributions.components ?? []
@@ -343,12 +437,18 @@ export function PluginZone({ id, context = {}, children, className }: PluginZone
 
   const renderComponent = (comp: PluginUiComponent) => (
     <PluginErrorBoundary key={`${comp.pluginId ?? 'unknown'}:${comp.id}`}>
-      <DynamicPluginComponent comp={comp} context={context} />
+      <DynamicPluginComponent comp={comp} context={context} contributions={contributions} />
     </PluginErrorBoundary>
   )
 
   // Determine native/replaced content
   let mainContent: ReactNode = children
+
+  if (cyclic) {
+    // Never render a zone inside itself, nor let a nested node re-enter an
+    // ancestor zone: the contributions would recurse until the stack blows.
+    return null
+  }
 
   if (override) {
     if (override.mode === 'hide') {
@@ -356,7 +456,12 @@ export function PluginZone({ id, context = {}, children, className }: PluginZone
     } else if (override.mode === 'replace' && (override.replacement || override.contentSource)) {
       mainContent = (
         <PluginErrorBoundary fallback={children}>
-          <DynamicPluginOverride override={override} fallback={children} context={context} />
+          <DynamicPluginOverride
+            override={override}
+            fallback={children}
+            context={context}
+            contributions={contributions}
+          />
         </PluginErrorBoundary>
       )
     }
@@ -368,11 +473,13 @@ export function PluginZone({ id, context = {}, children, className }: PluginZone
   if (!hasAnyContent) return null
 
   return (
-    <div className={className} data-plugin-zone={id}>
-      {beforeComponents.map(renderComponent)}
-      {mainContent}
-      {insideComponents.map(renderComponent)}
-      {afterComponents.map(renderComponent)}
-    </div>
+    <PluginZoneAncestorsContext.Provider value={descendantZones}>
+      <div className={className} data-plugin-zone={id}>
+        {beforeComponents.map(renderComponent)}
+        {mainContent}
+        {insideComponents.map(renderComponent)}
+        {afterComponents.map(renderComponent)}
+      </div>
+    </PluginZoneAncestorsContext.Provider>
   )
 }

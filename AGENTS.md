@@ -248,7 +248,34 @@ be a Git repository.
 **Zone content cache:** `contentSource` RPC results in `web/src/components/plugins/PluginZone.tsx`
 are cached by plugin+method+item+zone context so a remounted zone (collapsed/edge-peek sidebar)
 paints its cards on first render; `usePrewarmZoneContent` warms `session.sidebar.*` zones while
-the sidebar is collapsed. Call `clearContentSourceCache()` in tests.
+the sidebar is collapsed. Call `clearContentSourceCache()` in tests. The zone context is also
+forwarded to the RPC: the host keys (`sessionId`, `workdir`, `projectId`, `providerId`, `modelId`,
+`tabId`, `projectName`) plus every other string key (e.g. `repoPath`, `branch` from a nested
+zone) — see `extraContextParams`.
+
+**Nested zones in plugin trees:** a declarative `{ type: 'pluginZone', zone, context?, className? }`
+node mounts a `PluginZone` with `mergeZoneContext(context, node.context)` — host keys (`sessionId`,
+`workdir`, `projectId`, `HOST_CONTEXT_KEYS`) win, so a plugin node can never spoof the RPC scope.
+So a plugin can give other plugins an injection point inside its own nodes. `PluginZone` guards
+recursion through `PluginZoneAncestorsContext`: a zone already rendered higher in the tree is
+skipped (and not prewarmed). A nested zone's contentSource is prewarmed right after the node that
+declares it resolves (`prewarmNestedZones`), so the nested row paints with the card it lives in;
+`contentCache` is bounded (`MAX_CACHE_ENTRIES`) because per-repo keys are otherwise unbounded.
+`pluginZone` is the seam used by the two branch zones: `session.sidebar.git.branch.row` **inside** the
+branch row (left of the branch name, on a single horizontally scrollable line) and
+`session.sidebar.git.branch` under the branch row. The multi-repo plugin emits both per repo card, and
+the core `WorkspaceBranchSection` mounts both in single-project mode (neither in the header popover:
+`showBranchZone={false}`). The branch name itself is clickable and opens the branch modal. Adding a
+per-repo/per-slot widget = contribute a component to that zone — never patch the multi-repo card or
+the branch section for one plugin.
+
+**Plugin CSS classes:** a declarative node styles itself with `className`, but plugins live outside
+`web/src` (installed copies in the config dir) and Tailwind only scans the `content` globs in
+`web/tailwind.config.ts`. A class only a plugin uses is therefore **missing from the emitted CSS**
+and the node renders unstyled. Any such class must be added to the config's `safelist`
+(`web/src/tailwind-safelist.test.ts` pins the current entries). Prefer classes the core already
+uses (`flex-1`, `min-w-0`, `shrink-0`, `w-56`, `w-48`, `max-w-[240px]`) or add one to the safelist —
+never assume a Tailwind class works just because it appears in a plugin's `className`.
 
 **Live plugin panels:** a declarative `PluginUiPanel` is fetched once on open (`initPanel`, or skipped when
 the opening action already returned `content`). A panel that must keep changing while it stays open

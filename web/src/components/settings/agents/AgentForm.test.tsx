@@ -167,4 +167,35 @@ describe('AgentForm Tools tab', () => {
     expect(screen.getByText('write_file')).toBeTruthy()
     expect(screen.queryByText('read_file')).toBeNull()
   })
+
+  it('shows plugin tools granted through defaultAgents as on and locked', async () => {
+    const user = userEvent.setup()
+    const { onToolsChange } = renderForm({
+      formId: 'builder',
+      availableTools: [
+        { name: 'read_file', actions: [] },
+        { name: 'git_mr_status', description: 'MR status', actions: [], defaultAgents: ['builder'] },
+      ],
+    })
+
+    await user.click(screen.getByRole('tab', { name: /Tools|Outils/i }))
+    const autoToggle = screen.getByRole('switch', { name: 'git_mr_status' })
+    expect(autoToggle.getAttribute('aria-checked')).toBe('true')
+    expect(autoToggle.className).toContain('cursor-not-allowed')
+    expect(screen.getByText(/auto/i)).toBeTruthy()
+
+    await user.click(autoToggle)
+    expect(onToolsChange).not.toHaveBeenCalled()
+  })
+
+  it('keeps a defaultAgents tool off for an agent it does not target', async () => {
+    const user = userEvent.setup()
+    renderForm({
+      formId: 'custom',
+      availableTools: [{ name: 'git_mr_status', actions: [], defaultAgents: ['builder'] }],
+    })
+
+    await user.click(screen.getByRole('tab', { name: /Tools|Outils/i }))
+    expect(screen.getByRole('switch', { name: 'git_mr_status' }).getAttribute('aria-checked')).toBe('false')
+  })
 })

@@ -77,14 +77,15 @@ beforeEach(() => {
 })
 
 describe('SessionSidebar — git repo guards', () => {
-  it('[AUTOMATED] shows workspace and branch Edit buttons when project is a git repository', () => {
+  it('[AUTOMATED] shows the workspace Edit button and a clickable branch name when project is a git repository', () => {
     mockUseGitStatus.mockReturnValue({ branch: 'main', diff: { files: [], loading: false, error: null } })
 
     const html = renderToStaticMarkup(<SessionSidebar />)
 
+    // only the workspace row keeps an Edit button: the branch name itself switches branch
     expect(html).toContain('Edit')
-    const editCount = (html.match(/Edit/g) ?? []).length
-    expect(editCount).toBe(2)
+    expect((html.match(/Edit/g) ?? []).length).toBe(1)
+    expect(html).toContain('title="Switch branch"')
   })
 
   it('[AUTOMATED] hides Edit buttons when project is not a git repository', () => {

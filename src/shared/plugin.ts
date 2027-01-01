@@ -56,6 +56,8 @@ export type PluginZoneId =
   | 'composer.toolbar'
   | 'composer.actions'
   | 'session.sidebar.git'
+  | 'session.sidebar.git.branch'
+  | 'session.sidebar.git.branch.row'
   | 'session.sidebar.devserver'
   | 'session.footer'
   | 'settings.sidebar'
@@ -70,6 +72,14 @@ export type PluginZoneId =
   | (string & {})
 
 export type PluginBadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
+
+/** One row of a `diff` node: a line and its number in the gutter. */
+export interface PluginDiffRow {
+  type: 'added' | 'removed' | 'unchanged'
+  content: string
+  /** Line number shown in the gutter (new-file numbering). */
+  line?: number
+}
 
 export type PluginActivation =
   | { kind: 'rpc'; method: string; params?: Record<string, unknown> }
@@ -162,14 +172,73 @@ export type DeclarativeNode =
       action?: PluginActivation
     }
   | { type: 'keyValue'; items: { key: LocalizedString; value: string }[] }
+  | {
+      /**
+       * Rendered markdown (GFM): headings, lists, code blocks, links, tables.
+       * Used for provider comment bodies (GitLab/GitHub render them as
+       * markdown) so they are not shown as raw `**`, backticks and `![]()`.
+       */
+      type: 'markdown'
+      text: string
+      muted?: boolean
+      className?: string
+    }
   | { type: 'table'; columns: LocalizedString[]; rows: string[][] }
   | { type: 'progress'; label: LocalizedString; value: number; max: number; tone?: PluginBadgeTone }
-  | { type: 'badge'; label: LocalizedString; tone?: PluginBadgeTone; color?: string; className?: string }
+  | {
+      type: 'badge'
+      label: LocalizedString
+      tone?: PluginBadgeTone
+      color?: string
+      /** Tooltip — e.g. why a merge-request badge reads "blocked". */
+      title?: LocalizedString
+      className?: string
+    }
+  | {
+      /**
+       * A remote image (e.g. an avatar). Only http(s) URLs are rendered; an
+       * image that fails to load shows `alt` in a round placeholder.
+       */
+      type: 'image'
+      src: string
+      alt?: string
+      /** Rendered as a small circle, for avatars. */
+      avatar?: boolean
+      title?: LocalizedString
+      className?: string
+      onActivate?: PluginActivation
+    }
+  | {
+      /**
+       * Monospace log block: line numbers gutter + ANSI colors, scrollable.
+       * Used for job logs so they look like the provider's own log viewer.
+       */
+      type: 'log'
+      text: string
+      /** Number of the first visible line (the log tail starts part-way). */
+      firstLine?: number
+      maxHeight?: string
+      className?: string
+    }
+  | {
+      /**
+       * Unified diff block, like a provider's diff view: a line-number gutter
+       * plus `-`/`+` rows. Used for provider code suggestions, which show the
+       * replaced lines in red and the suggested lines in green.
+       */
+      type: 'diff'
+      lines: PluginDiffRow[]
+      /** Header bar inside the block, e.g. "Suggested change". */
+      title?: LocalizedString
+      className?: string
+    }
   | {
       type: 'button'
       label: LocalizedString
       title?: LocalizedString
       variant?: 'default' | 'primary' | 'danger' | 'success' | 'ghost' | 'pill' | 'link'
+      /** Tints a `pill` button (defaults to `neutral`); ignored by the other variants. */
+      tone?: PluginBadgeTone
       icon?: string
       disabled?: boolean
       className?: string
@@ -254,6 +323,18 @@ export type DeclarativeNode =
       url: string
       height?: string | number
       width?: string | number
+    }
+  | {
+      /**
+       * Renders a plugin zone in place, so a plugin-provided node tree can host
+       * other plugins' contributions (e.g. a per-repo row in a repo card).
+       * The zone context is the context of the node rendering this one, merged
+       * with `context`.
+       */
+      type: 'pluginZone'
+      zone: PluginZoneId
+      context?: Record<string, string>
+      className?: string
     }
 
 /**

@@ -8,6 +8,11 @@ const __dirname = path.dirname(__filename)
 
 export default {
   content: [path.join(__dirname, 'index.html'), path.join(__dirname, 'src', '**', '*.{js,ts,jsx,tsx}')],
+  // Plugins live outside this repo (installed copies in the config dir) and are
+  // never scanned by the `content` globs, yet their declarative nodes style
+  // themselves with Tailwind classes. Any class only a plugin uses must be
+  // listed here, or the emitted CSS lacks it and the node renders unstyled.
+  safelist: ['w-64', 'min-w-[136px]', 'max-w-[220px]'],
   darkMode: 'class',
   theme: {
     extend: {

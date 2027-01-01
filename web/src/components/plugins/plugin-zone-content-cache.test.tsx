@@ -117,4 +117,147 @@ describe('PluginZone contentSource cache', () => {
     expect(screen.getByText('First')).toBeDefined()
     cleanup()
   })
+
+  it('keys the cache per extra context value, so two repos do not share an entry', async () => {
+    contributionsRef.current = {
+      ...contributionsRef.current,
+      components: [
+        {
+          id: 'branch-pipeline',
+          pluginId: 'pipelines',
+          zone: 'session.sidebar.git.branch',
+          contentSource: { kind: 'rpc', method: 'getBranchPipelineUi' },
+          component: { type: 'text', text: { en: '', fr: '' } },
+        },
+      ],
+    }
+    invokePluginRpc.mockImplementation(async (_plugin: string, _method: string, params: Record<string, unknown>) => ({
+      content: { type: 'text', text: { en: `pipeline of ${String(params['repoPath'])}`, fr: '' } },
+    }))
+
+    const shared = { workdir: '/ws', sessionId: 's1', branch: 'main' }
+    const first = render(
+      <PluginZone
+        id="session.sidebar.git.branch"
+        context={{ ...shared, repoPath: '/ws/backend', repoName: 'backend' }}
+      />,
+    )
+    await waitFor(() => expect(screen.getByText('pipeline of /ws/backend')).toBeDefined())
+    first.unmount()
+
+    // Same host context, different repo: must NOT reuse the backend entry.
+    const second = render(
+      <PluginZone
+        id="session.sidebar.git.branch"
+        context={{ ...shared, repoPath: '/ws/frontend', repoName: 'frontend' }}
+      />,
+    )
+    await waitFor(() => expect(screen.getByText('pipeline of /ws/frontend')).toBeDefined())
+    expect(invokePluginRpc).toHaveBeenCalledTimes(2)
+    const paramSets = invokePluginRpc.mock.calls.map((call) => call[2])
+    expect(paramSets).toEqual([
+      expect.objectContaining({ repoPath: '/ws/backend', branch: 'main' }),
+      expect.objectContaining({ repoPath: '/ws/frontend', branch: 'main' }),
+    ])
+    second.unmount()
+  })
+
+  it('forwards extra context values when prewarming ahead of mount', async () => {
+    contributionsRef.current = {
+      ...contributionsRef.current,
+      components: [
+        {
+          id: 'branch-pipeline',
+          pluginId: 'pipelines',
+          zone: 'session.sidebar.git.branch',
+          contentSource: { kind: 'rpc', method: 'getBranchPipelineUi' },
+          component: { type: 'text', text: { en: '', fr: '' } },
+        },
+      ],
+    }
+    invokePluginRpc.mockImplementation(async (_plugin: string, _method: string, params: Record<string, unknown>) => ({
+      content: { type: 'text', text: { en: `warm ${String(params['repoPath'])}`, fr: '' } },
+    }))
+
+    function Harness({ context }: { context: Record<string, unknown> }) {
+      usePrewarmZoneContent(['session.sidebar.git.branch'], context, contributionsRef.current)
+      return null
+    }
+
+    const prewarm = render(
+      <Harness context={{ workdir: '/ws', sessionId: 's1', repoPath: '/ws/backend', branch: 'main' }} />,
+    )
+    await waitFor(() => expect(invokePluginRpc).toHaveBeenCalled())
+    expect(invokePluginRpc.mock.calls[0]?.[2]).toMatchObject({ repoPath: '/ws/backend', branch: 'main' })
+    prewarm.unmount()
+
+    // First paint reads the prewarmed entry for this exact repo.
+    invokePluginRpc.mockImplementation(() => new Promise(() => {}))
+    render(
+      <PluginZone
+        id="session.sidebar.git.branch"
+        context={{ workdir: '/ws', sessionId: 's1', repoPath: '/ws/backend', branch: 'main' }}
+      />,
+    )
+    expect(screen.getByText('warm /ws/backend')).toBeDefined()
+  })
+
+  it('stops a nested pluginZone that re-enters a zone already being rendered', async () => {
+    contributionsRef.current = {
+      ...contributionsRef.current,
+      components: [
+        {
+          id: 'self-nesting',
+          pluginId: 'loop',
+          zone: 'session.sidebar.git.branch',
+          contentSource: { kind: 'rpc', method: 'getLoopUi' },
+          component: { type: 'text', text: { en: '', fr: '' } },
+        },
+      ],
+    }
+    invokePluginRpc.mockResolvedValue({
+      content: { type: 'pluginZone', zone: 'session.sidebar.git.branch', context: { repoPath: '/ws/a' } },
+    })
+
+    const { container } = render(
+      <PluginZone id="session.sidebar.git.branch" context={{ workdir: '/ws', sessionId: 's1' }} />,
+    )
+    await waitFor(() => expect(invokePluginRpc).toHaveBeenCalled())
+    // The nested zone is the same zone: it is not rendered again, so the RPC is
+    // not called a second time and only the outer wrapper exists.
+    expect(invokePluginRpc).toHaveBeenCalledTimes(1)
+    expect(container.querySelectorAll('[data-plugin-zone]')).toHaveLength(1)
+  })
+
+  it('does not let a pluginZone node override the host context keys', async () => {
+    contributionsRef.current = {
+      ...contributionsRef.current,
+      components: [
+        {
+          id: 'branch-pipeline',
+          pluginId: 'pipelines',
+          zone: 'session.sidebar.git.branch',
+          contentSource: { kind: 'rpc', method: 'getBranchPipelineUi' },
+          component: { type: 'text', text: { en: '', fr: '' } },
+        },
+      ],
+    }
+    invokePluginRpc.mockResolvedValue({ content: { type: 'text', text: { en: 'row', fr: 'row' } } })
+
+    const { DeclarativeRenderer } = await import('./DeclarativeRenderer')
+    render(
+      <DeclarativeRenderer
+        node={{
+          type: 'pluginZone',
+          zone: 'session.sidebar.git.branch',
+          context: { sessionId: 'spoofed', workdir: '/spoofed', projectId: 'spoofed', repoPath: '/ws/app' },
+        }}
+        context={{ sessionId: 's1', workdir: '/ws', projectId: 'p1' }}
+      />,
+    )
+
+    await waitFor(() => expect(invokePluginRpc).toHaveBeenCalled())
+    expect(invokePluginRpc.mock.calls[0]?.[2]).toMatchObject({ workdir: '/ws', repoPath: '/ws/app' })
+    expect(invokePluginRpc.mock.calls[0]?.[3]).toEqual({ sessionId: 's1', workdir: '/ws', projectId: 'p1' })
+  })
 })

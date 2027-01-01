@@ -1,4 +1,4 @@
-import { useEffect, type ComponentType } from 'react'
+import { createContext, useEffect, type ComponentType } from 'react'
 import * as iconsModule from '../shared/icons'
 import { invokePluginRpc, type PluginListData } from '../../lib/plugin-actions'
 import { resolvePluginIframeUrl, resolveSandboxAttribute } from '../../lib/plugin-iframe'
@@ -22,6 +22,65 @@ export type PluginActionContext = {
   tab?: string
   [key: string]: unknown
 }
+
+/** Keys the host owns and forwards to contentSource RPCs under their own name. */
+const HOST_CONTEXT_KEYS = new Set([
+  'sessionId',
+  'workdir',
+  'projectId',
+  'providerId',
+  'modelId',
+  'tabId',
+  'projectName',
+  'pluginId',
+  'contributionId',
+  'messageId',
+  'fieldId',
+  'value',
+])
+
+/**
+ * Context values a zone receives beyond the host's own keys (e.g. the `repoPath`
+ * and `branch` a plugin node passes to a nested zone). They travel to the
+ * contentSource RPC verbatim so the plugin can render per-context content.
+ */
+export function extraContextParams(context: PluginActionContext): Record<string, string> {
+  const params: Record<string, string> = {}
+  for (const [key, value] of Object.entries(context)) {
+    if (HOST_CONTEXT_KEYS.has(key)) continue
+    if (typeof value === 'string' && value) params[key] = value
+    else if (typeof value === 'number' || typeof value === 'boolean') params[key] = String(value)
+  }
+  return params
+}
+
+/** Stable string identity of the extra context, part of the content cache key. */
+export function extraContextKey(context: PluginActionContext): string {
+  return Object.entries(extraContextParams(context))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${key}=${value}`)
+    .join('&')
+}
+
+/**
+ * Merge a plugin-supplied zone context under the host context: host keys
+ * (`sessionId`, `workdir`, `projectId`, …) win, so a plugin node can add
+ * `repoPath`/`branch` but can never spoof the scope the RPC is called with.
+ */
+export function mergeZoneContext(
+  hostContext: PluginActionContext,
+  nodeContext: Record<string, string> | undefined,
+): PluginActionContext {
+  const merged: PluginActionContext = { ...hostContext }
+  for (const [key, value] of Object.entries(nodeContext ?? {})) {
+    if (HOST_CONTEXT_KEYS.has(key)) continue
+    merged[key] = value
+  }
+  return merged
+}
+
+/** Ancestor zones of the zone being rendered, to stop `pluginZone` recursion. */
+export const PluginZoneAncestorsContext = createContext<string[]>([])
 
 const ICON_EXPORTS: Record<string, string> = {
   bell: 'BellIcon',

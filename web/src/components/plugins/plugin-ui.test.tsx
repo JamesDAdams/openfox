@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event'
 import { PluginSlot } from './PluginSlot'
 import { PluginBadges } from './PluginBadges'
 import { PluginPanelHost } from './PluginPanelHost'
-import { PluginZone } from './PluginZone'
+import { PluginZone, clearContentSourceCache } from './PluginZone'
 import { DeclarativeRenderer } from './DeclarativeRenderer'
 import { activatePluginAction, applyPanelContent } from './plugin-ui-utils'
 import { usePluginUiStore } from '../../stores/pluginUi'
@@ -40,6 +40,14 @@ const refreshItemResources = vi.fn()
 vi.mock('../../lib/resources', () => ({
   providersResource: { refresh: vi.fn() },
   refreshItemResources: (kinds: string[]) => refreshItemResources(kinds),
+}))
+
+// The markdown node delegates to the shared Markdown renderer, which pulls in
+// the settings/highlighter stack: stand in for it and assert what it receives.
+vi.mock('../shared/Markdown', () => ({
+  Markdown: ({ content, muted }: { content: string; muted?: boolean }) => (
+    <div data-markdown={content} data-muted={muted ? 'true' : 'false'} />
+  ),
 }))
 
 const openSettings = vi.fn()
@@ -1796,5 +1804,170 @@ describe('activatePluginAction', () => {
 describe('EMPTY_PLUGIN_CONTRIBUTIONS', () => {
   it('is all zeros', () => {
     expect(Object.values(EMPTY_PLUGIN_CONTRIBUTIONS).every((value) => value === 0)).toBe(true)
+  })
+})
+
+describe('pluginZone declarative node', () => {
+  beforeEach(() => {
+    invokePluginRpc.mockReset()
+    clearContentSourceCache()
+    contributionsRef.current = {
+      ...contributionsRef.current,
+      components: [
+        {
+          id: 'branch-pipeline',
+          pluginId: 'pipelines',
+          zone: 'session.sidebar.git.branch',
+          contentSource: { kind: 'rpc', method: 'getBranchPipelineUi' },
+          component: { type: 'text', text: { en: '', fr: '' } },
+        },
+      ],
+    }
+  })
+
+  it('mounts the nested zone with the node context merged over the host context', async () => {
+    invokePluginRpc.mockResolvedValue({
+      content: { type: 'text', text: { en: 'MR !12 · success', fr: 'MR !12 · success' } },
+    })
+
+    render(
+      <DeclarativeRenderer
+        node={{
+          type: 'pluginZone',
+          zone: 'session.sidebar.git.branch',
+          context: { repoName: 'app', repoPath: '/ws/app', branch: 'feature/x' },
+        }}
+        context={{ workdir: '/ws', sessionId: 's1' }}
+      />,
+    )
+
+    await waitFor(() => expect(screen.getByText('MR !12 · success')).toBeDefined())
+    expect(invokePluginRpc).toHaveBeenCalledWith(
+      'pipelines',
+      'getBranchPipelineUi',
+      { contributionId: 'branch-pipeline', workdir: '/ws', repoPath: '/ws/app', branch: 'feature/x', repoName: 'app' },
+      { sessionId: 's1', workdir: '/ws' },
+    )
+  })
+
+  it('renders no visible content when the nested zone contribution returns an empty node', async () => {
+    invokePluginRpc.mockResolvedValue({ content: { type: 'stack', direction: 'row', children: [] } })
+    const { container } = render(
+      <DeclarativeRenderer
+        node={{ type: 'pluginZone', zone: 'session.sidebar.git.branch', className: 'empty:hidden' }}
+        context={{}}
+      />,
+    )
+    await waitFor(() => expect(invokePluginRpc).toHaveBeenCalled())
+    expect(container.textContent).toBe('')
+    expect(container.querySelector('[data-plugin-zone]')?.className).toContain('empty:hidden')
+  })
+
+  it('colors a pill button by its tone so job status is visible, not only in the title', () => {
+    const pill = (tone: 'success' | 'danger' | 'neutral') => (
+      <DeclarativeRenderer
+        node={{ type: 'button', label: { en: 'build', fr: 'build' }, variant: 'pill', tone }}
+        context={{ pluginId: 'demo' }}
+      />
+    )
+    const { container: success } = render(pill('success'))
+    const { container: danger } = render(pill('danger'))
+    const { container: neutral } = render(pill('neutral'))
+
+    const pillClass = (container: HTMLElement) => container.querySelector('button')?.className ?? ''
+    expect(pillClass(success)).toContain('accent-success')
+    expect(pillClass(danger)).toContain('accent-error')
+    expect(pillClass(neutral)).toContain('text-text-muted')
+    expect(pillClass(success)).toContain('rounded-full')
+    expect(pillClass(success)).not.toBe(pillClass(danger))
+  })
+})
+
+describe('log, image and badge title declarative nodes', () => {
+  it('renders a diff node with a line-number gutter, -/+ markers and red/green rows', () => {
+    const { container } = render(
+      <DeclarativeRenderer
+        node={{
+          type: 'diff',
+          title: { en: 'Suggested change', fr: 'Modification suggérée' },
+          lines: [
+            { type: 'removed', content: 'final String message;', line: 25 },
+            { type: 'added', content: '/// Corps de la pop-in.', line: 25 },
+            { type: 'added', content: 'final String message;', line: 26 },
+          ],
+        }}
+        context={{ pluginId: 'demo' }}
+      />,
+    )
+    expect(container.textContent).toContain('Suggested change')
+    const rows = container.querySelectorAll('tbody tr')
+    expect(rows).toHaveLength(3)
+    expect(rows[0]?.className).toContain('diff-removed-bg')
+    expect(rows[0]?.textContent).toContain('25')
+    expect(rows[0]?.textContent).toContain('final String message;')
+    expect(rows[1]?.className).toContain('diff-added-bg')
+    expect(rows[1]?.textContent).toContain('/// Corps de la pop-in.')
+    expect(rows[2]?.textContent).toContain('26')
+  })
+
+  it('renders a log with line numbers starting at firstLine and ANSI colors', () => {
+    const { container } = render(
+      <DeclarativeRenderer
+        node={{ type: 'log', text: '\u001b[32mok\u001b[0m\nsecond', firstLine: 1001 }}
+        context={{ pluginId: 'demo' }}
+      />,
+    )
+    const rows = container.querySelectorAll('tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]?.querySelector('td')?.textContent).toBe('1001')
+    expect(rows[1]?.querySelector('td')?.textContent).toBe('1002')
+    // ANSI green is turned into the accent-success class on the text cell
+    expect(rows[0]?.querySelectorAll('td')[1]?.innerHTML).toContain('accent-success')
+  })
+
+  it('renders an avatar image and falls back to initials when it cannot load', () => {
+    const { container } = render(
+      <DeclarativeRenderer
+        node={{ type: 'image', src: 'https://gl/av/alice.png', alt: 'Alice', avatar: true }}
+        context={{ pluginId: 'demo' }}
+      />,
+    )
+    const img = container.querySelector('img')
+    expect(img?.getAttribute('src')).toBe('https://gl/av/alice.png')
+    expect(img?.className).toContain('rounded-full')
+
+    // a non-http src is never loaded, the initials placeholder is shown instead
+    const second = render(
+      <DeclarativeRenderer node={{ type: 'image', src: '/api/plugins/x/assets/a.png', alt: 'Bob' }} context={{}} />,
+    )
+    expect(second.container.querySelector('img')).toBeNull()
+    expect(second.container.textContent).toBe('BO')
+  })
+
+  it('renders a markdown node through the shared markdown renderer', () => {
+    const { container } = render(
+      <DeclarativeRenderer
+        node={{ type: 'markdown', text: '**NIT** — `title` missing\n\n- one' }}
+        context={{ pluginId: 'demo' }}
+      />,
+    )
+    const host = container.querySelector('[data-markdown]')
+    expect(host?.getAttribute('data-markdown')).toBe('**NIT** — `title` missing\n\n- one')
+    expect(host?.getAttribute('data-muted')).toBe('false')
+  })
+
+  it('renders a badge title as its tooltip', () => {
+    const { container } = render(
+      <DeclarativeRenderer
+        node={{
+          type: 'badge',
+          label: { en: 'blocked', fr: 'bloquée' },
+          tone: 'danger',
+          title: { en: 'Unresolved discussions', fr: 'Discussions non résolues' },
+        }}
+        context={{}}
+      />,
+    )
+    expect(container.querySelector('span')?.getAttribute('title')).toBe('Unresolved discussions')
   })
 })

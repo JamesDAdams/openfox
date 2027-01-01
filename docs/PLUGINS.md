@@ -188,6 +188,12 @@ registry.registerTool({
   which keeps them hidden from the agent's prompt and tool registry when the
   providing plugin is absent, and stops them from counting as an explicit MCP
   tool choice that would restrict the agent to a specific list.
+- Add `defaultAgents: ['builder']` to grant the tool to those agents automatically
+  while the plugin is enabled (no `.agent.md` copy, no `allowedTools` edit). The
+  tool is only available while the plugin is enabled and its `available()` gate
+  returns true; `__mcp_none__` still opts an agent out. `GET /api/tools` reports
+  the list as `defaultAgents`, and the agent editor shows such a tool as on and
+  locked with an `auto` badge, so it is visible without being ticked.
 - `context` is `{ sessionId, workdir, projectId?, signal? }`.
 - Return `{ success, output?, error? }`; thrown errors become failed tool results.
 - Return `metadata` to render a plugin-specific panel inline in the chat. The host
@@ -605,14 +611,25 @@ registry.registerUiOverride({
 registration time: the host calls the RPC when the contribution mounts and, when
 `refreshMs` is set, again on that interval while it stays mounted (cancelled on
 unmount). The RPC receives the zone context as params (`providerId`, `modelId`,
-`tabId`, `contributionId`) plus `sessionId`/`workdir`/`projectId`, and returns
+`tabId`, `contributionId`) plus `sessionId`/`workdir`/`projectId` and every extra
+string key the zone carries (e.g. `repoPath`, `branch`), and returns
 `{ content: DeclarativeNode }` or `{ nodes: DeclarativeNode[] }`. Source content
 wins over `component`/`replacement`; a failing call keeps the last rendered
 content, so the static declaration is only ever the fallback.
 
-**Common UI Zones:** `header.brand`, `header.nav`, `header.actions`, `sidebar.header`, `sidebar.sessions_list`, `session.sidebar.git`, `session.sidebar.devserver`, `session.footer`, `composer.top`, `composer.actions`, `modal.footer`, `stats.modal`.
+**Common UI Zones:** `header.brand`, `header.nav`, `header.actions`, `sidebar.header`, `sidebar.sessions_list`, `session.sidebar.git`, `session.sidebar.git.branch`, `session.sidebar.git.branch.row`, `session.sidebar.devserver`, `session.footer`, `composer.top`, `composer.actions`, `modal.footer`, `stats.modal`.
 
-**Declarative node types:** `text`, `keyValue`, `table`, `progress`, `badge`, `button`, `toggle`, `stack`, `card`, `callout`, `icon`, `details`, `input`, `select`, `iframe`, `divider`. String values may contain `{{key}}` placeholders filled from values you publish with `context.publish(panelId, key, value)`; published state arrives over WebSocket (`plugin.ui_state`) and re-renders the open panel.
+`session.sidebar.git.branch` mounts **under the branch row of every repository card** (multi-repo) and under the branch row in the sidebar for single-project mode (the compact header popover omits it). `session.sidebar.git.branch.row` is the same seam **inside the branch row itself, left of the branch name** — a single horizontally scrollable line, so a chip rendered there (merge-request number, avatars) never pushes the branch name off the card. Both zones get the same context shape: `branch`, `workspaceName`, `repoName`, `repoPath` (plus `workdir`, `sessionId`, `projectId`), and both are emitted by the same two places (the core `WorkspaceBranchSection` and the multi-repo card). Every non-host key of a zone context is forwarded verbatim as a param of the `contentSource` RPC, so a renderer for this zone can look up the right repo without re-reading the config. Either zone is empty when no plugin contributes to it.
+
+**Declarative node types:** `text`, `markdown`, `keyValue`, `table`, `progress`, `badge`, `button`, `toggle`, `stack`, `card`, `callout`, `icon`, `image`, `log`, `diff`, `details`, `input`, `select`, `iframe`, `pluginZone`, `divider`. String values may contain `{{key}}` placeholders filled from values you publish with `context.publish(panelId, key, value)`; published state arrives over WebSocket (`plugin.ui_state`) and re-renders the open panel. A `button` with `variant: 'pill'` takes an optional `tone` (`neutral`, `info`, `success`, `warning`, `danger`, default `neutral`, same palette as a `badge`) to tint it, e.g. one pill per pipeline job.
+
+`markdown` (`{ type: 'markdown', text, muted?, className? }`) renders a GFM body through the shared `Markdown` renderer (headings, lists, code blocks, tables, links, inline images) — use it for provider comment bodies instead of `text`, which would show raw `**`/backticks.
+
+`diff` (`{ type: 'diff', lines, title?, className? }`) renders a unified diff block like a provider's diff view: a line-number gutter plus `+`/`-` rows (`lines: { type: 'added' | 'removed' | 'unchanged', content, line? }[].`) on red/green backgrounds, with an optional `title` bar. Use it for provider code suggestions — a GitLab ` ```suggestion ` fence must be shown as a real diff (the replaced lines read from the merge request diff in red, the replacement in green), not as a code block.
+
+**`className` on a node:** it is applied verbatim, so it only works for Tailwind classes present in the emitted CSS. Plugins are installed outside `web/src`, which is the only tree Tailwind scans: a class only a plugin uses is **missing** unless it is in the `web/tailwind.config.ts` `safelist`. Prefer classes the core already uses (`flex-1`, `min-w-0`, `shrink-0`, `w-56`, `w-48`, `max-w-[240px]`, `text-xs`), and add a genuinely new one to the safelist (a core change). `image` (`{ type: 'image', src, alt?, avatar?, title?, onActivate? }`) renders a remote image — only `http(s)` URLs are loaded, an avatar that fails (or a non-http `src`) shows the initials in a round placeholder. `log` (`{ type: 'log', text, firstLine?, maxHeight? }`) renders a monospace log with a line-number gutter (starting at `firstLine`, for a truncated tail) and ANSI colors interpreted. `text` and `badge` accept a `title` tooltip, e.g. to explain on hover why a merge-request number is red (failed job, unresolved discussions, rebase needed).
+
+`pluginZone` (`{ type: 'pluginZone', zone, context?, className? }`) lets a plugin-declared tree host another plugin's zone: it mounts a `PluginZone` with `zone` and the node context merged **under** the surrounding context (host keys such as `sessionId`/`workdir`/`projectId` win, so a node cannot spoof the RPC scope). A zone already being rendered higher in the tree is skipped, which stops a plugin from recursing by emitting its own zone. Renderers must treat it as an ordinary node — nothing is registered at build time.
 
 **Panel Lifecycle Hooks:**
 

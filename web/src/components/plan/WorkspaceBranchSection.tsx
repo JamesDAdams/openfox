@@ -7,6 +7,7 @@ import { DiffViewer } from './DiffViewer'
 import { WorkspaceModal } from './WorkspaceModal'
 import { BranchModal } from './BranchModal'
 import { buildWorkspaceUrl } from '../../lib/editor-link'
+import { PluginZone } from '../plugins/PluginZone'
 
 interface WorkspaceBranchSectionProps {
   workspaceName: string
@@ -17,6 +18,13 @@ interface WorkspaceBranchSectionProps {
   projectId: string
   onEditWorkspace?: () => void
   onEditBranch?: () => void
+  /**
+   * Mount the per-repo plugin zones (`session.sidebar.git.branch.row` on the
+   * branch row, `session.sidebar.git.branch` under it). Only the sidebar does;
+   * the compact header popover omits them so a plugin widget is not duplicated
+   * in a 320px popover.
+   */
+  showBranchZone?: boolean
 }
 
 export function WorkspaceBranchSection({
@@ -28,6 +36,7 @@ export function WorkspaceBranchSection({
   projectId,
   onEditWorkspace,
   onEditBranch,
+  showBranchZone = true,
 }: WorkspaceBranchSectionProps) {
   const t = useT()
   const vscodeRemotePrefix = useSetting(SETTINGS_KEYS.VSCODE_REMOTE_PREFIX).value
@@ -68,19 +77,47 @@ export function WorkspaceBranchSection({
           </button>
         </div>
         <div className="h-px bg-border" />
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex items-center gap-2 text-sm min-w-0 overflow-x-auto scrollbar-hidden">
           <BranchIcon />
-          <span className="truncate text-text-secondary">{branch}</span>
+          {showBranchZone && (
+            <PluginZone
+              id="session.sidebar.git.branch.row"
+              className="empty:hidden shrink-0 flex items-center"
+              context={{
+                workspaceName,
+                repoName: workspaceName,
+                branch,
+                ...(workdir ? { workdir, repoPath: workdir } : {}),
+                sessionId,
+                projectId,
+              }}
+            />
+          )}
           <button
             onClick={() => {
               if (onEditBranch) onEditBranch()
               else setShowBranchModal(true)
             }}
-            className="ml-auto px-2 py-0.5 text-xs rounded bg-bg-tertiary text-text-secondary hover:bg-bg-secondary transition-colors"
+            title={t({ en: 'Switch branch', fr: 'Changer de branche' })}
+            className="min-w-0 shrink-0"
           >
-            {t({ en: 'Edit', fr: 'Modifier' })}
+            <span className="text-text-secondary hover:text-accent-primary transition-colors truncate">{branch}</span>
           </button>
         </div>
+        {showBranchZone && (
+          <PluginZone
+            id="session.sidebar.git.branch"
+            className="empty:hidden"
+            context={{
+              workspaceName,
+              repoName: workspaceName,
+              branch,
+              ...(workdir ? { workdir, repoPath: workdir } : {}),
+              sessionId,
+              projectId,
+            }}
+          />
+        )}
       </div>
 
       <DiffViewer />

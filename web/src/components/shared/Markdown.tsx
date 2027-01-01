@@ -170,6 +170,12 @@ function createMarkdownComponents(muted: boolean, showSyntaxHighlighting: boolea
       return <li className={`${color} text-sm list-item`}>{children}</li>
     },
 
+    // Tailwind's preflight makes every `img` display:block, so a badge inside a
+    // list item lands on its own line above the text (GitLab keeps it inline).
+    img({ src, alt }: { src?: string; alt?: string }) {
+      return <img src={src} alt={alt ?? ''} className="inline-block align-middle max-w-full" />
+    },
+
     h1({ children }: { children?: React.ReactNode }) {
       return <h1 className={`text-base font-bold mb-1.5 mt-2 first:mt-0 ${headingColor}`}>{children}</h1>
     },
@@ -227,6 +233,13 @@ function createMarkdownComponents(muted: boolean, showSyntaxHighlighting: boolea
 
     td({ children }: { children?: React.ReactNode }) {
       return <td className="border border-border px-2 py-1 text-sm">{children}</td>
+    },
+
+    // react-markdown wraps every fenced block in a `<pre>`; ours already render
+    // their own container, so keep only their content (a `<div>` inside a
+    // `<pre>` is invalid HTML and inherits `white-space: pre`).
+    pre({ children }: { children?: React.ReactNode }) {
+      return <>{children}</>
     },
 
     hr() {

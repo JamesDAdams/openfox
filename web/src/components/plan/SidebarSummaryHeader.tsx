@@ -371,6 +371,7 @@ export function SidebarSummaryHeader({ visible, embedded = false }: SidebarSumma
               showEditorLink={showEditorLink}
               sessionId={session.id}
               projectId={session.projectId}
+              showBranchZone={false}
               onEditWorkspace={() => {
                 workspacePopoverRef.current?.close()
                 setShowWorkspaceModal(true)
