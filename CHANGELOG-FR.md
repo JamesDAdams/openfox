@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.26.1 - 2027-01-01
+
+### Corrections de bugs
+
+- **La mise à jour depuis l’interface redémarre désormais OpenFox sans le tuer** — l’arrêt du serveur coupe maintenant les plugins, dev servers, serveurs MCP et pools LSP en parallèle avec un délai borné et ferme les connexions HTTP keep-alive pour éviter que `httpServer.close()` ne bloque jusqu’au timeout. Si le délai expire malgré tout pendant un redémarrage de mise à jour, le serveur quitte avec le code `RESTART_EXIT_CODE` (`75`) pour le superviseur (ou relance un processus détaché sans superviseur, en nettoyant `OPENFOX_SUPERVISED`) et déclenche aussi le redémarrage sur l’événement `close` de la réponse si l’onglet a été fermé pendant l’update.
+
 ## 3.26.0 - 2027-01-01
 
 ### Améliorations
