@@ -1111,7 +1111,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
   app.get('/api/sessions/:id', async (req, res) => {
     const { getEventStore, combineEventsWithSnapshot } = await import('./events/index.js')
-    const { buildMessagesFromStoredEvents, buildSessionStatsMessages, foldPendingConfirmations } =
+    const { buildMessagesFromStoredEvents, buildSessionStatsMessages, foldPendingConfirmations, foldContextState } =
       await import('./events/folding.js')
     const { computeSessionStatsSummary } = await import('../shared/stats.js')
     const { getPendingQuestionsForSession } = await import('./tools/index.js')
@@ -1137,6 +1137,11 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     const pendingQuestions = getPendingQuestionsForSession(req.params.id)
     const pendingConfirmations = foldPendingConfirmations(events)
     const activeWorkflowExecution = sessionManager.getDisplayWorkflowExecution(req.params.id)
+    // Per-sub-agent context states folded from the log the route ALREADY holds
+    // (the client store is in-memory, so a reload would otherwise lose the
+    // context bar of a sub-agent that already finished). foldContextState only
+    // walks the context events — no second full session fold.
+    const subAgentContextStates = foldContextState(events, '').subAgentContextStates
 
     res.json({
       session: toClientSession(session!),
@@ -1144,6 +1149,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       hiddenCount,
       sessionStats,
       contextState,
+      ...(Object.keys(subAgentContextStates).length > 0 ? { subAgentContextStates } : {}),
       queueState,
       pendingQuestions,
       pendingConfirmations,

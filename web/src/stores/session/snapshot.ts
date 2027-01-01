@@ -9,6 +9,8 @@ export interface SessionSnapshotData {
   hiddenCount?: number
   sessionStats?: SessionStatsSummary | null
   contextState?: ContextState | null
+  /** Per-sub-agent context states folded server-side (survives reloads). */
+  subAgentContextStates?: Record<string, ContextState>
   queueState?: QueuedMessage[]
   pendingConfirmations?: PendingPathConfirmation[]
   pendingQuestions?: PendingQuestionPayload[]
@@ -42,6 +44,34 @@ export function mergeSnapshotMessages(
   })
 }
 
+/** Per-run context states retained client-side (mirrors the server-side fold cap). */
+const MAX_SUB_AGENT_CONTEXT_STATES = 50
+
+/**
+ * Merge two per-sub-agent context maps, later entries winning, keeping only the
+ * most recent runs. Runs are recorded in chronological order, so the oldest
+ * keys are dropped first — an unbounded map would otherwise grow for the life
+ * of a long session.
+ */
+export function mergeSubAgentContextStates(
+  base: Record<string, ContextState>,
+  newer: Record<string, ContextState>,
+): Record<string, ContextState> {
+  const merged: Record<string, ContextState> = {}
+  for (const [id, context] of Object.entries(base)) merged[id] = context
+  for (const [id, context] of Object.entries(newer)) {
+    delete merged[id]
+    merged[id] = context
+  }
+  const keys = Object.keys(merged)
+  if (keys.length <= MAX_SUB_AGENT_CONTEXT_STATES) return merged
+  const trimmed: Record<string, ContextState> = {}
+  for (const key of keys.slice(keys.length - MAX_SUB_AGENT_CONTEXT_STATES)) {
+    trimmed[key] = merged[key]!
+  }
+  return trimmed
+}
+
 /** Build the pane for a REST session snapshot, preserving in-flight streaming. */
 export function paneFromSnapshot(
   prior: SessionPane,
@@ -55,6 +85,9 @@ export function paneFromSnapshot(
     hiddenCount: data.hiddenCount ?? 0,
     sessionStats: data.sessionStats ?? null,
     contextState: data.contextState ?? null,
+    // Server-folded values first, then anything streamed live (live wins so a
+    // running sub-agent's newest count is never rolled back by a stale fetch).
+    subAgentContextStates: mergeSubAgentContextStates(data.subAgentContextStates ?? {}, prior.subAgentContextStates),
     queuedMessages: data.queueState ?? [],
     pendingPathConfirmations: data.pendingConfirmations ?? [],
     pendingQuestions: data.pendingQuestions ?? [],

@@ -1620,6 +1620,155 @@ describe('event folding', () => {
       expect(result.compactionCount).toBe(0) // compactionCount tracks context.compacted events, not context.state
     })
 
+    it('folds each sub-agent context.state into subAgentContextStates without touching the main context', () => {
+      const events: StoredEvent[] = [
+        {
+          ...baseEvent,
+          seq: 1,
+          type: 'session.initialized',
+          data: { projectId: 'p1', workdir: '/tmp', contextWindowId: 'window-1' },
+        },
+        {
+          ...baseEvent,
+          seq: 2,
+          type: 'context.state',
+          data: {
+            currentTokens: 50000,
+            maxTokens: 128000,
+            compactionCount: 0,
+            dangerZone: false,
+            canCompact: false,
+            dynamicContextChanged: false,
+          },
+        },
+        {
+          ...baseEvent,
+          seq: 3,
+          type: 'context.state',
+          data: {
+            currentTokens: 42511,
+            maxTokens: 500000,
+            compactionCount: 0,
+            dangerZone: false,
+            canCompact: false,
+            dynamicContextChanged: false,
+            subAgentId: 'verifier-1',
+          },
+        },
+        {
+          ...baseEvent,
+          seq: 4,
+          type: 'context.state',
+          data: {
+            currentTokens: 47000,
+            maxTokens: 500000,
+            compactionCount: 0,
+            dangerZone: false,
+            canCompact: false,
+            dynamicContextChanged: false,
+            subAgentId: 'verifier-1',
+          },
+        },
+        {
+          ...baseEvent,
+          seq: 5,
+          type: 'context.state',
+          data: {
+            currentTokens: 12000,
+            maxTokens: 500000,
+            compactionCount: 0,
+            dangerZone: false,
+            canCompact: false,
+            dynamicContextChanged: false,
+            subAgentId: 'code-reviewer-1',
+          },
+        },
+      ]
+
+      const result = foldContextState(events, 'window-1')
+
+      expect(result.latestContextState?.currentTokens).toBe(50000)
+      expect(result.subAgentContextStates['verifier-1']?.currentTokens).toBe(47000)
+      expect(result.subAgentContextStates['verifier-1']?.maxTokens).toBe(500000)
+      expect(result.subAgentContextStates['code-reviewer-1']?.currentTokens).toBe(12000)
+      // The subAgentId routing field is not part of the stored context state.
+      expect('subAgentId' in (result.subAgentContextStates['verifier-1'] ?? {})).toBe(false)
+    })
+
+    it('keeps sub-agent context states across a snapshot round-trip', () => {
+      const events: StoredEvent[] = [
+        {
+          ...baseEvent,
+          seq: 1,
+          type: 'session.initialized',
+          data: { projectId: 'p1', workdir: '/tmp', contextWindowId: 'window-1' },
+        },
+        {
+          ...baseEvent,
+          seq: 2,
+          type: 'context.state',
+          data: {
+            currentTokens: 42511,
+            maxTokens: 500000,
+            compactionCount: 0,
+            dangerZone: false,
+            canCompact: false,
+            dynamicContextChanged: false,
+            subAgentId: 'verifier-1',
+          },
+        },
+      ]
+
+      const folded = foldSessionState(events, 'window-1', 200000)
+      expect(folded.subAgentContextStates?.['verifier-1']?.currentTokens).toBe(42511)
+
+      const snapshot = buildSnapshot(folded, 2)
+      const replayed = foldContextState(
+        [
+          {
+            ...baseEvent,
+            type: 'turn.snapshot',
+            data: snapshot,
+          },
+        ],
+        'window-1',
+      )
+      expect(replayed.subAgentContextStates['verifier-1']?.currentTokens).toBe(42511)
+    })
+
+    it('caps retained sub-agent context states, dropping the oldest runs first', () => {
+      const events: StoredEvent[] = [
+        {
+          ...baseEvent,
+          seq: 1,
+          type: 'session.initialized',
+          data: { projectId: 'p1', workdir: '/tmp', contextWindowId: 'window-1' },
+        },
+        ...Array.from({ length: 60 }, (_, i) => ({
+          ...baseEvent,
+          seq: i + 2,
+          type: 'context.state' as const,
+          data: {
+            currentTokens: 1000 + i,
+            maxTokens: 500000,
+            compactionCount: 0,
+            dangerZone: false,
+            canCompact: false,
+            dynamicContextChanged: false,
+            subAgentId: `run-${i}`,
+          },
+        })),
+      ]
+
+      const result = foldContextState(events, 'window-1')
+      const keys = Object.keys(result.subAgentContextStates)
+
+      expect(keys).toHaveLength(50)
+      expect(keys).not.toContain('run-0')
+      expect(keys[0]).toBe('run-10')
+      expect(keys[keys.length - 1]).toBe('run-59')
+    })
+
     it('uses last main agent context state after subagent emits one', () => {
       const events: StoredEvent[] = [
         {

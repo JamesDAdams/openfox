@@ -1,31 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import type { StoredEvent } from '../events/types.js'
-import { findInterruptedSubAgentsFromEvents, CONTINUATION_REGEX } from './sub-agent-recovery.js'
+import { findInterruptedSubAgentsFromEvents } from './sub-agent-recovery.js'
 
 function stored(seq: number, type: string, data: unknown, timestamp = Date.now()): StoredEvent {
   return { seq, timestamp, sessionId: 's-1', type, data } as unknown as StoredEvent
 }
 
 describe('sub-agent-recovery', () => {
-  describe('CONTINUATION_REGEX', () => {
-    it('matches English continuation keywords', () => {
-      expect(CONTINUATION_REGEX.test('continue your work')).toBe(true)
-      expect(CONTINUATION_REGEX.test('Please resume exploration')).toBe(true)
-      expect(CONTINUATION_REGEX.test('pick up where you left off')).toBe(true)
-    })
-
-    it('matches French continuation keywords', () => {
-      expect(CONTINUATION_REGEX.test('reprends le travail')).toBe(true)
-      expect(CONTINUATION_REGEX.test('peux-tu reprendre ?')).toBe(true)
-      expect(CONTINUATION_REGEX.test('poursuis ton analyse')).toBe(true)
-    })
-
-    it('does not match fresh prompts', () => {
-      expect(CONTINUATION_REGEX.test('find all typescript files in src')).toBe(false)
-      expect(CONTINUATION_REGEX.test('verify criteria 1')).toBe(false)
-    })
-  })
-
   describe('findInterruptedSubAgentsFromEvents', () => {
     it('returns empty array when there are no events', () => {
       expect(findInterruptedSubAgentsFromEvents([])).toEqual([])

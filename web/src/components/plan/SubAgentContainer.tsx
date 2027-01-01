@@ -1,7 +1,9 @@
-import { Fragment, memo, useRef, useState, useCallback } from 'react'
+import { Fragment, memo, useMemo, useRef, useState, useCallback } from 'react'
 import type { Message, ContextState } from '@shared/types.js'
-import { AssistantMessage } from './AssistantMessage'
 import { ChatMessage } from './ChatMessage'
+import { TurnFeedItemView } from './TurnFeedItemView'
+import { usePendingConfirmationIds } from './ActivityLine'
+import { groupActivityTurns } from './activity-turn'
 import { useT } from '../../hooks/useT'
 import { useAgents } from '../../hooks/useAgents'
 import { getAgentColor } from '../../lib/agents-actions'
@@ -76,7 +78,7 @@ export const SubAgentContainer = memo(function SubAgentContainer({
   const [expanded, setExpanded] = useState(false)
   const { agents } = useAgents()
   const contextState = useSessionStore((state) => state.subAgentContextStates[subAgentId])
-  const { showThinking, showVerboseToolOutput } = useDisplaySettings()
+  const { showThinking, showVerboseToolOutput, compactActivityLine } = useDisplaySettings()
 
   const getViewport = useViewport(scrollRef)
 
@@ -98,7 +100,17 @@ export const SubAgentContainer = memo(function SubAgentContainer({
   const color = getAgentColor(agents, subAgentType)
   const hStyle = headerStyle(color)
 
-  const displayMessages = messages.filter((m) => m.role !== 'tool')
+  // Memoized on `messages` (not a fresh filtered array): while the sub-agent
+  // streams, this component re-renders on every delta and both memos below
+  // would otherwise recompute each time.
+  const displayMessages = useMemo(() => messages.filter((m) => m.role !== 'tool'), [messages])
+  const pendingIds = usePendingConfirmationIds()
+  const items = useMemo(() => {
+    const displayItems = displayMessages.map((message) => ({ type: 'message' as const, message }))
+    // Same grouping/rules as the main feed: thinking + tool calls collapse into
+    // one live-updating line per turn, interactive widgets stay visible.
+    return compactActivityLine ? groupActivityTurns(displayItems, pendingIds) : displayItems
+  }, [compactActivityLine, displayMessages, pendingIds])
 
   return (
     <div ref={containerRef} className="feed-item border border-border rounded overflow-hidden bg-secondary">
@@ -144,26 +156,33 @@ export const SubAgentContainer = memo(function SubAgentContainer({
         className={`${expanded ? 'max-h-[calc(100vh-16rem)]' : 'max-h-80'} p-2 transition-[max-height] duration-200`}
         onScrollbarGesture={handleScrollbarGesture}
       >
-        {displayMessages.map((message) => (
-          <Fragment key={message.id}>
-            {message.isCompactionSummary && (
-              <FeedDivider
-                testId="subagent-compaction-divider"
-                label={t({ en: 'Earlier context summarized', fr: 'Contexte antérieur résumé' })}
-              />
-            )}
-            {message.role === 'assistant' ? (
-              <AssistantMessage
-                message={message}
+        {items.map((item) => {
+          const itemMessages = item.type === 'message' ? [item.message] : item.type === 'activity' ? item.messages : []
+          const header = itemMessages.some((m) => m.isCompactionSummary) && (
+            <FeedDivider
+              testId="subagent-compaction-divider"
+              label={t({ en: 'Earlier context summarized', fr: 'Contexte antérieur résumé' })}
+            />
+          )
+          if (item.type !== 'message' && item.type !== 'activity') return null
+          return item.type === 'message' && item.message.role !== 'assistant' ? (
+            <Fragment key={item.message.id}>
+              {header}
+              <ChatMessage message={item.message} isLastAssistantMessage={false} />
+            </Fragment>
+          ) : (
+            <Fragment key={item.type === 'message' ? item.message.id : `activity-${item.id}`}>
+              {header}
+              <TurnFeedItemView
+                item={item}
+                {...(item.type === 'activity' ? { turnIdPrefix: `${subAgentId}:` } : {})}
                 showStats={true}
                 showThinking={showThinking}
                 showVerboseToolOutput={showVerboseToolOutput}
               />
-            ) : (
-              <ChatMessage message={message} isLastAssistantMessage={false} />
-            )}
-          </Fragment>
-        ))}
+            </Fragment>
+          )
+        })}
       </ScrollArea>
     </div>
   )

@@ -795,6 +795,53 @@ describe('executeWorkflow mode changes', () => {
     )
   })
 
+  it('sub_agent steps never pin a subAgentId so an interrupted run is reattached on resume', async () => {
+    const { executeSubAgent } = await import('../sub-agents/manager.js')
+    const { findAgentById } = await import('../agents/registry.js')
+
+    vi.mocked(findAgentById).mockReturnValue({
+      metadata: {
+        id: 'verifier',
+        name: 'Verifier',
+        description: 'Verify criteria',
+        subagent: true,
+        allowedTools: ['run_command'],
+      },
+      prompt: 'Verify',
+    })
+
+    const workflow: WorkflowDefinition = {
+      metadata: { id: 'test-resume-subagent-wf', name: 'Resume Subagent WF', description: '', version: '1' },
+      entryStep: 'verify',
+      settings: { maxIterations: 10 },
+      steps: [
+        {
+          id: 'verify',
+          name: 'Verify',
+          type: 'sub_agent',
+          phase: 'verification',
+          subAgentType: 'verifier',
+          prompt: 'Verify everything',
+          transitions: [{ when: { type: 'step_result', result: 'success' }, goto: '$done' }],
+        },
+      ],
+    }
+
+    await executeWorkflow(workflow, {
+      ...options,
+      sessionId: 'test-session',
+      llmClient: { getModel: () => 'gpt-4', complete: vi.fn() } as any,
+    })
+
+    // No subAgentId is forwarded: executeSubAgent owns the resume decision and
+    // reattaches the last interrupted run of the same type instead of starting
+    // a brand-new sub-agent from zero.
+    const call = vi.mocked(executeSubAgent).mock.calls.at(-1)?.[0]
+    expect(call).toBeDefined()
+    expect(call?.subAgentType).toBe('verifier')
+    expect('subAgentId' in (call as object)).toBe(false)
+  })
+
   it('runs agent steps on the per-agent override client when one is configured', async () => {
     const { resolveLLMClientForAgent } = await import('../agents/model-overrides.js')
     const { runAgentTurn } = await import('../chat/orchestrator.js')

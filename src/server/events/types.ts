@@ -469,6 +469,8 @@ export interface SessionSnapshot {
   pendingConfirmations?: PendingPathConfirmation[]
   contextWindows?: CompactionRecord[]
   waitingWorkflow?: WorkflowWaitingPayload
+  /** Latest context.state per sub-agent run (keyed by subAgentId). */
+  subAgentContextStates?: Record<string, ContextState>
 }
 
 /**

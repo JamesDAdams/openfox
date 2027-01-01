@@ -442,6 +442,22 @@ describe('SessionManager', () => {
     expect(subAgentCtx.compactionCount).toBe(0)
   })
 
+  it('setCurrentContextSize records per-sub-agent context that folds out of the main context', () => {
+    const session = manager.createSession(projectId)
+
+    manager.setCurrentContextSize(session.id, 50000)
+    manager.setCurrentContextSize(session.id, 42511, 0, 'verifier-run-1')
+    manager.setCurrentContextSize(session.id, 47000, 0, 'verifier-run-1')
+    manager.setCurrentContextSize(session.id, 12000, 0, 'code-reviewer-run-1')
+
+    const states = foldContextState(getEventStore().getEvents(session.id), '').subAgentContextStates
+
+    expect(states['verifier-run-1']?.currentTokens).toBe(47000)
+    expect(states['code-reviewer-run-1']?.currentTokens).toBe(12000)
+    // The main session context is untouched by the sub-agent entries.
+    expect(manager.getContextState(session.id).currentTokens).toBe(50000)
+  })
+
   it('tracks the active sub-agent per session and clears it', () => {
     const session = manager.createSession(projectId)
 

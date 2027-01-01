@@ -67,4 +67,6 @@ export interface FoldedSessionState {
   messageStats?: MessageStatsEntry[]
   contextWindows?: CompactionRecord[]
   waitingWorkflow?: WorkflowWaitingPayload
+  /** Latest context.state seen for each sub-agent run (keyed by subAgentId). */
+  subAgentContextStates?: Record<string, ContextState>
 }

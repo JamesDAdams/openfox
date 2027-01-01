@@ -2,8 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { OverlayScrollbarsComponentRef } from 'overlayscrollbars-react'
 import type { DisplayItem } from './groupMessages.js'
 import { ChatMessage } from './ChatMessage'
-import { AssistantMessage } from './AssistantMessage'
-import { ActivityLine } from './ActivityLine'
+import { TurnFeedItemView } from './TurnFeedItemView'
 import { groupActivityTurns, type ActivityFeedItem } from './activity-turn'
 import { SubAgentContainer } from './SubAgentContainer'
 import { ScriptRunContainer } from './ScriptRunContainer'
@@ -394,7 +393,7 @@ export const ChatFeedItems = memo(function ChatFeedItems({
           )
         }
 
-        if (item.type === 'activity') {
+        if (item.type === 'activity' || (item.type === 'message' && item.message.role === 'assistant')) {
           return (
             <div
               key={itemKey(item)}
@@ -402,9 +401,8 @@ export const ChatFeedItems = memo(function ChatFeedItems({
               className="px-2 @md:px-4"
               style={itemContainmentStyle}
             >
-              <ActivityLine
-                turnId={item.id}
-                messages={item.messages}
+              <TurnFeedItemView
+                item={item}
                 showStats={showStats}
                 showThinking={showThinking}
                 showVerboseToolOutput={showVerboseToolOutput}
@@ -414,25 +412,9 @@ export const ChatFeedItems = memo(function ChatFeedItems({
           )
         }
 
+        if (item.type !== 'message') return null
+
         const message = item.message
-        if (message.role === 'assistant') {
-          return (
-            <div
-              key={itemKey(item)}
-              data-item-index={displayIndex}
-              className="px-2 @md:px-4"
-              style={itemContainmentStyle}
-            >
-              <AssistantMessage
-                message={message}
-                showStats={showStats}
-                showThinking={showThinking}
-                showVerboseToolOutput={showVerboseToolOutput}
-                sessionId={sessionId ?? undefined}
-              />
-            </div>
-          )
-        }
 
         // Script runs are real command output, not an injected agent definition —
         // they stay visible even when definitions are hidden.

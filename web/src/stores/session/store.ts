@@ -16,7 +16,7 @@ import {
   getMaxVisibleItems,
   appendStreamingOutput,
 } from './messageHandler'
-import { paneFromSnapshot, type SessionSnapshotData } from './snapshot'
+import { paneFromSnapshot, mergeSubAgentContextStates, type SessionSnapshotData } from './snapshot'
 import {
   emptyPane,
   paneFromFlat,
@@ -1282,7 +1282,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
       set((s) =>
         updatePane(s, sid, (p) => ({
           ...p,
-          subAgentContextStates: { ...p.subAgentContextStates, [subAgentId]: context },
+          subAgentContextStates: mergeSubAgentContextStates(p.subAgentContextStates, { [subAgentId]: context }),
         })),
       )
     },

@@ -116,11 +116,11 @@ This is the single source of truth. All session state derives from events.
 
 ### Context Management
 
-| Event Type          | Description                                                                                         |
-| ------------------- | --------------------------------------------------------------------------------------------------- |
-| `context.state`     | Token tracking. Contains: currentTokens, maxTokens, compactionCount, dangerZone, canCompact         |
-| `context.compacted` | Context window compacted. Contains: closedWindowId, newWindowId, beforeTokens, afterTokens, summary |
-| `file.read`         | File read for cache tracking. Contains: path, tokenCount, contextWindowId                           |
+| Event Type          | Description                                                                                                                                                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `context.state`     | Token tracking. Contains: currentTokens, maxTokens, compactionCount, dangerZone, canCompact. A sub-agent run carries `subAgentId`; those entries are folded into the snapshot's `subAgentContextStates` (per-run context bars survive reloads) and never overwrite the main session context |
+| `context.compacted` | Context window compacted. Contains: closedWindowId, newWindowId, beforeTokens, afterTokens, summary                                                                                                                                                                                         |
+| `file.read`         | File read for cache tracking. Contains: path, tokenCount, contextWindowId                                                                                                                                                                                                                   |
 
 ### Snapshots (Critical!)
 

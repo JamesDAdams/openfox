@@ -7,9 +7,6 @@ export interface InterruptedSubAgentInfo {
   interruptedAt: number
 }
 
-export const CONTINUATION_REGEX =
-  /\b(continue|resume|reprends|reprendre|poursuis|poursuivre|where you left off|left off)\b/i
-
 export function findInterruptedSubAgentsFromEvents(events: StoredEvent[]): InterruptedSubAgentInfo[] {
   let startIdx = 0
   for (let i = events.length - 1; i >= 0; i--) {

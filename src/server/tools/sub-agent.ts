@@ -10,8 +10,6 @@ import type { SubAgentType } from '../sub-agents/types.js'
 import { executeSubAgent } from '../sub-agents/manager.js'
 import { TurnMetrics } from '../chat/stream-pure.js'
 import { loadAllAgentsDefault, getSubAgents, findAgentById } from '../agents/registry.js'
-import { CONTINUATION_REGEX } from '../session/sub-agent-recovery.js'
-import { logger } from '../utils/logger.js'
 
 export const callSubAgentTool: Tool = {
   name: 'call_sub_agent',
@@ -20,7 +18,7 @@ export const callSubAgentTool: Tool = {
     function: {
       name: 'call_sub_agent',
       description:
-        'Call a sub-agent to perform a specialized task. Available sub-agents: verifier (verify criteria), code_reviewer (review code quality), explorer (explore codebase). The sub-agent will execute with isolated context and return a text result. To resume an interrupted sub-agent without losing its work, provide its subAgentId.',
+        'Call a sub-agent to perform a specialized task. Available sub-agents: verifier (verify criteria), code_reviewer (review code quality), explorer (explore codebase). The sub-agent will execute with isolated context and return a text result. To resume an interrupted sub-agent without losing its work, provide its subAgentId. Without a subAgentId, a sub-agent interrupted minutes ago is resumed automatically and the result says so; pass a subAgentId to resume one that was interrupted longer ago.',
       parameters: {
         type: 'object',
         properties: {
@@ -96,23 +94,7 @@ export const callSubAgentTool: Tool = {
       }
     }
 
-    let isResuming = Boolean(subAgentId)
-    let autoResumed = false
-
-    if (!subAgentId) {
-      const lastInterrupted = sessionManager.getLastInterruptedSubAgentForType(sessionId, subAgentType)
-      if (lastInterrupted && CONTINUATION_REGEX.test(prompt)) {
-        subAgentId = lastInterrupted.subAgentId
-        isResuming = true
-        autoResumed = true
-        logger.info('Auto-resuming interrupted sub-agent based on continuation prompt', {
-          subAgentType,
-          subAgentId,
-        })
-      }
-    }
-
-    subAgentId = subAgentId ?? crypto.randomUUID()
+    const isResuming = Boolean(subAgentId)
 
     try {
       // Build tool registry from the agent definition's allowedTools list
@@ -124,7 +106,7 @@ export const callSubAgentTool: Tool = {
       const result = await executeSubAgent({
         subAgentType: subAgentType as SubAgentType,
         prompt,
-        subAgentId,
+        ...(subAgentId ? { subAgentId } : {}),
         isResuming,
         sessionManager,
         sessionId,
@@ -142,11 +124,21 @@ export const callSubAgentTool: Tool = {
         ...(context.onEvent ? { onMessage: context.onEvent } : {}),
       })
 
+      // executeSubAgent owns the resume decision (and mints the run id when a
+      // fresh run starts), so report the id it actually used.
+      subAgentId = result.subAgentId ?? subAgentId ?? crypto.randomUUID()
+      const autoResumed = Boolean(result.resumed)
+
       sessionManager.clearInterruptedSubAgent(sessionId, subAgentId)
 
       return {
         success: true,
-        output: result.content,
+        // The model only reads output text (metadata is not rendered into the
+        // tool result), so a reattached run must be stated there — otherwise it
+        // believes it started fresh and cannot tell why stale findings appear.
+        output: autoResumed
+          ? `Resumed interrupted ${subAgentType} run ${subAgentId} — previous context reattached.\n\n${result.content}`
+          : result.content,
         durationMs: Date.now() - startTime,
         truncated: false,
         // Surface an implicit resume so the caller/model knows a prior
@@ -154,17 +146,15 @@ export const callSubAgentTool: Tool = {
         ...(autoResumed ? { metadata: { autoResumed: true, subAgentId, subAgentType } } : {}),
       }
     } catch (error) {
-      sessionManager.recordInterruptedSubAgent(sessionId, {
-        subAgentId,
-        subAgentType,
-        prompt,
-        interruptedAt: Date.now(),
-      })
+      // executeSubAgent owns the run id and the interruption bookkeeping (it
+      // records the id it actually used, resumed or fresh). Never mint an id
+      // here: doing so would point the model at a context that does not exist.
+      const interruptedId = (error as { subAgentId?: string } | null)?.subAgentId ?? subAgentId ?? crypto.randomUUID()
       const isInterrupted =
         context.signal?.aborted ||
         (error instanceof Error && (error.message === 'Aborted' || error.name === 'AbortError'))
       const errorMessage = isInterrupted
-        ? `Sub-agent '${subAgentType}' (id: '${subAgentId}') was interrupted before finishing. Its context and progress have been preserved. To resume this sub-agent without losing its work, call call_sub_agent with subAgentId: '${subAgentId}' and prompt: 'Continue where you left off'. Do NOT relaunch a new sub-agent from scratch.`
+        ? `Sub-agent '${subAgentType}' (id: '${interruptedId}') was interrupted before finishing. Its context and progress have been preserved. To resume this sub-agent without losing its work, call call_sub_agent with subAgentId: '${interruptedId}' and prompt: 'Continue where you left off'. Do NOT relaunch a new sub-agent from scratch.`
         : error instanceof Error
           ? error.message
           : 'Unknown error during sub-agent execution'
@@ -175,7 +165,7 @@ export const callSubAgentTool: Tool = {
         truncated: false,
         metadata: {
           ...(isInterrupted ? { interrupted: true } : {}),
-          subAgentId,
+          subAgentId: interruptedId,
           subAgentType,
         },
       }

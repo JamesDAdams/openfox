@@ -74,12 +74,30 @@ interface ContextFoldResult {
   compactionCount: number
   readFiles: ReadFileEntry[]
   latestContextState: ContextState | null
+  subAgentContextStates: Record<string, ContextState>
+}
+
+// Cap on retained per-sub-agent context states. Only the runs whose panel is
+// still on screen need a bar; older entries would otherwise be re-serialized
+// into every turn.snapshot forever. Insertion order is chronological, so the
+// oldest keys are dropped first.
+const MAX_SUB_AGENT_CONTEXT_STATES = 50
+
+function trimSubAgentContextStates(states: Record<string, ContextState>): Record<string, ContextState> {
+  const keys = Object.keys(states)
+  if (keys.length <= MAX_SUB_AGENT_CONTEXT_STATES) return states
+  const kept: Record<string, ContextState> = {}
+  for (const key of keys.slice(keys.length - MAX_SUB_AGENT_CONTEXT_STATES)) {
+    kept[key] = states[key]!
+  }
+  return kept
 }
 
 export function foldContextState(events: EventLike[], initialWindowId: string): ContextFoldResult {
   let currentContextWindowId = initialWindowId
   let compactionCount = 0
   let latestContextState: ContextState | null = null
+  let subAgentContextStates: Record<string, ContextState> = {}
   const readFilesMap = new Map<string, ReadFileEntry>()
 
   for (const event of events) {
@@ -94,6 +112,7 @@ export function foldContextState(events: EventLike[], initialWindowId: string): 
         currentContextWindowId = data.currentContextWindowId
         compactionCount = data.contextState.compactionCount
         latestContextState = data.contextState
+        subAgentContextStates = trimSubAgentContextStates({ ...(data.subAgentContextStates ?? {}) })
         readFilesMap.clear()
         if (data.readFiles) {
           for (const entry of data.readFiles) {
@@ -104,7 +123,10 @@ export function foldContextState(events: EventLike[], initialWindowId: string): 
       }
       case 'context.state': {
         const data = event.data as ContextState & { subAgentId?: string }
-        if (!data.subAgentId) {
+        if (data.subAgentId) {
+          const { subAgentId, ...context } = data
+          subAgentContextStates[subAgentId] = context
+        } else {
           latestContextState = data
         }
         break
@@ -135,6 +157,7 @@ export function foldContextState(events: EventLike[], initialWindowId: string): 
     compactionCount,
     readFiles: Array.from(readFilesMap.values()),
     latestContextState,
+    subAgentContextStates: trimSubAgentContextStates(subAgentContextStates),
   }
 }
 
@@ -405,6 +428,9 @@ export function foldSessionState(
     // snapshots can rely on them for cumulative persistence.
     contextWindows,
     formatRetries,
+    ...(Object.keys(contextResult.subAgentContextStates).length > 0
+      ? { subAgentContextStates: contextResult.subAgentContextStates }
+      : {}),
   }
 }
 
@@ -529,7 +555,15 @@ export function buildSnapshot(
     ...(foldedState.pendingConfirmations !== undefined && { pendingConfirmations: foldedState.pendingConfirmations }),
     contextWindows: foldedState.contextWindows ?? [],
     ...(foldedState.waitingWorkflow !== undefined && { waitingWorkflow: foldedState.waitingWorkflow }),
+    ...subAgentContextStatesField(foldedState.subAgentContextStates),
   }
+}
+
+/** Carry the per-sub-agent context states into a snapshot only when there are any. */
+function subAgentContextStatesField(states: Record<string, ContextState> | undefined): {
+  subAgentContextStates?: Record<string, ContextState>
+} {
+  return states && Object.keys(states).length > 0 ? { subAgentContextStates: states } : {}
 }
 
 export function buildSnapshotFromSessionState(input: {
@@ -609,5 +643,6 @@ export function buildSnapshotFromSessionState(input: {
         ? { dynamicContextHash: foldedState.dynamicContextHash }
         : {}),
     ...(foldedState.waitingWorkflow !== undefined && { waitingWorkflow: foldedState.waitingWorkflow }),
+    ...subAgentContextStatesField(foldedState.subAgentContextStates),
   }
 }

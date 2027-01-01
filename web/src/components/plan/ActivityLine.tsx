@@ -47,6 +47,22 @@ function pendingCallBaseIds(confirmations: StorePendingPathConfirmation[]): Set<
   return ids
 }
 
+/**
+ * Tool calls waiting on a path confirmation for the current pane. Shared by the
+ * main feed and the sub-agent panels so a pending confirmation is never folded
+ * into a collapsed activity line.
+ */
+export function usePendingConfirmationIds(): Set<string> {
+  const scopeId = useSessionScope()
+  const pendingConfirmations = useScopedPaneState(
+    scopeId,
+    (pane) => pane.pendingPathConfirmations,
+    (state) => state.pendingPathConfirmations,
+    EMPTY_CONFIRMATIONS,
+  )
+  return useMemo(() => pendingCallBaseIds(pendingConfirmations ?? []), [pendingConfirmations])
+}
+
 function ProcessSegmentRow({
   segmentKey,
   entries,
@@ -200,14 +216,7 @@ export const ActivityLine = memo(function ActivityLine({
   showThinking = true,
   showVerboseToolOutput = true,
 }: ActivityLineProps) {
-  const scopeId = useSessionScope()
-  const pendingConfirmations = useScopedPaneState(
-    scopeId,
-    (pane) => pane.pendingPathConfirmations,
-    (state) => state.pendingPathConfirmations,
-    EMPTY_CONFIRMATIONS,
-  )
-  const pendingIds = useMemo(() => pendingCallBaseIds(pendingConfirmations ?? []), [pendingConfirmations])
+  const pendingIds = usePendingConfirmationIds()
   const segments = splitActivitySegments(messages, showStats, pendingIds)
 
   const renderOutside = (segment: Extract<ActivitySegment, { kind: 'outside' }>) =>

@@ -40,7 +40,7 @@ import type { AgentType } from '../notifications'
 import type { SessionState, PendingQuestion, SessionPane } from './types'
 import { handleGlobalSoundEffects, resolveAgentType } from './sounds'
 import { getBuffer, scheduleStreamingFlush, cancelStreamingFlush } from './streamingBuffer'
-import { mergeSnapshotMessages } from './snapshot'
+import { mergeSnapshotMessages, mergeSubAgentContextStates } from './snapshot'
 import { snapshot, refreshPrefix } from '../../lib/resourceCache'
 import {
   apmStatusResource,
@@ -1133,10 +1133,9 @@ export function handleServerMessage(
           set((state) =>
             updatePane(state, sessionId, (pane) => ({
               ...pane,
-              subAgentContextStates: {
-                ...pane.subAgentContextStates,
+              subAgentContextStates: mergeSubAgentContextStates(pane.subAgentContextStates, {
                 [payload.subAgentId!]: payload.context,
-              },
+              }),
             })),
           )
         }

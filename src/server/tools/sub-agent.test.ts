@@ -108,12 +108,6 @@ describe('call_sub_agent tool', () => {
   it('auto-resumes last interrupted sub-agent when prompt indicates continuation without subAgentId', async () => {
     const mockSessionManager = {
       getProjectWorkdir: vi.fn().mockReturnValue('/tmp/test'),
-      getLastInterruptedSubAgentForType: vi.fn().mockReturnValue({
-        subAgentId: 'auto-resume-id-789',
-        subAgentType: 'explorer',
-        prompt: 'Original prompt',
-        interruptedAt: Date.now() - 5000,
-      }),
       clearInterruptedSubAgent: vi.fn(),
       recordInterruptedSubAgent: vi.fn(),
     } as unknown as SessionManager
@@ -121,6 +115,15 @@ describe('call_sub_agent tool', () => {
     const mockLLMClient = {
       getModel: () => 'test-model',
     } as unknown as LLMClientWithModel
+
+    // The resume decision lives in executeSubAgent now — the tool just forwards
+    // whatever run id the manager resolved and reports a resumed run.
+    executeSubAgentMock.mockResolvedValue({
+      content: 'Done successfully',
+      result: 'success',
+      subAgentId: 'auto-resume-id-789',
+      resumed: true,
+    })
 
     const context: ToolContext = {
       sessionManager: mockSessionManager,
@@ -139,14 +142,13 @@ describe('call_sub_agent tool', () => {
     )
 
     expect(result.success).toBe(true)
-    expect(mockSessionManager.getLastInterruptedSubAgentForType).toHaveBeenCalledWith('test-session', 'explorer')
     expect(executeSubAgentMock).toHaveBeenCalledWith(
       expect.objectContaining({
         subAgentType: 'explorer',
-        subAgentId: 'auto-resume-id-789',
         prompt: 'Please continue where you left off',
       }),
     )
+    expect(executeSubAgentMock).toHaveBeenCalledWith(expect.not.objectContaining({ subAgentId: expect.anything() }))
     expect(mockSessionManager.clearInterruptedSubAgent).toHaveBeenCalledWith('test-session', 'auto-resume-id-789')
     // The implicit resume must be surfaced so the caller knows a prior context was reattached.
     expect(result.metadata).toEqual({
@@ -154,9 +156,14 @@ describe('call_sub_agent tool', () => {
       subAgentId: 'auto-resume-id-789',
       subAgentType: 'explorer',
     })
+    // metadata is not rendered into the tool result, so the model only learns
+    // about the reattached context from the output text.
+    expect(result.output).toContain('Resumed interrupted explorer run auto-resume-id-789')
+    expect(result.output).toContain('Done successfully')
+    executeSubAgentMock.mockResolvedValue({ content: 'Done successfully', result: 'success' })
   })
 
-  it('records interrupted sub-agent and returns instructive message on abort', async () => {
+  it('reports the interrupted run id carried on the manager error without recording a duplicate', async () => {
     const mockSessionManager = {
       getProjectWorkdir: vi.fn().mockReturnValue('/tmp/test'),
       getLastInterruptedSubAgentForType: vi.fn(),
@@ -168,7 +175,10 @@ describe('call_sub_agent tool', () => {
       getModel: () => 'test-model',
     } as unknown as LLMClientWithModel
 
-    executeSubAgentMock.mockRejectedValue(new Error('Aborted'))
+    // executeSubAgent records the interruption itself and tags the thrown error
+    // with the run id it actually used (the caller never knows that id).
+    const abortError = Object.assign(new Error('Aborted'), { subAgentId: 'interrupted-sub-id' })
+    executeSubAgentMock.mockRejectedValue(abortError)
 
     const context: ToolContext = {
       sessionManager: mockSessionManager,
@@ -181,10 +191,7 @@ describe('call_sub_agent tool', () => {
       onProgress: vi.fn(),
     }
 
-    const result = await callSubAgentTool.execute(
-      { subAgentType: 'verifier', prompt: 'Verify everything', subAgentId: 'interrupted-sub-id' },
-      context,
-    )
+    const result = await callSubAgentTool.execute({ subAgentType: 'verifier', prompt: 'Verify everything' }, context)
 
     expect(result.success).toBe(false)
     expect(result.error).toContain('interrupted-sub-id')
@@ -196,12 +203,8 @@ describe('call_sub_agent tool', () => {
       subAgentId: 'interrupted-sub-id',
       subAgentType: 'verifier',
     })
-    expect(mockSessionManager.recordInterruptedSubAgent).toHaveBeenCalledWith(
-      'test-session',
-      expect.objectContaining({
-        subAgentId: 'interrupted-sub-id',
-        subAgentType: 'verifier',
-      }),
-    )
+    // No second record here: a duplicate would stack a phantom id on top of the
+    // real one and poison the next auto-resume.
+    expect(mockSessionManager.recordInterruptedSubAgent).not.toHaveBeenCalled()
   })
 })

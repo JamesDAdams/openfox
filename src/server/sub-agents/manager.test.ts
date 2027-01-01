@@ -346,6 +346,145 @@ describe('SubAgentManager', () => {
     expect((autoPromptEvents[0]?.data as any).content).toBe('Continue searching where you left off.')
   })
 
+  it('auto-resumes the last interrupted sub-agent of the same type when no subAgentId is given', async () => {
+    const mockSessionManager = createMockSessionManager()
+    const previousRunId = 'interrupted-run-42'
+    mockSessionManager.getLastInterruptedSubAgentForType = vi.fn().mockReturnValue({
+      subAgentId: previousRunId,
+      subAgentType: 'explorer',
+      prompt: 'Explore the repo.',
+      interruptedAt: Date.now() - 1000,
+    }) as any
+
+    const result = await executeSubAgent({
+      subAgentType: 'explorer',
+      prompt: 'Continue where you left off.',
+      sessionManager: mockSessionManager,
+      sessionId: 'test-session',
+      llmClient: createMockLLMClient(),
+      toolRegistry: createMockToolRegistry(),
+      turnMetrics: createMockTurnMetrics(),
+      statsIdentity: TEST_STATS_IDENTITY,
+    })
+
+    expect(mockSessionManager.getLastInterruptedSubAgentForType).toHaveBeenCalledWith('test-session', 'explorer')
+    expect(result.subAgentId).toBe(previousRunId)
+    expect(result.resumed).toBe(true)
+    expect(mockSessionManager.setActiveSubAgent).toHaveBeenCalledWith('test-session', {
+      subAgentId: previousRunId,
+      subAgentType: 'explorer',
+    })
+    expect(mockSessionManager.clearInterruptedSubAgent).toHaveBeenCalledWith('test-session', previousRunId)
+
+    const events = eventStore.getEvents('test-session')
+    const contextResetEvents = events.filter(
+      (e) => e.type === 'message.start' && (e.data as any).messageKind === 'context-reset',
+    )
+    expect(contextResetEvents).toHaveLength(0)
+    const autoPromptEvents = events.filter(
+      (e) => e.type === 'message.start' && (e.data as any).messageKind === 'auto-prompt',
+    )
+    expect((autoPromptEvents[0]?.data as any).subAgentId).toBe(previousRunId)
+  })
+
+  it('starts a fresh run (new id + context-reset) when the interruption is stale', async () => {
+    const { AUTO_RESUME_WINDOW_MS } = await import('./manager.js')
+    const mockSessionManager = createMockSessionManager()
+    mockSessionManager.getLastInterruptedSubAgentForType = vi.fn().mockReturnValue({
+      subAgentId: 'ancient-run',
+      subAgentType: 'explorer',
+      prompt: 'Explore the repo.',
+      interruptedAt: Date.now() - AUTO_RESUME_WINDOW_MS - 1000,
+    }) as any
+
+    const result = await executeSubAgent({
+      subAgentType: 'explorer',
+      prompt: 'Explore package X.',
+      sessionManager: mockSessionManager,
+      sessionId: 'test-session',
+      llmClient: createMockLLMClient(),
+      toolRegistry: createMockToolRegistry(),
+      turnMetrics: createMockTurnMetrics(),
+      statsIdentity: TEST_STATS_IDENTITY,
+    })
+
+    // A genuinely new task re-run hours later must not inherit stale findings.
+    expect(result.subAgentId).not.toBe('ancient-run')
+    expect(result.resumed).toBeUndefined()
+    const contextResetEvents = eventStore
+      .getEvents('test-session')
+      .filter((e) => e.type === 'message.start' && (e.data as any).messageKind === 'context-reset')
+    expect(contextResetEvents).toHaveLength(1)
+  })
+
+  it('starts a fresh run (new id + context-reset) when no interrupted sub-agent exists', async () => {
+    const mockSessionManager = createMockSessionManager()
+
+    const result = await executeSubAgent({
+      subAgentType: 'explorer',
+      prompt: 'Explore the repo.',
+      sessionManager: mockSessionManager,
+      sessionId: 'test-session',
+      llmClient: createMockLLMClient(),
+      toolRegistry: createMockToolRegistry(),
+      turnMetrics: createMockTurnMetrics(),
+      statsIdentity: TEST_STATS_IDENTITY,
+    })
+
+    expect(result.subAgentId).toEqual(expect.any(String))
+    expect(result.resumed).toBeUndefined()
+
+    const events = eventStore.getEvents('test-session')
+    const contextResetEvents = events.filter(
+      (e) => e.type === 'message.start' && (e.data as any).messageKind === 'context-reset',
+    )
+    expect(contextResetEvents).toHaveLength(1)
+    expect((contextResetEvents[0]?.data as any).subAgentId).toBe(result.subAgentId)
+  })
+
+  it('never resumes a completed sub-agent: a finished run starts fresh on the next call', async () => {
+    const { findInterruptedSubAgentsFromEvents } = await import('../session/sub-agent-recovery.js')
+    const mockSessionManager = createMockSessionManager()
+    // Mirror the real SessionManager: the interrupted set is derived from the
+    // event log, so a run that called return_value is no longer a candidate.
+    mockSessionManager.getLastInterruptedSubAgentForType = vi.fn(
+      (_sessionId: string, type: string) =>
+        findInterruptedSubAgentsFromEvents(eventStore.getEvents('test-session'))
+          .filter((sa) => sa.subAgentType === type)
+          .at(-1) as any,
+    ) as any
+
+    const first = await executeSubAgent({
+      subAgentType: 'explorer',
+      prompt: 'Explore the repo.',
+      sessionManager: mockSessionManager,
+      sessionId: 'test-session',
+      llmClient: createMockLLMClient(),
+      toolRegistry: createMockToolRegistry(),
+      turnMetrics: createMockTurnMetrics(),
+      statsIdentity: TEST_STATS_IDENTITY,
+    })
+
+    const second = await executeSubAgent({
+      subAgentType: 'explorer',
+      prompt: 'Explore the repo again.',
+      sessionManager: mockSessionManager,
+      sessionId: 'test-session',
+      llmClient: createMockLLMClient(),
+      toolRegistry: createMockToolRegistry(),
+      turnMetrics: createMockTurnMetrics(),
+      statsIdentity: TEST_STATS_IDENTITY,
+    })
+
+    expect(second.subAgentId).not.toBe(first.subAgentId)
+    expect(second.resumed).toBeUndefined()
+
+    const contextResetEvents = eventStore
+      .getEvents('test-session')
+      .filter((e) => e.type === 'message.start' && (e.data as any).messageKind === 'context-reset')
+    expect(contextResetEvents).toHaveLength(2)
+  })
+
   describe('model overrides', () => {
     beforeEach(() => {
       resolveLLMClientForAgentMock.mockReset()

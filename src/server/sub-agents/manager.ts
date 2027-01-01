@@ -44,6 +44,14 @@ CRITICAL: Do NOT output your summary as text in the chat. Your summary must ONLY
 // Types
 // ============================================================================
 
+/**
+ * How long an interrupted sub-agent stays eligible for automatic resume when the
+ * caller does not pin a run id. Beyond this window a re-run of the same agent
+ * type is treated as a genuinely new task (fresh context). An explicit
+ * subAgentId resumes regardless of age.
+ */
+export const AUTO_RESUME_WINDOW_MS = 30 * 60_000
+
 export interface SubAgentExecutionOptions {
   subAgentType: string
   prompt: string
@@ -63,6 +71,10 @@ export interface SubAgentExecutionOptions {
 export interface SubAgentResult {
   content: string
   result?: string
+  /** The sub-agent run id (either the caller-supplied one or the resumed/created one). */
+  subAgentId?: string
+  /** True when an interrupted run of the same type was reattached instead of starting fresh. */
+  resumed?: boolean
 }
 
 export function buildSubAgentResult(
@@ -154,8 +166,25 @@ export async function executeSubAgent(options: SubAgentExecutionOptions): Promis
 
   const agentDef = await resolveAgentDef(subAgentType, sessionManager.getProjectWorkdir(sessionId))
   const eventStore = getEventStore()
-  const isResuming = options.isResuming ?? false
-  const subAgentId = options.subAgentId ?? crypto.randomUUID()
+  let isResuming = options.isResuming ?? false
+  let subAgentId = options.subAgentId
+  let resumed = false
+  // One place owns the resume decision: a caller that does not pin a run id
+  // reattaches the last interrupted sub-agent of the same type instead of
+  // restarting from zero (the tool path and workflow steps all route here).
+  // Only a RECENT interruption is reattached: a step re-run hours later is a
+  // genuinely new task and must not inherit stale findings. An explicit
+  // subAgentId resumes at any age.
+  if (!subAgentId) {
+    const lastInterrupted = sessionManager.getLastInterruptedSubAgentForType(sessionId, subAgentType)
+    if (lastInterrupted && Date.now() - lastInterrupted.interruptedAt <= AUTO_RESUME_WINDOW_MS) {
+      subAgentId = lastInterrupted.subAgentId
+      isResuming = true
+      resumed = true
+      logger.info('Resuming interrupted sub-agent', { subAgentType, subAgentId, sessionId })
+    }
+  }
+  subAgentId = subAgentId ?? crypto.randomUUID()
   const session = sessionManager.requireSession(sessionId)
   const windowOptions = getWindowOptions(sessionId)
 
@@ -382,6 +411,13 @@ export async function executeSubAgent(options: SubAgentExecutionOptions): Promis
       prompt,
       interruptedAt: Date.now(),
     })
+    // The caller cannot know which run id this attempt used (resumed or freshly
+    // minted), so the id rides on the error it re-throws. Interruption
+    // bookkeeping stays owned here — a second record elsewhere would stack a
+    // phantom id on top of the real one.
+    if (error && typeof error === 'object') {
+      ;(error as { subAgentId?: string }).subAgentId = subAgentId
+    }
     throw error
   } finally {
     sessionManager.setActiveSubAgent(sessionId, undefined)
@@ -393,10 +429,14 @@ export async function executeSubAgent(options: SubAgentExecutionOptions): Promis
 
   logger.debug('Sub-agent execution complete', { subAgentType, subAgentId })
 
-  return buildSubAgentResult(
-    loopResult.returnValueContent,
-    loopResult.returnValueResult ?? (subAgentType !== 'verifier' ? 'success' : undefined),
-  )
+  return {
+    ...buildSubAgentResult(
+      loopResult.returnValueContent,
+      loopResult.returnValueResult ?? (subAgentType !== 'verifier' ? 'success' : undefined),
+    ),
+    subAgentId,
+    ...(resumed || options.isResuming ? { resumed: true } : {}),
+  }
 }
 
 // Backward-compatible factory (used by sub-agent.ts)

@@ -1,11 +1,17 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ContextState, Message } from '@shared/types.js'
 
-const { contextStateFixture } = vi.hoisted(() => ({
-  contextStateFixture: { subAgentContextStates: {} as Record<string, ContextState | undefined> },
+const { contextStateFixture, displayFixture } = vi.hoisted(() => ({
+  contextStateFixture: {
+    subAgentContextStates: {} as Record<string, ContextState | undefined>,
+    pendingPathConfirmations: [] as unknown[],
+    focusedSessionId: null as string | null,
+    currentSession: null as { id: string } | null,
+  },
+  displayFixture: { showThinking: false, showVerboseToolOutput: false, compactActivityLine: false },
 }))
 
 vi.mock('../../hooks/useAgents', () => ({
@@ -19,7 +25,7 @@ vi.mock('../../stores/session', () => ({
 }))
 
 vi.mock('../../hooks/useDisplaySettings', () => ({
-  useDisplaySettings: () => ({ showThinking: false, showVerboseToolOutput: false }),
+  useDisplaySettings: () => displayFixture,
 }))
 
 vi.mock('../../hooks/useAutoScroll', () => ({
@@ -165,5 +171,76 @@ describe('SubAgentContainer', () => {
     renderContainer()
 
     expect(screen.queryByTestId('subagent-compaction-divider')).toBeNull()
+  })
+
+  describe('compact activity line', () => {
+    const processMessages: Message[] = [
+      {
+        id: 'p1',
+        role: 'assistant' as const,
+        content: '',
+        thinkingContent: 'deep thought',
+        timestamp: new Date(1_700_000_000_000).toISOString(),
+        subAgentId: 'code-reviewer-run-1',
+        subAgentType: 'code_reviewer',
+        toolCalls: [
+          {
+            id: 't1',
+            name: 'read_file',
+            arguments: { path: 'a.ts' },
+            result: { success: true, output: 'ok', durationMs: 5, truncated: false },
+          },
+          {
+            id: 't2',
+            name: 'read_file',
+            arguments: { path: 'b.ts' },
+            result: { success: true, output: 'ok', durationMs: 5, truncated: false },
+          },
+        ],
+      },
+    ]
+
+    it('collapses thinking and tool calls of a sub-agent turn into one expandable line', () => {
+      displayFixture.compactActivityLine = true
+      render(
+        <SubAgentContainer
+          messages={processMessages}
+          subAgentType="code_reviewer"
+          subAgentId="code-reviewer-run-1"
+          isStreaming={false}
+        />,
+      )
+
+      const { container } = render(
+        <SubAgentContainer
+          messages={processMessages}
+          subAgentType="code_reviewer"
+          subAgentId="code-reviewer-run-1"
+          isStreaming={false}
+        />,
+      )
+      expect(container.querySelectorAll('[aria-expanded]')).toHaveLength(1)
+      expect(container.textContent).toContain('2 tool calls')
+
+      fireEvent.click(container.querySelector('[aria-expanded]') as HTMLElement)
+      expect(container.querySelector('[aria-expanded="true"]')).not.toBeNull()
+      // Expansion reveals the raw tool calls of the turn.
+      expect(container.textContent).toContain('read_file')
+      displayFixture.compactActivityLine = false
+    })
+
+    it('keeps the flat rendering when the setting is off', () => {
+      displayFixture.compactActivityLine = false
+      render(
+        <SubAgentContainer
+          messages={processMessages}
+          subAgentType="code_reviewer"
+          subAgentId="code-reviewer-run-1"
+          isStreaming={false}
+        />,
+      )
+
+      expect(document.body.querySelectorAll('[aria-expanded]')).toHaveLength(0)
+    })
   })
 })
