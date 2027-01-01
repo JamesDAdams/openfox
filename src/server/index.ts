@@ -4635,12 +4635,25 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       new Promise<void>((resolve) => {
         logger.info('Shutting down...')
         void (async () => {
-          // Plugin deactivate hooks first: they own child processes (e.g. the
-          // Laya sidecar, Agent Office) that must not outlive the server. Left
-          // out, every shutdown orphaned a managed sub-process.
-          await pluginHost.deactivateAll()
-          await devServerManager.stopAll()
-          await mcpManager.disconnectAll()
+          const withTeardownTimeout = (label: string, work: Promise<unknown>, ms = 4_000): Promise<void> =>
+            Promise.race([
+              work
+                .then(() => undefined)
+                .catch((err) => {
+                  logger.warn(`Shutdown step failed: ${label}`, {
+                    error: err instanceof Error ? err.message : String(err),
+                  })
+                }),
+              new Promise<void>((done) => {
+                const t = setTimeout(() => {
+                  logger.warn(`Shutdown step timed out: ${label}`, { timeoutMs: ms })
+                  done()
+                }, ms)
+                t.unref?.()
+              }),
+            ])
+
+          // Stop synchronous loops/timers first so nothing starts new work during teardown.
           queueProcessor.stop()
           taskScheduler.stop()
           updateChecker.stop()
@@ -4649,8 +4662,17 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
           stopAllInspectProxies()
           const { cleanupAllProcesses } = await import('./tools/background-process/store.js')
           cleanupAllProcesses()
+
+          // Tear down child-process owners in parallel with a bounded timeout:
+          // one slow MCP server or plugin must never block an update restart.
           const { shutdownAllLspManagers } = await import('./lsp/index.js')
-          await shutdownAllLspManagers()
+          await Promise.all([
+            withTeardownTimeout('plugins', pluginHost.deactivateAll()),
+            withTeardownTimeout('devServers', devServerManager.stopAll()),
+            withTeardownTimeout('mcp', mcpManager.disconnectAll()),
+            withTeardownTimeout('lsp', shutdownAllLspManagers()),
+          ])
+
           try {
             const { getEventStore } = await import('./events/index.js')
             getEventStore().flushAllPendingDeltas()
@@ -4667,11 +4689,15 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
           // Note: Not closing database here - it's a singleton shared across servers.
           // Database should only be closed when the application exits.
-          // Terminate all WebSocket connections to allow clean shutdown
+          // Terminate all WebSocket AND keep-alive HTTP connections so
+          // httpServer.close() finishes promptly instead of hanging until
+          // forceExitTimer kills the process.
           for (const client of wss.clients) {
             client.terminate()
           }
           wss.close()
+          httpServer.closeIdleConnections?.()
+          httpServer.closeAllConnections?.()
           httpServer.close(() => resolve())
         })()
       }),
@@ -4687,11 +4713,16 @@ export async function createServer(config: Config): Promise<void> {
   const handle = await createServerHandle(config)
   await handle.start()
 
+  let shuttingDown = false
+
   // Graceful shutdown with force exit timeout. `restart` (set by the
-  // UI-triggered update restart) hands the port over to a detached copy of
-  // this same CLI instead of exiting, which is how restarts work without
-  // systemd (macOS, Windows, bare `openfox`).
+  // UI-triggered update restart) hands the port over to the supervisor (exit 75)
+  // or a detached copy of this same CLI so OpenFox reboots cleanly instead of
+  // getting killed without restarting.
   const shutdown = (restart = false) => {
+    if (shuttingDown) return
+    shuttingDown = true
+
     // A stop is part of the crash story: a crash right after a stop looks the
     // same otherwise. Never throws.
     appendToLogFile(
@@ -4701,21 +4732,34 @@ export async function createServer(config: Config): Promise<void> {
         memoryMB: memorySnapshot(),
       })}`,
     )
-    // Force exit after 3 seconds if graceful shutdown hangs
+
+    const finishRestart = () => {
+      if (isSupervised()) {
+        process.exit(RESTART_EXIT_CODE)
+      }
+      respawnSelf()
+      process.exit(0)
+    }
+
+    // Force exit after 8 seconds if graceful shutdown still hangs.
+    // On an update restart, still ask the supervisor for an immediate relaunch
+    // (or spawn a detached copy after force-releasing the socket) so OpenFox
+    // never stays dead.
     const forceExitTimer = setTimeout(() => {
-      // No respawn here: the old process still holds the port, so a fresh copy
-      // would fail to bind. The UI poll then reports the failed restart.
-      logger.warn('Forcing exit after timeout')
+      logger.warn('Forcing exit after timeout', { restart })
+      if (restart) {
+        finishRestart()
+        return
+      }
       process.exit(1)
-    }, 3000)
+    }, 8_000)
     forceExitTimer.unref() // Don't keep process alive just for this timer
 
     handle.close().then(() => {
+      clearTimeout(forceExitTimer)
       if (restart) {
-        // Under the CLI supervisor, hand the relaunch to it instead of spawning
-        // a second copy: two processes would fight over the port.
-        if (isSupervised()) process.exit(RESTART_EXIT_CODE)
-        respawnSelf()
+        finishRestart()
+        return
       }
       process.exit(0)
     })
