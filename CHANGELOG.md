@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.26.3 - 2027-01-02
+
+### Bug Fixes
+
+- **Fixed multi-second hangs when opening projects, creating sessions or clicking actions** — `GET /api/mcp/servers?workdir=…` no longer blocks waiting for slow/dead project MCP servers to connect (previously up to 44 s on projects like `Stuart`); it returns current state immediately and syncs in the background, pushing updates via `mcp.servers.changed`. Added a bounded `tailSnapshotCache` so `getEventsSinceSnapshotTail()` stops re-reading and re-parsing 24–32 MB snapshots on every click, switched session action routes (`provider`, `pin-effort`, `mode`, `danger-level`, `night-mode`, `mcp/overrides`) and `setDangerLevel`/`setNightMode`/`renameSession`/`setRunning` to lightweight metadata lookups, and replaced loading 1,000 rows in `createSession()` with `COUNT(*)`.
+
 ## 3.26.2 - 2027-01-01
 
 ### Bug Fixes
