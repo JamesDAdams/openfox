@@ -1724,6 +1724,73 @@ describe('maxTokens clamping', () => {
     expect(calls[1]?.[0].modelSettings?.maxTokens).toBe(8192)
   })
 
+  it('clamps maxTokens to the output room Basalt reports instead of halving', async () => {
+    mockSessionManager = {
+      enterPauseGate: vi.fn().mockResolvedValue('released'),
+      requireSession: vi.fn().mockReturnValue({
+        workdir: '/test',
+        projectId: 'test-project',
+        executionState: null,
+        criteria: [],
+        isRunning: false,
+      }),
+      getEffectiveWorkdir: vi.fn().mockReturnValue('/test'),
+      getProjectWorkdir: vi.fn().mockReturnValue('/test'),
+      getContextState: vi.fn().mockReturnValue({
+        currentTokens: 0,
+        maxTokens: 200000,
+        compactionCount: 0,
+        dangerZone: false,
+        canCompact: false,
+        dynamicContextChanged: false,
+      }),
+      getCurrentModelContext: vi.fn().mockReturnValue(200000),
+      getCurrentModelSettings: vi.fn().mockReturnValue({ maxTokens: 16384 }),
+      getModelCompactionThreshold: vi.fn().mockReturnValue(1.0),
+      setCurrentContextSize: vi.fn(),
+      getDynamicContextChanged: vi.fn().mockReturnValue(false),
+      setDynamicContextChanged: vi.fn(),
+      getCachedPrompt: vi.fn().mockReturnValue(undefined),
+      setCachedPrompt: vi.fn(),
+      getLspManager: vi.fn(),
+      drainAsapMessages: vi.fn().mockReturnValue([]),
+      getCurrentWindowMessages: vi.fn().mockReturnValue([]),
+      updateMessage: vi.fn(),
+    } as any
+
+    ;(consumeStreamGenerator as any)
+      .mockResolvedValueOnce({
+        content: '',
+        toolCalls: [],
+        segments: [],
+        usage: { promptTokens: 0, completionTokens: 0 },
+        timing: { ttft: 0, completionTime: 0, tps: 0, prefillTps: 0 },
+        aborted: false,
+        finishReason: 'stop',
+        modelParams: {},
+        error:
+          'HTTP 400: request exceeds the context window: prompt (250023 tokens) + max tokens (14984) exceeds the context (262144); requests are never truncated. Send a smaller max_tokens (at most 12113 here), or start the server with --fit-max-tokens to shorten it to the room left',
+      })
+      .mockResolvedValue({
+        content: 'done',
+        toolCalls: [],
+        segments: [],
+        usage: { promptTokens: 10, completionTokens: 5 },
+        timing: { ttft: 0.1, completionTime: 0.5, tps: 10, prefillTps: 100 },
+        aborted: false,
+        finishReason: 'stop',
+        modelParams: {},
+      })
+
+    await runTopLevelAgentLoop(makeConfig(), mockTurnMetrics).catch(() => {})
+
+    const calls = (streamLLMPure as any).mock.calls
+    expect(calls.length).toBe(2)
+    // First call requested 16384; the retry asks for the exact room the backend reported.
+    expect(calls[0]?.[0].modelSettings?.maxTokens).toBe(16384)
+    expect(calls[1]?.[0].modelSettings?.maxTokens).toBe(12113)
+  })
+
   it('gives up after exhausting context-length retries and falls through to the failure path', async () => {
     mockSessionManager = {
       enterPauseGate: vi.fn().mockResolvedValue('released'),
