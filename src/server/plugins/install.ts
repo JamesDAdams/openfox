@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { cp, mkdir, readFile, rename, rm } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { buildProxyEnv } from '../utils/shell.js'
@@ -42,6 +42,43 @@ async function ensureGit(): Promise<void> {
   }
 }
 
+const PRESERVED_PLUGIN_FILES = new Set(['credentials.json', 'credentials.key', 'settings.json'])
+const PRESERVED_PLUGIN_DIRS = new Set(['data'])
+
+function isPreservedPluginEntry(name: string): boolean {
+  if (PRESERVED_PLUGIN_FILES.has(name) || PRESERVED_PLUGIN_DIRS.has(name)) return true
+  return /\.(?:db|sqlite|sqlite3)(?:-(?:wal|shm))?$/i.test(name)
+}
+
+async function backupPluginState(targetDir: string, backupDir: string): Promise<boolean> {
+  let entries: string[]
+  try {
+    entries = await readdir(targetDir)
+  } catch {
+    return false
+  }
+  const toSave = entries.filter(isPreservedPluginEntry)
+  if (toSave.length === 0) return false
+  await mkdir(backupDir, { recursive: true })
+  for (const name of toSave) {
+    await cp(join(targetDir, name), join(backupDir, name), { recursive: true })
+  }
+  return true
+}
+
+async function restorePluginState(backupDir: string, targetDir: string): Promise<void> {
+  let entries: string[]
+  try {
+    entries = await readdir(backupDir)
+  } catch {
+    return
+  }
+  for (const name of entries) {
+    await cp(join(backupDir, name), join(targetDir, name), { recursive: true, force: true })
+  }
+  await rm(backupDir, { recursive: true, force: true })
+}
+
 export async function installPluginFromGithub(githubUrl: string, pluginsDir: string): Promise<string> {
   const { repo, cloneUrl } = parseGithubUrl(githubUrl)
   await mkdir(pluginsDir, { recursive: true })
@@ -49,17 +86,21 @@ export async function installPluginFromGithub(githubUrl: string, pluginsDir: str
 
   const targetDir = join(pluginsDir, repo)
   const tmpDir = join(pluginsDir, `.${repo}-tmp-${Date.now()}`)
+  const backupDir = join(pluginsDir, `.${repo}-state-${Date.now()}`)
   try {
     await execFileP('git', ['clone', '--depth', '1', cloneUrl, tmpDir], {
       timeout: 60000,
       env: { ...process.env, ...(await buildProxyEnv()) },
     })
+    const hasBackup = await backupPluginState(targetDir, backupDir)
     await rm(targetDir, { recursive: true, force: true })
     await rename(tmpDir, targetDir)
+    if (hasBackup) await restorePluginState(backupDir, targetDir)
     await buildIfNeeded(targetDir)
     return targetDir
   } catch (error) {
     await rm(tmpDir, { recursive: true, force: true })
+    await rm(backupDir, { recursive: true, force: true })
     throw error
   }
 }
@@ -90,6 +131,8 @@ export async function removeNpmArtifacts(pluginsDir: string): Promise<void> {
 export async function installPluginFromPath(sourcePath: string, pluginsDir: string): Promise<string> {
   await mkdir(pluginsDir, { recursive: true })
   const targetDir = join(pluginsDir, sanitizePackageName(basename(sourcePath)))
+  const backupDir = join(pluginsDir, `.${sanitizePackageName(basename(sourcePath))}-state-${Date.now()}`)
+  const hasBackup = await backupPluginState(targetDir, backupDir)
   await rm(targetDir, { recursive: true, force: true })
   await cp(sourcePath, targetDir, {
     recursive: true,
@@ -98,6 +141,7 @@ export async function installPluginFromPath(sourcePath: string, pluginsDir: stri
       return name !== 'node_modules' && name !== '.git'
     },
   })
+  if (hasBackup) await restorePluginState(backupDir, targetDir)
   await buildIfNeeded(targetDir)
   return targetDir
 }

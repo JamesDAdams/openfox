@@ -71,6 +71,18 @@ export interface DesktopBrowserBridge {
   onState: (listener: (state: DesktopBrowserState) => void) => () => void
 }
 
+export interface DesktopSpeechSyncResult {
+  registered: string[]
+  failed: Array<{ shortcut: string; error: string }>
+}
+
+export interface DesktopSpeechBridge {
+  syncSettings: (settings: { enabled: boolean; shortcuts: string[] }) => Promise<DesktopSpeechSyncResult>
+  updateOverlay: (payload: { active: boolean; text: string; state: string }) => void
+  finish: (payload: { text: string }) => Promise<void>
+  onToggle: (listener: () => void) => () => void
+}
+
 export interface OpenFoxDesktopBridge {
   isDesktop: true
   platform?: string
@@ -81,6 +93,7 @@ export interface OpenFoxDesktopBridge {
   openExternal: (url: string) => Promise<void>
   onUpdateState: (listener: (state: DesktopUpdateState) => void) => () => void
   browser?: DesktopBrowserBridge
+  speech?: DesktopSpeechBridge
 }
 
 declare global {

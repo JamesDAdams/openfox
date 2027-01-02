@@ -57,10 +57,29 @@ export interface MicStream {
 }
 
 /** Open the microphone; `raw` disables the browser's echo/noise/gain processing. */
-export async function openMic(raw: boolean, onChunk: (pcm: Float32Array) => void): Promise<MicStream> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: raw ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : true,
-  })
+export async function openMic(
+  raw: boolean,
+  onChunk: (pcm: Float32Array) => void,
+  deviceId?: string,
+): Promise<MicStream> {
+  const baseConstraints: MediaTrackConstraints | boolean = raw
+    ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    : true
+  const audio: MediaTrackConstraints | boolean = deviceId
+    ? {
+        ...(typeof baseConstraints === 'object' ? baseConstraints : {}),
+        deviceId: { ideal: deviceId },
+      }
+    : baseConstraints
+
+  let stream: MediaStream
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio })
+  } catch (err) {
+    if (!deviceId) throw err
+    // Fallback to the OS default microphone if the preferred device disappeared.
+    stream = await navigator.mediaDevices.getUserMedia({ audio: baseConstraints })
+  }
   try {
     const ctx = new AudioContext()
     const url = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'text/javascript' }))

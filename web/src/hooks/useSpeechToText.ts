@@ -26,12 +26,23 @@ const LID_STEPS: [number, number][] = [
 const LID_MOVE = 0.4
 const DEFAULT_LANG = 'en'
 const MIN_SPEECH_FOR_FINAL_LID = 0.5
-const LANG_STORAGE_KEY = 'openfox.speech.lang'
+import {
+  LAST_LANG_STORAGE_KEY,
+  parseDevicePriorityList,
+  pickPreferredMicDeviceId,
+  resolveSpeechModelInfo,
+} from '../lib/speech/config'
+import { settingResource, SETTINGS_KEYS } from '../lib/resources'
+import { snapshot } from '../lib/resourceCache'
+
+function readCachedSetting(key: string): string | undefined {
+  return snapshot<string>(settingResource.keyOf(key)).data
+}
 
 /** The last language tinylid was sure of: where the next recording starts. */
 function readSavedLang(): string {
   try {
-    const saved = localStorage.getItem(LANG_STORAGE_KEY)
+    const saved = localStorage.getItem(LAST_LANG_STORAGE_KEY)
     if (saved && MODEL_BY_LANG[saved]) return saved
   } catch {
     // storage unavailable
@@ -41,10 +52,16 @@ function readSavedLang(): string {
 
 function saveLang(lang: string): void {
   try {
-    localStorage.setItem(LANG_STORAGE_KEY, lang)
+    localStorage.setItem(LAST_LANG_STORAGE_KEY, lang)
   } catch {
     // storage unavailable
   }
+}
+
+export async function preloadSpeechModel(languageSetting?: string): Promise<void> {
+  const setting = languageSetting ?? readCachedSetting(SETTINGS_KEYS.SPEECH_LANGUAGE) ?? 'auto'
+  const info = resolveSpeechModelInfo(setting, readSavedLang())
+  await loadModel(info.model)
 }
 
 interface Options {
@@ -57,6 +74,7 @@ interface Options {
 interface Rec {
   lang: string
   file: string
+  forced: boolean
   /** live language checks consumed */
   step: number
   /** a live check already confirmed `lang` */
@@ -133,7 +151,7 @@ export function useSpeechToText({ onTranscript, onError, onPartial }: Options) {
   const maybeDetect = useCallback(
     async (run: number) => {
       const rec = recRef.current
-      if (!rec || rec.done || rec.step >= LID_STEPS.length) return
+      if (!rec || rec.done || rec.forced || rec.step >= LID_STEPS.length) return
       const [sec, minP] = LID_STEPS[rec.step]!
       const total = audioRef.current.reduce((n, c) => n + c.length, 0)
       if (total < sec * 16000) return
@@ -169,8 +187,11 @@ export function useSpeechToText({ onTranscript, onError, onPartial }: Options) {
     callbacksRef.current.onError(null)
     audioRef.current = []
     const run = ++runRef.current
-    const lang = lastLangRef.current
-    const model = MODEL_BY_LANG[lang] ?? 'en-ru-uk'
+    const languageSetting = readCachedSetting(SETTINGS_KEYS.SPEECH_LANGUAGE) ?? 'auto'
+    const resolved = resolveSpeechModelInfo(languageSetting, lastLangRef.current)
+    const lang = resolved.language
+    const model = resolved.model
+    const forced = resolved.mode === 'forced'
     setState('downloading')
 
     // Audio goes to the worker in order, one chunk at a time; the live language
@@ -195,7 +216,17 @@ export function useSpeechToText({ onTranscript, onError, onPartial }: Options) {
     try {
       await loadModel(model)
       if (runRef.current !== run) return
-      const mic = await openMic(true, onChunk)
+      let preferredDeviceId: string | undefined
+      const priority = parseDevicePriorityList(readCachedSetting(SETTINGS_KEYS.SPEECH_INPUT_DEVICES))
+      if (priority.length > 0 && navigator.mediaDevices?.enumerateDevices) {
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices()
+          preferredDeviceId = pickPreferredMicDeviceId(priority, devices)
+        } catch {
+          // fall back to OS default mic
+        }
+      }
+      const mic = await openMic(true, onChunk, preferredDeviceId)
       if (runRef.current !== run) {
         closeMic(mic)
         return
@@ -203,7 +234,7 @@ export function useSpeechToText({ onTranscript, onError, onPartial }: Options) {
       micRef.current = mic
       await startSession(model, langForModel(model, lang))
       if (runRef.current !== run) return
-      recRef.current = { lang, file: model, step: 0, confirmed: false, done: false }
+      recRef.current = { lang, file: model, forced, step: 0, confirmed: forced, done: false }
       setState('recording')
     } catch (err) {
       teardown()

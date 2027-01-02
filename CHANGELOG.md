@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.28.0 - 2027-01-02
+
+### Features
+
+- **Added Speech to Text tab in Global Settings** — view the active `tinyasr` model, force a recognition language independently from OpenFox's UI language (default: auto-detect), choose lazy (`On microphone click`) or eager (`On OpenFox startup`) model loading, and manage an **Input device priority** list (with disconnected microphones displayed in gray as **Unplugged**).
+- **System-wide dictation bridge for OpenFox Desktop** — configure one or more global shortcut macros (when running inside `openfox-desktop v0.3.0+`) to toggle dictation from any app via a floating overlay, copy the transcript to the clipboard, and paste it into the previously focused input.
+
+### Bug Fixes
+
+- **Preserved plugin state files on GitHub/path reinstalls** — `install.ts` now backs up and restores `credentials.json`, `credentials.key`, `settings.json`, `*.db`/`*.sqlite*`, and `data/` across plugin updates/reinstalls so accounts (such as Google Antigravity) are never wiped.
+
 ## 3.27.11 - 2027-01-02
 
 ### Bug Fixes

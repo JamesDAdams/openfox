@@ -49,6 +49,7 @@ import { UpdateBanner } from './components/UpdateBanner'
 import { PluginPanelHost } from './components/plugins/PluginPanelHost'
 import { NotificationToasts } from './components/notifications/NotificationToasts'
 import { ChangelogModal } from './components/ChangelogModal'
+import { GlobalSpeechBridge } from './components/GlobalSpeechBridge'
 import { InstallApmModal } from './components/InstallApmModal'
 import { clearApmInstallLink, parseApmInstallLink, type ApmInstallLink } from './lib/apm-install-link'
 import {
@@ -233,6 +234,11 @@ function App() {
           SETTINGS_KEYS.DISPLAY_CUSTOM_CSS,
           SETTINGS_KEYS.KEYBINDINGS,
           SETTINGS_KEYS.FEATURES_PER_SESSION_MCP,
+          SETTINGS_KEYS.SPEECH_LANGUAGE,
+          SETTINGS_KEYS.SPEECH_LOAD_MODE,
+          SETTINGS_KEYS.SPEECH_INPUT_DEVICES,
+          SETTINGS_KEYS.SPEECH_GLOBAL_ENABLED,
+          SETTINGS_KEYS.SPEECH_GLOBAL_SHORTCUTS,
         ])
         void mcpServersResource.refresh()
       })
@@ -607,6 +613,7 @@ function App() {
       <UpdateBanner />
       <PluginPanelHost />
       <NotificationToasts />
+      <GlobalSpeechBridge enabled={configFetched} />
       {apmInstallLink && connectionStatus === 'connected' && !showPasswordModal ? (
         <InstallApmModal link={apmInstallLink} onClose={() => setApmInstallLink(null)} />
       ) : null}

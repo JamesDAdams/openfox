@@ -1168,6 +1168,11 @@ export const SETTINGS_KEYS = {
   BROWSER_DOWNLOAD_LOCATION: 'browser.downloadLocation',
   BROWSER_EXECUTE_URL_RULES: 'browser.executeUrlRules',
   BROWSER_DOWNLOAD_FILE_RULES: 'browser.downloadFileRules',
+  SPEECH_LANGUAGE: 'speech.language',
+  SPEECH_LOAD_MODE: 'speech.loadMode',
+  SPEECH_INPUT_DEVICES: 'speech.inputDevices',
+  SPEECH_GLOBAL_ENABLED: 'speech.globalEnabled',
+  SPEECH_GLOBAL_SHORTCUTS: 'speech.globalShortcuts',
 } as const
 
 export const DISPLAY_SETTINGS_KEYS = [
