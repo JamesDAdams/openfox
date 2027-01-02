@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.27.1 - 2027-01-02
+
+### Features
+
+- **Added Browser tab in Global Settings (Antigravity-style)** — configure **Open links in** (`External Browser` / `Built-in Browser`), **Download location** (native folder picker in `openfox-desktop`), **Browsing data** (`Manage` per-site cookies & `Clear`), and **Browser Actuation Permissions** (**Execute URLs** and **Download files** Allow/Deny rules enforced by `desktop_browser` and Electron downloads).
+
 ## 3.27.0 - 2027-01-02
 
 ### Features

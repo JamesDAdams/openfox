@@ -13,6 +13,7 @@ import { BackupsTab } from './tabs/BackupsTab'
 import { KeybindingsTab } from './tabs/KeybindingsTab'
 import { ToolsTab } from './tabs/ToolsTab'
 import { McpServersTab } from './tabs/McpServersTab'
+import { BrowserTab } from './tabs/BrowserTab'
 import { PluginsTab } from './tabs/PluginsTab'
 import { ApmSection } from './ApmSection'
 import { useUpdateStore } from '../../stores/update'
@@ -35,6 +36,7 @@ export type CoreTab =
   | 'advanced'
   | 'tools'
   | 'mcp'
+  | 'browser'
 
 export type Tab = CoreTab | `plugin:${string}:${string}`
 
@@ -73,6 +75,7 @@ export function GlobalSettingsModal({ isOpen, onClose, initialTab }: GlobalSetti
     { id: 'instructions', label: t({ en: 'Instructions', fr: 'Instructions' }) },
     { id: 'tools', label: t({ en: 'Tools', fr: 'Outils' }) },
     { id: 'mcp', label: t({ en: 'MCP Servers', fr: 'Serveurs MCP' }) },
+    { id: 'browser', label: t({ en: 'Browser', fr: 'Navigateur' }) },
     { id: 'skills', label: t({ en: 'Skills', fr: 'Compétences' }) },
     { id: 'plugins', label: t({ en: 'Plugins', fr: 'Plugins' }) },
     { id: 'apm', label: t({ en: 'APM', fr: 'APM' }) },
@@ -121,6 +124,7 @@ export function GlobalSettingsModal({ isOpen, onClose, initialTab }: GlobalSetti
             {activeTab === 'keybindings' && <KeybindingsTab />}
             {activeTab === 'tools' && <ToolsTab />}
             {activeTab === 'mcp' && <McpServersTab />}
+            {activeTab === 'browser' && <BrowserTab />}
             {activeTab === 'updates' && <UpdatesTab />}
             {activeTab === 'backups' && <BackupsTab />}
             {activeTab === 'advanced' && <AdvancedTab onClose={onClose} />}

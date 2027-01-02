@@ -1164,6 +1164,10 @@ export const SETTINGS_KEYS = {
   UPDATE_REGISTRY: 'update.registry',
   UPDATE_CHECK_INTERVAL: 'update.checkInterval',
   BACKUPS_KEEP_LAST_THREE: 'backups.keepLastThree',
+  BROWSER_OPEN_LINKS_IN: 'browser.openLinksIn',
+  BROWSER_DOWNLOAD_LOCATION: 'browser.downloadLocation',
+  BROWSER_EXECUTE_URL_RULES: 'browser.executeUrlRules',
+  BROWSER_DOWNLOAD_FILE_RULES: 'browser.downloadFileRules',
 } as const
 
 export const DISPLAY_SETTINGS_KEYS = [

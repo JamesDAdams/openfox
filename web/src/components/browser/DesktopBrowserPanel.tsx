@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { ResizeHandle } from '../shared/ResizeHandle'
 import { ArrowLeftIcon, ArrowRightIcon, ReloadIcon, XCloseIcon } from '../shared/icons'
 import { useResizable } from '../../hooks/useResizable'
+import { useSetting } from '../../hooks/useSetting'
+import { SETTINGS_KEYS } from '../../lib/resources'
 import { useT } from '../../hooks/useT'
-import type { DesktopBrowserState } from '../../types/desktop'
+import type { DesktopBrowserRule, DesktopBrowserState } from '../../types/desktop'
 
 function hasCoveringOverlay(): boolean {
   if (typeof document === 'undefined') return false
@@ -25,6 +27,25 @@ export function DesktopBrowserPanel() {
   const [state, setState] = useState<DesktopBrowserState | null>(null)
   const [urlInput, setUrlInput] = useState('')
   const [editingUrl, setEditingUrl] = useState(false)
+  const openLinksInRaw = useSetting(SETTINGS_KEYS.BROWSER_OPEN_LINKS_IN, 'builtin').value
+  const downloadLocation = useSetting(SETTINGS_KEYS.BROWSER_DOWNLOAD_LOCATION, '').value
+  const downloadRulesRaw = useSetting(SETTINGS_KEYS.BROWSER_DOWNLOAD_FILE_RULES, '[]').value
+
+  useEffect(() => {
+    if (!browser?.syncSettings) return
+    let downloadFileRules: DesktopBrowserRule[] = []
+    try {
+      const parsed = JSON.parse(downloadRulesRaw) as unknown
+      if (Array.isArray(parsed)) downloadFileRules = parsed as DesktopBrowserRule[]
+    } catch {
+      downloadFileRules = []
+    }
+    browser.syncSettings({
+      openLinksIn: openLinksInRaw === 'external' ? 'external' : 'builtin',
+      downloadLocation,
+      downloadFileRules,
+    })
+  }, [browser, openLinksInRaw, downloadLocation, downloadRulesRaw])
 
   const { width, handleMouseDown } = useResizable({
     initialWidth: 600,

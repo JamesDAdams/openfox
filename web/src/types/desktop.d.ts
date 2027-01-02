@@ -38,6 +38,16 @@ export interface DesktopBrowserState {
   stopped: boolean
 }
 
+export interface DesktopBrowserRule {
+  mode: 'allow' | 'deny'
+  pattern: string
+}
+
+export interface DesktopBrowserCookieSummary {
+  domain: string
+  count: number
+}
+
 export interface DesktopBrowserBridge {
   getState: () => Promise<DesktopBrowserState>
   setBounds: (bounds: DesktopBrowserBounds) => void
@@ -48,6 +58,16 @@ export interface DesktopBrowserBridge {
   stop: () => Promise<void>
   resume: () => Promise<void>
   close: () => Promise<void>
+  getDefaultDownloadLocation?: () => Promise<string>
+  pickDownloadLocation?: () => Promise<string | null>
+  clearBrowsingData?: () => Promise<void>
+  listCookies?: () => Promise<DesktopBrowserCookieSummary[]>
+  clearDomainCookies?: (domain: string) => Promise<void>
+  syncSettings?: (settings: {
+    openLinksIn?: 'external' | 'builtin'
+    downloadLocation?: string
+    downloadFileRules?: DesktopBrowserRule[]
+  }) => void
   onState: (listener: (state: DesktopBrowserState) => void) => () => void
 }
 

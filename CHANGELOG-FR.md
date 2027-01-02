@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.27.1 - 2027-01-02
+
+### Nouveautés
+
+- **Ajout de l’onglet Navigateur dans les Paramètres globaux (façon Antigravity)** — configurez **Ouvrir les liens dans** (`Navigateur externe` / `Navigateur intégré`), **Emplacement des téléchargements** (sélecteur natif sous `openfox-desktop`), **Données de navigation** (**Gérer** les cookies par site et **Effacer**), et **Autorisations du navigateur agent** (règles Autoriser/Bloquer pour **Accès aux URLs** et **Téléchargement de fichiers**, appliquées par `desktop_browser` et Electron).
+
 ## 3.27.0 - 2027-01-02
 
 ### Nouveautés

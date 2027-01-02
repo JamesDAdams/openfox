@@ -1,5 +1,7 @@
 import type { Tool, ToolResult } from './types.js'
 import { callDesktopBrowser, isDesktopBrowserAvailable } from '../desktop-browser.js'
+import { evaluateBrowserUrlRules, parseBrowserRules } from '../desktop-browser-rules.js'
+import { getSetting, SETTINGS_KEYS } from '../db/settings.js'
 
 const ACTIONS = [
   'open',
@@ -84,6 +86,23 @@ export const desktopBrowserTool: Tool = {
         error: 'Missing required "action" parameter.',
         durationMs: Date.now() - start,
         truncated: false,
+      }
+    }
+
+    if (action === 'open' && typeof args['url'] === 'string') {
+      const normalizedUrl = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(args['url'].trim())
+        ? args['url'].trim()
+        : args['url'].trim().startsWith('localhost') || /^127\.0\.0\.1/.test(args['url'].trim())
+          ? `http://${args['url'].trim()}`
+          : `https://${args['url'].trim()}`
+      const rules = parseBrowserRules(getSetting(SETTINGS_KEYS.BROWSER_EXECUTE_URL_RULES))
+      if (!evaluateBrowserUrlRules(normalizedUrl, rules)) {
+        return {
+          success: false,
+          error: `URL blocked by Browser actuation rules: ${normalizedUrl}`,
+          durationMs: Date.now() - start,
+          truncated: false,
+        }
       }
     }
 
