@@ -11,6 +11,7 @@ export interface DesktopUpdateState {
 
 export interface DesktopInfo {
   isDesktop: true
+  platform?: string
   version: string
   managedServer: boolean
   serverUrl: string
@@ -19,6 +20,7 @@ export interface DesktopInfo {
 
 export interface OpenFoxDesktopBridge {
   isDesktop: true
+  platform?: string
   getInfo: () => Promise<DesktopInfo>
   checkForUpdates: () => Promise<DesktopUpdateState>
   downloadUpdate: () => Promise<DesktopUpdateState>

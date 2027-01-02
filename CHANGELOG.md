@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.26.15 - 2027-01-02
+
+### Enhancements
+
+- **Integrated macOS window controls inside the OpenFox header when running in OpenFox Desktop** — on macOS `openfox-desktop` (`hiddenInset` titlebar), the header now reserves left space (`pl-[76px]`) for the traffic-light buttons and supports window dragging on empty areas while keeping every button and link interactive.
+
 ## 3.26.14 - 2027-01-02
 
 ### Enhancements

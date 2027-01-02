@@ -48,6 +48,10 @@ interface HeaderProps {
 
 export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
   const t = useT()
+  const isMacDesktop =
+    typeof window !== 'undefined' &&
+    Boolean(window.openfoxDesktop?.isDesktop) &&
+    (window.openfoxDesktop?.platform === 'darwin' || /Mac/i.test(navigator.userAgent))
   const [showSettings, setShowSettings] = useState(false)
   const [settingsTab, setSettingsTab] = useState<Tab>('instructions')
   const [sessionDropdownOpen, setSessionDropdownOpen] = useState(false)
@@ -230,7 +234,11 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
         ...(session?.id ? { sessionId: session.id } : {}),
       }}
     >
-      <header className="h-8 bg-secondary border-b border-border flex items-center justify-between px-2">
+      <header
+        className={`h-8 bg-secondary border-b border-border flex items-center justify-between px-2 ${
+          isMacDesktop ? 'desktop-mac-titlebar pl-[76px]' : ''
+        }`}
+      >
         <div className="flex items-center gap-2 flex-1 min-w-0 overflow-hidden">
           {(onMenuClick && isSessionPage) || (onMenuClick && isSplit) ? (
             <button

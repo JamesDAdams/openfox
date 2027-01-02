@@ -234,6 +234,20 @@
   }
 }
 
+/* macOS OpenFox Desktop integrates window traffic lights inside the top header. */
+.desktop-mac-titlebar {
+  -webkit-app-region: drag;
+}
+
+.desktop-mac-titlebar button,
+.desktop-mac-titlebar a,
+.desktop-mac-titlebar input,
+.desktop-mac-titlebar select,
+.desktop-mac-titlebar [role='button'],
+.desktop-mac-titlebar [data-no-drag] {
+  -webkit-app-region: no-drag;
+}
+
 /* iOS auto-zooms the page when a focused field renders below 16px. With
    pinch-zoom disabled in the viewport meta, this closes the last zoom path on
    touch devices; !important beats per-element text-size utilities. */

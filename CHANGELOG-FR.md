@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.26.15 - 2027-01-02
+
+### Améliorations
+
+- **Intégration des boutons de fenêtre macOS dans l’en-tête OpenFox sous OpenFox Desktop** — sur macOS dans `openfox-desktop` (`titleBarStyle: 'hiddenInset'`), l’en-tête réserve désormais l’espace à gauche (`pl-[76px]`) pour les feux tricolores et permet de déplacer la fenêtre depuis les zones vides tout en gardant tous les boutons cliquables.
+
 ## 3.26.14 - 2027-01-02
 
 ### Améliorations
