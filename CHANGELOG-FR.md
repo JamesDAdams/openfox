@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## 3.26.14 - 2027-01-02
+
+### Améliorations
+
+- **Onglets dédiés Sauvegardes et Serveurs MCP dans les Paramètres** — **Sauvegardes et restauration** a été déplacé de **Mises à jour** vers son propre onglet **Sauvegardes**, et **Serveurs MCP** a été déplacé d’**Outils** vers son propre onglet **Serveurs MCP**.
+
+### Corrections de bugs
+
+- **Restauration du menu « Ouvrir dans » (Finder, VS Code, Xcode, Android Studio, IntelliJ IDEA, Terminal) dans l’en-tête de session en vue divisée** — `SessionPane` affiche désormais un `ProjectOpenMenu` compact avec les boutons d’action à droite du nom de la session.
+
 ## 3.26.13 - 2027-01-02
 
 ### Corrections de bugs

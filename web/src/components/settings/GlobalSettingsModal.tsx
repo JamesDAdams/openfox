@@ -9,8 +9,10 @@ import { InstructionsTab } from './tabs/InstructionsTab'
 import { DisplayTab } from './tabs/DisplayTab'
 import { AdvancedTab } from './tabs/AdvancedTab'
 import { UpdatesTab } from './tabs/UpdatesTab'
+import { BackupsTab } from './tabs/BackupsTab'
 import { KeybindingsTab } from './tabs/KeybindingsTab'
 import { ToolsTab } from './tabs/ToolsTab'
+import { McpServersTab } from './tabs/McpServersTab'
 import { PluginsTab } from './tabs/PluginsTab'
 import { ApmSection } from './ApmSection'
 import { useUpdateStore } from '../../stores/update'
@@ -29,8 +31,10 @@ export type CoreTab =
   | 'display'
   | 'keybindings'
   | 'updates'
+  | 'backups'
   | 'advanced'
   | 'tools'
+  | 'mcp'
 
 export type Tab = CoreTab | `plugin:${string}:${string}`
 
@@ -68,6 +72,7 @@ export function GlobalSettingsModal({ isOpen, onClose, initialTab }: GlobalSetti
   const tabs: { id: Tab; label: string; showDot?: boolean }[] = [
     { id: 'instructions', label: t({ en: 'Instructions', fr: 'Instructions' }) },
     { id: 'tools', label: t({ en: 'Tools', fr: 'Outils' }) },
+    { id: 'mcp', label: t({ en: 'MCP Servers', fr: 'Serveurs MCP' }) },
     { id: 'skills', label: t({ en: 'Skills', fr: 'Compétences' }) },
     { id: 'plugins', label: t({ en: 'Plugins', fr: 'Plugins' }) },
     { id: 'apm', label: t({ en: 'APM', fr: 'APM' }) },
@@ -75,6 +80,7 @@ export function GlobalSettingsModal({ isOpen, onClose, initialTab }: GlobalSetti
     { id: 'display', label: t({ en: 'Display', fr: 'Affichage' }) },
     { id: 'keybindings', label: t({ en: 'Keybindings', fr: 'Raccourcis clavier' }) },
     { id: 'updates', label: t({ en: 'Updates', fr: 'Mises à jour' }), showDot: updateAvailable },
+    { id: 'backups', label: t({ en: 'Backups', fr: 'Sauvegardes' }) },
     { id: 'advanced', label: t({ en: 'Advanced', fr: 'Avancé' }) },
     ...pluginTabs.map((tab) => ({
       id: `plugin:${tab.pluginId}:${tab.id}` as Tab,
@@ -114,7 +120,9 @@ export function GlobalSettingsModal({ isOpen, onClose, initialTab }: GlobalSetti
             {activeTab === 'display' && <DisplayTab />}
             {activeTab === 'keybindings' && <KeybindingsTab />}
             {activeTab === 'tools' && <ToolsTab />}
+            {activeTab === 'mcp' && <McpServersTab />}
             {activeTab === 'updates' && <UpdatesTab />}
+            {activeTab === 'backups' && <BackupsTab />}
             {activeTab === 'advanced' && <AdvancedTab onClose={onClose} />}
             {activePluginTab && <PluginSettingsTabContent tab={activePluginTab} />}
           </PluginZone>

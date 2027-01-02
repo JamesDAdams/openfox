@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ToolsTab, McpServerFormFields, buildMcpTransportBody, DEFAULT_MCP_FORM_DATA } from './ToolsTab'
+import { McpServersTab } from './McpServersTab'
 
 const { mockSettings, mockSetSetting } = vi.hoisted(() => ({
   mockSettings: {} as Record<string, string>,
@@ -122,7 +123,7 @@ vi.mock('../../shared/SelfContainedModal', () => ({
   },
 }))
 
-describe('ToolsTab MCP server toggle isolation', () => {
+describe('McpServersTab MCP server toggle isolation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -131,14 +132,14 @@ describe('ToolsTab MCP server toggle isolation', () => {
   })
 
   it('should render server list', async () => {
-    render(<ToolsTab />)
+    render(<McpServersTab />)
     await screen.findByText('server-a')
     expect(screen.getByText('server-b')).toBeDefined()
   })
 
   it('toggling server-a sends PUT to correct endpoint with disabled:true', async () => {
     const user = userEvent.setup()
-    render(<ToolsTab />)
+    render(<McpServersTab />)
     await screen.findByText('server-a')
 
     // The first MCP server toggle is inside the server-a row. Find all toggles
@@ -160,7 +161,7 @@ describe('ToolsTab MCP server toggle isolation', () => {
 
   it('toggling server-b sends PUT to correct endpoint with disabled:true', async () => {
     const user = userEvent.setup()
-    render(<ToolsTab />)
+    render(<McpServersTab />)
     await screen.findByText('server-b')
 
     const mcpSectionEl = screen.getByTestId('mcp-servers-heading').closest('div')!.parentElement!
@@ -180,7 +181,7 @@ describe('ToolsTab MCP server toggle isolation', () => {
 
   it('toggling tool on server-a sends PUT to correct tools endpoint', async () => {
     const user = userEvent.setup()
-    render(<ToolsTab />)
+    render(<McpServersTab />)
     await screen.findByText('server-a')
 
     // Expand server-a by clicking on its header
@@ -204,7 +205,7 @@ describe('ToolsTab MCP server toggle isolation', () => {
 
   it('optimistically updates toggle on tool click and rolls back on failure', async () => {
     const user = userEvent.setup()
-    render(<ToolsTab />)
+    render(<McpServersTab />)
     await screen.findByText('server-a')
     await user.click(screen.getByText('server-a'))
 
@@ -356,7 +357,7 @@ describe('McpServerFormFields — key/value editor and APM lock', () => {
 
   it('reloads a single MCP server from its reload button', async () => {
     const user = userEvent.setup()
-    render(<ToolsTab />)
+    render(<McpServersTab />)
     await screen.findByText('server-a')
 
     await user.click(screen.getByRole('button', { name: 'Reload server-a' }))

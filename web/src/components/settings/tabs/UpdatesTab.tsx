@@ -8,7 +8,6 @@ import { useConfig } from '../../../hooks/useConfig'
 import { useUpdateStore } from '../../../stores/update'
 import { AutoUpdateModal } from '../../AutoUpdateModal'
 import { ChangelogModal } from '../../ChangelogModal'
-import { BackupsSection } from '../BackupsSection'
 import { UpdateChannelSection } from '../UpdateChannelSection'
 import { OpenFoxDesktopSection } from '../OpenFoxDesktopSection'
 
@@ -216,9 +215,6 @@ export function UpdatesTab() {
 
       <hr className="border-border" />
       <OpenFoxDesktopSection />
-
-      <hr className="border-border" />
-      <BackupsSection channel={updateChannel} />
     </div>
   )
 }

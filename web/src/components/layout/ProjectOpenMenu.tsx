@@ -17,6 +17,8 @@ import type { OpenTargetId } from '@shared/open-targets.js'
 
 interface ProjectOpenMenuProps {
   projectId: string
+  /** Compact button sizing for split-view pane headers. */
+  compact?: boolean
 }
 
 function iconFor(targetId: OpenTargetId) {
@@ -29,7 +31,7 @@ function iconFor(targetId: OpenTargetId) {
   return <AppWindowIcon className="w-4 h-4" />
 }
 
-export function ProjectOpenMenu({ projectId }: ProjectOpenMenuProps) {
+export function ProjectOpenMenu({ projectId, compact = false }: ProjectOpenMenuProps) {
   const t = useT()
   const { data } = useResource(openTargetsResource, projectId)
   const targets = (data?.targets ?? []).filter((target) => target.available)
@@ -61,12 +63,12 @@ export function ProjectOpenMenu({ projectId }: ProjectOpenMenuProps) {
       trigger={
         <button
           type="button"
-          className="p-2.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors flex items-center gap-0.5"
+          className={`${compact ? 'p-1' : 'p-2.5'} rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors flex items-center gap-0.5 shrink-0`}
           title={t({ en: 'Open project folder', fr: 'Ouvrir le dossier du projet' })}
           aria-label={t({ en: 'Open project folder', fr: 'Ouvrir le dossier du projet' })}
         >
-          <FolderIcon className="w-4 h-4" />
-          <ChevronDownIcon className="w-3 h-3 text-text-muted" />
+          <FolderIcon className={compact ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
+          <ChevronDownIcon className={`${compact ? 'w-2.5 h-2.5' : 'w-3 h-3'} text-text-muted`} />
         </button>
       }
     />

@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { UpdatesTab } from './UpdatesTab'
+import { BackupsTab } from './BackupsTab'
 
 const { mockSettings, mockSetSetting, mockCheck } = vi.hoisted(() => ({
   mockSettings: {} as Record<string, string>,
@@ -37,7 +38,7 @@ describe('UpdatesTab', () => {
     delete window.openfoxDesktop
   })
 
-  it('renders updates, channel, registry, check interval, changelog, and backups controls', () => {
+  it('renders updates, channel, registry, check interval, and changelog controls without backups', () => {
     render(<UpdatesTab />)
     expect(screen.getByText('Updates')).toBeDefined()
     expect(screen.getByText('v3.26.8')).toBeDefined()
@@ -47,6 +48,11 @@ describe('UpdatesTab', () => {
     expect(screen.getByText('View Changelog →')).toBeDefined()
     expect(screen.getByTestId('openfox-desktop-promo')).toBeDefined()
     expect(screen.queryByTestId('openfox-desktop-updater')).toBeNull()
+    expect(screen.queryByText('Backups & Rollback')).toBeNull()
+  })
+
+  it('renders Backups & Rollback inside BackupsTab', () => {
+    render(<BackupsTab />)
     expect(screen.getByText('Backups & Rollback')).toBeDefined()
     expect(screen.getByText('Create Backup')).toBeDefined()
   })

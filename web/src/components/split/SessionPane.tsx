@@ -11,6 +11,7 @@ import { SidebarSummaryHeader } from '../plan/SidebarSummaryHeader'
 import { TasksModal } from '../tasks/TasksModal'
 import { ProjectSettingsModal } from '../settings/ProjectSettingsModal'
 import { PluginZone } from '../plugins/PluginZone'
+import { ProjectOpenMenu } from '../layout/ProjectOpenMenu'
 import { DropdownMenu } from '../shared/DropdownMenu'
 import { authFetch } from '../../lib/api'
 import {
@@ -269,6 +270,11 @@ export function SessionPane({ sessionId, focused, controlOpen = true, onFocus, o
         >
           <ReloadIcon className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
         </button>
+        {project && (
+          <div className="flex items-center shrink-0" onClick={(e) => e.stopPropagation()} data-testid="pane-open-menu">
+            <ProjectOpenMenu projectId={project.id} compact />
+          </div>
+        )}
         <div className="flex items-center gap-1 shrink-0 [&_button]:!p-1" onClick={(e) => e.stopPropagation()}>
           <PluginZone id="session.header.actions" className="flex items-center gap-1 shrink-0" context={paneContext} />
         </div>

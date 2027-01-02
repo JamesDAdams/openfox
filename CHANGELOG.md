@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.26.14 - 2027-01-02
+
+### Enhancements
+
+- **Dedicated Backups and MCP Servers tabs in Settings** — moved **Backups & Rollback** out of **Updates** into its own **Backups** tab, and moved **MCP Servers** out of **Tools** into its own **MCP Servers** tab.
+
+### Bug Fixes
+
+- **Restored the Open In menu (Finder, VS Code, Xcode, Android Studio, IntelliJ IDEA, Terminal) in Split View pane headers** — `SessionPane` now renders a compact `ProjectOpenMenu` alongside the right-side session action buttons.
+
 ## 3.26.13 - 2027-01-02
 
 ### Bug Fixes
