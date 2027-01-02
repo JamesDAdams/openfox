@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.26.3 - 2027-01-02
+
+### Corrections de bugs
+
+- **Correction des lenteurs de plusieurs secondes à l’ouverture de projets, la création de sessions et les clics** — `GET /api/mcp/servers?workdir=…` ne bloque plus en attendant la connexion de serveurs MCP projet lents ou inactifs (jusqu’à 44 s constatés) : il renvoie immédiatement l’état courant et synchronise en arrière-plan via `mcp.servers.changed`. Ajout d’un cache borné `tailSnapshotCache` dans `getEventsSinceSnapshotTail()` pour ne plus relire et parser 24–32 Mo à chaque clic, passage des routes d’action (`provider`, `pin-effort`, `mode`, `danger-level`, `night-mode`, `mcp/overrides`) et de `setDangerLevel`/`setNightMode`/`renameSession`/`setRunning` sur les métadonnées légères, et remplacement du chargement de 1 000 sessions dans `createSession()` par `COUNT(*)`.
+
 ## 3.26.2 - 2027-01-01
 
 ### Corrections de bugs
