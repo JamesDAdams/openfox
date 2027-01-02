@@ -118,11 +118,13 @@ function PluginDescription({ description }: { description?: string }) {
 function PluginCardLayout({
   header,
   right,
+  body,
   footer,
   children,
 }: {
   header: ReactNode
   right: ReactNode
+  body?: ReactNode
   footer?: ReactNode
   children?: ReactNode
 }) {
@@ -132,6 +134,7 @@ function PluginCardLayout({
         <div className="flex-1 min-w-0">{header}</div>
         {right}
       </div>
+      {body ? <div className="w-full min-w-0">{body}</div> : null}
       {footer ? <div className="flex items-center justify-between gap-2 pt-2 mt-1">{footer}</div> : null}
       {children}
     </div>
@@ -251,6 +254,10 @@ function InstalledPluginCard({
             <span className={`text-[10px] px-1.5 py-0.5 rounded border ${statusClass}`}>{statusLabel}</span>
             <span className="text-[10px] text-text-muted">{`API v${plugin.apiVersion}`}</span>
           </PluginTitle>
+        </>
+      }
+      body={
+        <>
           <PluginDescription description={plugin.description} />
           <div className="flex flex-wrap items-center gap-1.5 mt-2">
             {CAPABILITY_ORDER.filter((capability) => plugin.capabilities.includes(capability)).map((capability) => (
