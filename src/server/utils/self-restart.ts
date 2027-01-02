@@ -31,7 +31,7 @@ export function respawnSelf(): void {
   // `--no-browser` doubles as the marker of a restart chain: never stack it.
   const args = process.argv.slice(2)
   if (!args.includes('--no-browser')) args.push('--no-browser')
-  const env = { ...process.env }
+  const env: NodeJS.ProcessEnv = { ...process.env, OPENFOX_NO_BROWSER: '1' }
   delete env['OPENFOX_SUPERVISED']
   spawn(process.execPath, [...process.execArgv, script, ...args], {
     detached: true,

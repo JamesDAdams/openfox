@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.27.3 - 2027-01-02
+
+### Corrections de bugs
+
+- **Application de `OPENFOX_NO_BROWSER=1` après une mise à jour** — `supervisor.ts` et `respawnSelf()` définissent désormais `OPENFOX_NO_BROWSER=1` en plus de `--no-browser`, et `serve.ts` le respecte pour qu’une mise à jour depuis l’interface web ne rouvre plus d’onglet navigateur.
+
 ## 3.27.2 - 2027-01-02
 
 ### Améliorations

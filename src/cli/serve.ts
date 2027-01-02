@@ -115,7 +115,7 @@ export async function runServe(options: ServeOptions): Promise<void> {
     configPath: getGlobalConfigPath(mode),
   })
 
-  if (merged.server.openBrowser) {
+  if (merged.server.openBrowser && process.env['OPENFOX_NO_BROWSER'] !== '1') {
     open(`http://${merged.server.host === '127.0.0.1' ? 'localhost' : merged.server.host}:${merged.server.port}`).catch(
       () => {
         logger.warn('Could not open browser automatically')

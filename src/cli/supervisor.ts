@@ -29,12 +29,12 @@ export interface SupervisorOptions {
   spawnChild?: (script: string, args: string[]) => ChildProcess
 }
 
-function defaultSpawn(script: string, args: string[]): ChildProcess {
+function defaultSpawn(script: string, args: string[], noBrowser = false): ChildProcess {
   return spawn(process.execPath, [...process.execArgv, script, ...args], {
     stdio: 'inherit',
     windowsHide: true,
     // The child must not build its own supervisor chain.
-    env: { ...process.env, OPENFOX_SUPERVISED: '1' },
+    env: { ...process.env, OPENFOX_SUPERVISED: '1', ...(noBrowser ? { OPENFOX_NO_BROWSER: '1' } : {}) },
   })
 }
 
@@ -47,7 +47,8 @@ export function runSupervisor(options: SupervisorOptions = {}): Promise<number> 
   if (!script) return Promise.resolve(1)
   const args = options.args ?? process.argv.slice(2)
   let currentArgs = [...args]
-  const spawnChild = options.spawnChild ?? defaultSpawn
+  let restartNoBrowser = false
+  const spawnChild = options.spawnChild ?? ((s: string, a: string[]) => defaultSpawn(s, a, restartNoBrowser))
 
   return new Promise<number>((resolve) => {
     let consecutive = 0
@@ -82,6 +83,7 @@ export function runSupervisor(options: SupervisorOptions = {}): Promise<number> 
           // The server asked for an update restart: relaunch at once, no backoff,
           // and never reopen a browser tab since the UI is already open.
           consecutive = 0
+          restartNoBrowser = true
           if (!currentArgs.includes('--no-browser')) currentArgs = [...currentArgs, '--no-browser']
           appendToLogFile(`[${new Date().toISOString()}] [INFO] supervisor relaunching after update restart`)
           setTimeout(launch, 200)

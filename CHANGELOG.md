@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.27.3 - 2027-01-02
+
+### Bug Fixes
+
+- **Enforced `OPENFOX_NO_BROWSER=1` on update restarts** — `supervisor.ts` and `respawnSelf()` now set `OPENFOX_NO_BROWSER=1` in addition to `--no-browser`, and `serve.ts` honors it so updating OpenFox from the web UI never opens an extra browser tab.
+
 ## 3.27.2 - 2027-01-02
 
 ### Enhancements
