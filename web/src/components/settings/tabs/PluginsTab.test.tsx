@@ -163,6 +163,22 @@ describe('PluginsTab', () => {
     expect(warningSpan?.textContent).toBe('⚠️ Warning Terms')
   })
 
+  it('sanitizes html in plugin description', () => {
+    pluginsRef.current = [
+      makePlugin({
+        description:
+          'Safe <span class="text-accent-error">warn</span><script>alert(1)</script><img src="x" onerror="alert(2)">',
+      }),
+    ]
+
+    const { container } = render(<PluginsTab />)
+    expect(container.querySelector('.text-accent-error')?.textContent).toBe('warn')
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.innerHTML).not.toContain('onerror')
+    expect(container.innerHTML).not.toContain('alert(1)')
+  })
+
   it('renders installed plugins with status, capabilities and contribution summary', () => {
     pluginsRef.current = [makePlugin({ author: 'Alice Developer' })]
     render(<PluginsTab />)

@@ -1,6 +1,7 @@
 import { createContext, useEffect, type ComponentType } from 'react'
 import * as iconsModule from '../shared/icons'
 import { invokePluginRpc, type PluginListData } from '../../lib/plugin-actions'
+import { sanitizeSvg } from '../../lib/sanitize'
 import { scheduleBackgroundPluginRpc } from '../../lib/plugin-rpc-scheduler'
 import { resolvePluginIframeUrl, resolveSandboxAttribute } from '../../lib/plugin-iframe'
 import { pluginListResource } from '../../lib/resources'
@@ -153,13 +154,16 @@ export function pluginIcon(name: string | undefined): IconComponent {
   if (name) {
     const trimmed = name.trim()
     if (trimmed.startsWith('<svg')) {
-      return function RawSvgIcon({ className = 'w-4 h-4' }: { className?: string }) {
-        return (
-          <span
-            className={`inline-flex items-center justify-center [&>svg]:w-full [&>svg]:h-full ${className}`}
-            dangerouslySetInnerHTML={{ __html: trimmed }}
-          />
-        )
+      const safeSvg = sanitizeSvg(trimmed)
+      if (safeSvg) {
+        return function RawSvgIcon({ className = 'w-4 h-4' }: { className?: string }) {
+          return (
+            <span
+              className={`inline-flex items-center justify-center [&>svg]:w-full [&>svg]:h-full ${className}`}
+              dangerouslySetInnerHTML={{ __html: safeSvg }}
+            />
+          )
+        }
       }
     }
     if (/^[Mm]\s*[\d.-]/.test(trimmed)) {
