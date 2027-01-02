@@ -32,7 +32,7 @@ export function resolveUpdateCheckIntervalMs(raw: string | null | undefined): nu
  * re-checks whenever the interval configured in `update.checkInterval`
  * elapsed. When an update is available it emits an OpenFox notification once
  * per latest version (toast + notification center), with an action opening
- * Settings → Advanced.
+ * Settings → Updates.
  */
 export class OpenFoxUpdateChecker {
   private timer: NodeJS.Timeout | null = null
@@ -91,7 +91,7 @@ export class OpenFoxUpdateChecker {
       actions: [
         {
           label: { en: 'Open Settings', fr: 'Ouvrir les paramètres' },
-          onActivate: { kind: 'openSettings', tab: 'advanced' },
+          onActivate: { kind: 'openSettings', tab: 'updates' },
         },
       ],
     })

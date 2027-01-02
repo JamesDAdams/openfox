@@ -1,0 +1,99 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { UpdatesTab } from './UpdatesTab'
+
+const { mockSettings, mockSetSetting, mockCheck } = vi.hoisted(() => ({
+  mockSettings: {} as Record<string, string>,
+  mockSetSetting: vi.fn(),
+  mockCheck: vi.fn(),
+}))
+
+vi.mock('../../../hooks/useSetting', () => ({
+  useSetting: (key: string, fallback = '') => ({ value: mockSettings[key] ?? fallback, loading: false }),
+}))
+
+vi.mock('../../../lib/resources', async (importOriginal) => ({
+  ...(await importOriginal()),
+  setSetting: mockSetSetting,
+}))
+
+vi.mock('../../../hooks/useConfig', () => ({
+  useConfig: () => ({ config: { version: '3.26.8' } }),
+}))
+
+vi.mock('../../../stores/update', () => ({
+  useUpdateStore: (selector: (state: unknown) => unknown) =>
+    selector({ status: 'upToDate', latest: '3.26.8', check: mockCheck }),
+}))
+
+describe('UpdatesTab', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    Object.keys(mockSettings).forEach((k) => delete mockSettings[k])
+  })
+
+  it('renders updates, channel, registry, check interval, changelog, and backups controls', () => {
+    render(<UpdatesTab />)
+    expect(screen.getByText('Updates')).toBeDefined()
+    expect(screen.getByText('v3.26.8')).toBeDefined()
+    expect(screen.getByText('Update Channel')).toBeDefined()
+    expect(screen.getByLabelText('Update Registry')).toBeDefined()
+    expect(screen.getByLabelText('Check for OpenFox updates')).toBeDefined()
+    expect(screen.getByText('View Changelog →')).toBeDefined()
+    expect(screen.getByText('Backups & Rollback')).toBeDefined()
+    expect(screen.getByText('Create Backup')).toBeDefined()
+  })
+
+  it('renders update channel selector, asks confirmation, and changes channel', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<UpdatesTab />)
+    const select = container.querySelector('select') as HTMLSelectElement
+    expect(select).toBeTruthy()
+
+    await user.selectOptions(select, 'pre-release')
+    expect(document.body.textContent).toContain('Switch to Pre-release branch?')
+
+    const confirmBtn = Array.from(document.body.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Switch branch'),
+    )
+    expect(confirmBtn).toBeTruthy()
+    await user.click(confirmBtn!)
+
+    expect(mockSetSetting).toHaveBeenCalledWith('update.channel', 'pre-release')
+    expect(container.textContent).toContain('Warning: this branch may be unstable')
+
+    await user.selectOptions(select, 'dev')
+    expect(document.body.textContent).toContain('Switch to Dev branch?')
+    const confirmBtnDev = Array.from(document.body.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Switch branch'),
+    )
+    await user.click(confirmBtnDev!)
+
+    expect(mockSetSetting).toHaveBeenCalledWith('update.channel', 'dev')
+    expect(container.textContent).toContain('Warning: this branch is even less stable')
+  })
+
+  it('persists update.registry and re-checks when switching to github', async () => {
+    render(<UpdatesTab />)
+    const select = screen.getByLabelText('Update Registry')
+    await userEvent.setup().selectOptions(select, 'github')
+    expect(mockSetSetting).toHaveBeenCalledWith('update.registry', 'github')
+    expect(mockCheck).toHaveBeenCalledWith(true, 'stable', 'github')
+  })
+
+  it('renders the OpenFox update check interval selector and persists it', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<UpdatesTab />)
+    const select = container.querySelector('#openfox-update-check-interval') as HTMLSelectElement
+    expect(select).toBeTruthy()
+    expect(select.value).toBe('1h')
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['5m', '30m', '1h', '3h', '6h', '12h', '24h'])
+
+    await user.selectOptions(select, '30m')
+    expect(mockSetSetting).toHaveBeenCalledWith('update.checkInterval', '30m')
+  })
+})

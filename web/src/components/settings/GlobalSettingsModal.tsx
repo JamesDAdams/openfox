@@ -8,6 +8,7 @@ import { SkillsContent } from './SkillsModal'
 import { InstructionsTab } from './tabs/InstructionsTab'
 import { DisplayTab } from './tabs/DisplayTab'
 import { AdvancedTab } from './tabs/AdvancedTab'
+import { UpdatesTab } from './tabs/UpdatesTab'
 import { KeybindingsTab } from './tabs/KeybindingsTab'
 import { ToolsTab } from './tabs/ToolsTab'
 import { PluginsTab } from './tabs/PluginsTab'
@@ -20,7 +21,16 @@ import { usePlugins } from '../../hooks/usePlugins'
 import { useLocalizedString } from '../../hooks/useLocalizedString'
 
 export type CoreTab =
-  'instructions' | 'skills' | 'plugins' | 'apm' | 'notifications' | 'display' | 'keybindings' | 'advanced' | 'tools'
+  | 'instructions'
+  | 'skills'
+  | 'plugins'
+  | 'apm'
+  | 'notifications'
+  | 'display'
+  | 'keybindings'
+  | 'updates'
+  | 'advanced'
+  | 'tools'
 
 export type Tab = CoreTab | `plugin:${string}:${string}`
 
@@ -64,7 +74,8 @@ export function GlobalSettingsModal({ isOpen, onClose, initialTab }: GlobalSetti
     { id: 'notifications', label: t({ en: 'Notifications', fr: 'Notifications' }) },
     { id: 'display', label: t({ en: 'Display', fr: 'Affichage' }) },
     { id: 'keybindings', label: t({ en: 'Keybindings', fr: 'Raccourcis clavier' }) },
-    { id: 'advanced', label: t({ en: 'Advanced', fr: 'Avancé' }), showDot: updateAvailable },
+    { id: 'updates', label: t({ en: 'Updates', fr: 'Mises à jour' }), showDot: updateAvailable },
+    { id: 'advanced', label: t({ en: 'Advanced', fr: 'Avancé' }) },
     ...pluginTabs.map((tab) => ({
       id: `plugin:${tab.pluginId}:${tab.id}` as Tab,
       label: localize(tab.label),
@@ -103,6 +114,7 @@ export function GlobalSettingsModal({ isOpen, onClose, initialTab }: GlobalSetti
             {activeTab === 'display' && <DisplayTab />}
             {activeTab === 'keybindings' && <KeybindingsTab />}
             {activeTab === 'tools' && <ToolsTab />}
+            {activeTab === 'updates' && <UpdatesTab />}
             {activeTab === 'advanced' && <AdvancedTab onClose={onClose} />}
             {activePluginTab && <PluginSettingsTabContent tab={activePluginTab} />}
           </PluginZone>

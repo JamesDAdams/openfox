@@ -56,7 +56,7 @@ describe('OpenFoxUpdateChecker', () => {
       'openfox',
       expect.objectContaining({
         title: { en: 'OpenFox update available: v3.5.0', fr: 'Mise à jour OpenFox disponible : v3.5.0' },
-        actions: [expect.objectContaining({ onActivate: { kind: 'openSettings', tab: 'advanced' } })],
+        actions: [expect.objectContaining({ onActivate: { kind: 'openSettings', tab: 'updates' } })],
       }),
     )
 

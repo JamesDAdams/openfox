@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.26.9 - 2027-01-02
+
+### Enhancements
+
+- **Moved Updates, Changelog and Backups into a dedicated Settings → Updates tab** — update checks, channel/registry selection, check interval, changelog viewer (`Show on update`), backups and the update notification dot now live in their own **Updates** tab separate from **Advanced**. Update notifications now open Settings → Updates directly.
+
 ## 3.26.8 - 2027-01-02
 
 ### Enhancements
