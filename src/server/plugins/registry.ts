@@ -515,8 +515,14 @@ export class PluginRegistry implements ProviderPluginRegistry, PluginRegistryCon
     this.entries.set(kind, map)
 
     const existing = map.get(id)
-    const pluginId = this.currentPluginId ?? existing?.pluginId ?? UNKNOWN_PLUGIN
-    if (existing && this.currentPluginId !== undefined && existing.pluginId !== pluginId) {
+    const explicitPluginId =
+      value && typeof value === 'object' && typeof (value as { pluginId?: unknown }).pluginId === 'string'
+        ? (value as unknown as { pluginId: string }).pluginId
+        : undefined
+    const ownerPluginId =
+      explicitPluginId && existing && explicitPluginId === existing.pluginId ? explicitPluginId : this.currentPluginId
+    const pluginId = ownerPluginId ?? existing?.pluginId ?? UNKNOWN_PLUGIN
+    if (existing && ownerPluginId !== undefined && existing.pluginId !== pluginId) {
       this.conflicts.push(`Plugin ${kind} '${id}' is already registered by '${existing.pluginId}'`)
       return false
     }

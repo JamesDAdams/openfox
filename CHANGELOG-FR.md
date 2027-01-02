@@ -1,5 +1,83 @@
 # Journal des modifications
 
+## 3.28.2 - 2027-01-02
+
+### Corrections de bugs
+
+- **Correction du faux conflit `uiPanel 'quota-modal'`** — `PluginRegistry.register()` respecte désormais un `pluginId` explicite identique au propriétaire lors des mises à jour asynchrones (empêchant `openfox-google-antigravity` de passer en `Error` quand `openfox-quota` rafraîchit sa modale).
+- **Complétion de `CHANGELOG-FR.md` et sécurisation de l’étape `Notify Teams`** — ajout des sections manquantes (`3.27.4`–`3.28.2`) et ajout de `continue-on-error: true` sur `Notify Teams` dans le workflow `Publish`.
+
+## 3.28.1 - 2027-01-02
+
+### Corrections de bugs
+
+- **Section des microphones désactivés dans Dictée vocale** — retirer un micro de la liste de priorité le déplace désormais dans une section **Microphones désactivés / disponibles** avec un bouton **Réactiver**.
+- **Validation des raccourcis globaux non-ASCII (ex. `§`)** — `keyboardEventToAccelerator()` utilise `event.code` sur claviers AZERTY/ISO et rejette proprement les touches non supportées par Electron.
+
+## 3.28.0 - 2027-01-02
+
+### Nouveautés
+
+- **Onglet Dictée vocale (Speech to Text) dans les Paramètres globaux** — affichage du modèle `tinyasr` actif, choix de la langue (détection auto ou forcée), chargement au clic ou au démarrage, et priorité des microphones avec les micros débranchés en gris.
+- **Bridge de dictée globale pour OpenFox Desktop** — raccourcis globaux configurables, overlay flottant `Dictate`, copie presse-papiers et collage automatique dans le champ actif.
+
+### Corrections de bugs
+
+- **Préservation des données des plugins lors des réinstallations GitHub/locales** — `install.ts` sauvegarde et restaure `credentials.json`, `credentials.key`, `settings.json`, `*.db`/`*.sqlite*` et `data/` pour ne plus perdre les comptes connectés.
+
+## 3.27.11 - 2027-01-02
+
+### Corrections de bugs
+
+- **Rechargement automatique avec ressources fraîches après mise à jour** — `App.tsx` recharge automatiquement la page si le serveur redémarre sur une nouvelle version, pour afficher immédiatement la nouvelle interface et la modale **Nouveautés**.
+- **Modèles toujours visibles dans Edit Provider pour Google Antigravity** — `ProviderModal.tsx` affiche toujours **Add model manually** et **Selected Models** pour un provider existant ou `google-antigravity-transport`.
+- **Correction des tests `SessionPane.test.tsx`**.
+
+## 3.27.10 - 2027-01-02
+
+### Corrections de bugs
+
+- **Affichage instantané des comptes dans Edit Provider** — `provider.modal.auth` contourne la file d’attente des RPC de fond (`MAX_CONCURRENT_BACKGROUND_RPCS = 2`) et réagit immédiatement aux push `plugin.ui_state`.
+- **Correction des tests `Header.test.tsx`**.
+
+## 3.27.9 - 2027-01-02
+
+### Corrections de bugs
+
+- **Formatage Prettier de `Header.tsx`** et mise à jour de `CHANGELOG.md`.
+
+## 3.27.8 - 2027-01-02
+
+### Corrections de bugs
+
+- **Cards plugins en pleine largeur** — description, avertissements et tags utilisent toute la largeur de la card dans `PluginsTab.tsx`.
+
+## 3.27.7 - 2027-01-02
+
+### Corrections de bugs
+
+- **Correction TypeScript dans `DangerLevelSelector.tsx`**.
+
+## 3.27.6 - 2027-01-02
+
+### Améliorations
+
+- **Bouton Paramètres (rouage) placé tout à droite du header** (juste avant **Logout** s’il est affiché).
+
+## 3.27.5 - 2027-01-02
+
+### Améliorations
+
+- **Bouton navigateur intégré déplacé dans le header de conversation** (`SessionPane.tsx`).
+- **Bouton Logout tout à droite et masqué sans mot de passe**.
+- **Sélecteur Danger Level migré vers `DropdownMenu`** (mode `dangerous` en rouge + bouton crayon vers **Default Danger Level** pour `whitelist`/`whitelist_only`).
+
+## 3.27.4 - 2027-01-02
+
+### Corrections de bugs
+
+- **`browser.openLinksIn` par défaut passé à `external`** (navigateur par défaut de l’OS).
+
 ## 3.27.3 - 2027-01-02
 
 ### Corrections de bugs

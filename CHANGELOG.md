@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.28.2 - 2027-01-02
+
+### Bug Fixes
+
+- **Fixed false `uiPanel 'quota-modal'` plugin conflict error** — `PluginRegistry.register()` now respects an explicit matching `pluginId` on async panel updates (so `openfox-quota` refreshing its own `quota-modal` while `openfox-google-antigravity` registers no longer marks Antigravity as `Error`).
+- **Completed `CHANGELOG-FR.md` entries and hardened `Notify Teams` CI step** — added missing French changelog sections (`3.27.4`–`3.28.2`) and set `continue-on-error: true` on `Notify Teams` so notification issues never fail a published release.
+
 ## 3.28.1 - 2027-01-02
 
 ### Bug Fixes
