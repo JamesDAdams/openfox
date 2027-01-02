@@ -59,18 +59,15 @@ export function DangerLevelSelector() {
       {
         label: t({ en: 'Normal', fr: 'Normal' }),
         onClick: () => switchDangerLevel(sessionId, 'normal'),
-        className: dangerLevel === 'normal' ? 'text-accent-success font-medium' : undefined,
       },
       ...pluginDangerLevels.map((dl) => ({
         label: loc(dl.label),
         onClick: () => switchDangerLevel(sessionId, dl.id),
-        className: dangerLevel === dl.id ? 'text-accent-primary font-medium' : undefined,
       })),
       {
         label: t({ en: 'Dangerous', fr: 'Dangereux' }),
         onClick: () => switchDangerLevel(sessionId, 'dangerous'),
         danger: true,
-        className: dangerLevel === 'dangerous' ? 'font-medium' : undefined,
       },
     ]
 
