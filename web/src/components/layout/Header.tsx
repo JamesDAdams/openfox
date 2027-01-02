@@ -48,7 +48,23 @@ interface HeaderProps {
 
 export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
   const t = useT()
-  const desktopBrowser = typeof window !== 'undefined' ? window.openfoxDesktop?.browser : undefined
+  const [hasPassword, setHasPassword] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    void fetch('/api/auth')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { hasPassword?: boolean; requiresAuth?: boolean } | null) => {
+        if (!cancelled && data) {
+          setHasPassword(Boolean(data.hasPassword ?? data.requiresAuth))
+        }
+      })
+      .catch(() => {
+        /* ignore */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const isMacDesktop =
     typeof window !== 'undefined' &&
     Boolean(window.openfoxDesktop?.isDesktop) &&
@@ -322,36 +338,6 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
               ...(session?.workdir ? { workdir: session.workdir } : {}),
             }}
           >
-            {desktopBrowser && (
-              <button
-                type="button"
-                onClick={() => {
-                  void desktopBrowser.getState().then((s) => {
-                    if (s.open) void desktopBrowser.close()
-                    else void desktopBrowser.navigate(s.url || 'https://google.com')
-                  })
-                }}
-                className="p-2.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors"
-                title={t({ en: 'Toggle built-in browser', fr: 'Afficher/masquer le navigateur intégré' })}
-                aria-label={t({ en: 'Toggle built-in browser', fr: 'Afficher/masquer le navigateur intégré' })}
-                data-testid="toggle-desktop-browser"
-              >
-                <svg
-                  className="w-4 h-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M2 12h20" />
-                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-                </svg>
-              </button>
-            )}
-
             {isProjectPage && (
               <button
                 onClick={() => setTasksModalOpen(true)}
@@ -446,17 +432,6 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
                 <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-accent-primary" />
               )}
             </button>
-
-            <button
-              onClick={() => {
-                void useSessionStore.getState().logout()
-                setLocation('/')
-              }}
-              className="p-2.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors"
-              title={t({ en: 'Logout', fr: 'Se déconnecter' })}
-            >
-              <LogoutIcon />
-            </button>
           </PluginZone>
 
           <div className="md:hidden">
@@ -493,6 +468,19 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
               }
             >
               <MenuIcon />
+            </button>
+          )}
+
+          {hasPassword && (
+            <button
+              onClick={() => {
+                void useSessionStore.getState().logout()
+                setLocation('/')
+              }}
+              className="hidden md:inline-flex p-2.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors"
+              title={t({ en: 'Logout', fr: 'Se déconnecter' })}
+            >
+              <LogoutIcon />
             </button>
           )}
         </div>

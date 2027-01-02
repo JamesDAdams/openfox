@@ -224,6 +224,38 @@ export function SessionPane({ sessionId, focused, controlOpen = true, onFocus, o
         >
           <ReloadIcon className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
         </button>
+        {typeof window !== 'undefined' && window.openfoxDesktop?.browser && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              const browser = window.openfoxDesktop?.browser
+              if (!browser) return
+              void browser.getState().then((s) => {
+                if (s.open) void browser.close()
+                else void browser.navigate(s.url || 'https://google.com')
+              })
+            }}
+            className="p-1 rounded hover:bg-bg-tertiary transition-colors text-text-muted hover:text-text-primary shrink-0"
+            title={t({ en: 'Toggle built-in browser', fr: 'Afficher/masquer le navigateur intégré' })}
+            aria-label={t({ en: 'Toggle built-in browser', fr: 'Afficher/masquer le navigateur intégré' })}
+            data-testid="toggle-desktop-browser"
+          >
+            <svg
+              className="w-3.5 h-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path d="M2 12h20" />
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+            </svg>
+          </button>
+        )}
         {project && (
           <div className="flex items-center shrink-0" onClick={(e) => e.stopPropagation()} data-testid="pane-open-menu">
             <ProjectOpenMenu projectId={project.id} compact />
