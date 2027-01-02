@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.26.10 - 2027-01-02
+
+### Enhancements
+
+- **Vertical left sidebar for Settings tabs** — Global Settings now uses a scrollable vertical tab list on the left (matching the **Customizations** modal) so every core and plugin settings tab stays visible instead of clipping off the right edge. `SettingsTabs` now supports `orientation="vertical"` (keeping `horizontal` as default).
+
 ## 3.26.9 - 2027-01-02
 
 ### Enhancements

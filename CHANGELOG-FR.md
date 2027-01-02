@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.26.10 - 2027-01-02
+
+### Améliorations
+
+- **Onglets des Paramètres affichés en colonne verticale à gauche** — la modale **Paramètres** utilise désormais une barre latérale verticale défilable (comme **Personnalisations**) afin que tous les onglets natifs et ceux des plugins restent visibles sans être coupés à droite. `SettingsTabs` accepte maintenant `orientation="vertical"` (`horizontal` par défaut).
+
 ## 3.26.9 - 2027-01-02
 
 ### Améliorations
