@@ -51,7 +51,14 @@ import { NotificationToasts } from './components/notifications/NotificationToast
 import { ChangelogModal } from './components/ChangelogModal'
 import { InstallApmModal } from './components/InstallApmModal'
 import { clearApmInstallLink, parseApmInstallLink, type ApmInstallLink } from './lib/apm-install-link'
-import { getStoredLastVersion, getStoredPreviousVersion, isVersionNewerThan, trackVersion } from './lib/versionTracking'
+import {
+  getStoredLastVersion,
+  getStoredPreviousVersion,
+  isVersionNewerThan,
+  stampPreviousVersion,
+  trackVersion,
+} from './lib/versionTracking'
+import { reloadWithFreshAssets } from './lib/pwa-reload'
 
 function LoadingSpinner() {
   return (
@@ -187,10 +194,33 @@ function App() {
   const hasToken = hasStoredToken()
 
   const [configFetched, setConfigFetched] = useState(false)
+  const bootVersionRef = useRef<string | null>(null)
+  const reloadingForVersionRef = useRef(false)
 
   useEffect(() => {
     if (connectionStatus === 'connected' || hasToken) {
       fetchConfig().then(() => {
+        const serverVersion = readConfig()?.version ?? null
+        if (bootVersionRef.current === null && serverVersion) {
+          bootVersionRef.current = serverVersion
+        } else if (
+          serverVersion &&
+          bootVersionRef.current &&
+          serverVersion !== bootVersionRef.current &&
+          !reloadingForVersionRef.current
+        ) {
+          // The server restarted on a new version while this tab remained open
+          // (e.g. after an in-app update where Settings closed early): reload
+          // with fresh assets so the new UI and "What's New" modal appear right away.
+          reloadingForVersionRef.current = true
+          if (isVersionNewerThan(serverVersion, bootVersionRef.current)) {
+            stampPreviousVersion(bootVersionRef.current)
+            localStorage.setItem('openfox_updated_to', serverVersion)
+            localStorage.setItem('update_pending', 'true')
+          }
+          void reloadWithFreshAssets()
+          return
+        }
         setConfigFetched(true)
         applyLocale(readConfig()?.locale)
         // Warm the settings cache in one batched request (write-through into

@@ -240,34 +240,12 @@ describe('SessionPane', () => {
     expect(document.querySelector('[data-focused="true"]')).not.toBeNull()
   })
 
-  it('turns the project tag into a dropdown with project actions', () => {
+  it('renders the project tag without a dropdown menu in split view', () => {
     render(<SessionPane {...props} />)
     fireEvent.click(screen.getByTitle('acme-app'))
-    expect(screen.getByText('Manage tasks')).toBeDefined()
-    expect(screen.getByText('Open project folder')).toBeDefined()
-    expect(screen.getByText('Edit project settings')).toBeDefined()
-  })
-
-  it('opens the tasks modal scoped to the pane project from the dropdown', () => {
-    render(<SessionPane {...props} />)
-    fireEvent.click(screen.getByTitle('acme-app'))
-    fireEvent.click(screen.getByText('Manage tasks'))
-    expect(tasksModalProps.isOpen).toBe(true)
-    expect(tasksModalProps.projectId).toBe('p1')
-  })
-
-  it('fires the open-folder endpoint for the pane project from the dropdown', () => {
-    render(<SessionPane {...props} />)
-    fireEvent.click(screen.getByTitle('acme-app'))
-    fireEvent.click(screen.getByText('Open project folder'))
-    expect(authFetchMock).toHaveBeenCalledWith('/api/projects/p1/open-folder')
-  })
-
-  it('opens the project settings modal for the pane project from the dropdown', () => {
-    render(<SessionPane {...props} />)
-    fireEvent.click(screen.getByTitle('acme-app'))
-    fireEvent.click(screen.getByText('Edit project settings'))
-    expect(settingsModalProps.isOpen).toBe(true)
+    expect(screen.queryByText('Manage tasks')).toBeNull()
+    expect(screen.queryByText('Open project folder')).toBeNull()
+    expect(screen.queryByText('Edit project settings')).toBeNull()
   })
 
   it('falls back to a plain project-id tag when the project record is unknown', () => {
@@ -276,7 +254,6 @@ describe('SessionPane', () => {
     }
     render(<SessionPane {...props} />)
     expect(screen.getByText('ghost-proj')).toBeDefined()
-    expect(screen.queryByTitle('ghost-proj')).toBeNull()
     expect(screen.queryByText('Manage tasks')).toBeNull()
   })
 

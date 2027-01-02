@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.27.11 - 2027-01-02
+
+### Bug Fixes
+
+- **Auto-reload with fresh assets on version change after reconnect** — `App.tsx` now tracks `bootVersionRef` and automatically calls `reloadWithFreshAssets()` (clearing service worker & caches, setting `update_pending`) when the server restarts on a newer version, so the updated UI and **What's New** modal appear immediately even if Settings closed early.
+- **Always show model list & config in `Edit Provider` for Google Antigravity** — `ProviderModal.tsx` no longer hides **Add model manually** and **Selected Models** behind `providerAuthState === 'connected'` when editing an existing provider or using `google-antigravity-transport`.
+- **Fixed `SessionPane.test.tsx` CI failures** — updated assertions to match the Split View header without a project dropdown menu.
+
 ## 3.27.10 - 2027-01-02
 
 ### Bug Fixes
