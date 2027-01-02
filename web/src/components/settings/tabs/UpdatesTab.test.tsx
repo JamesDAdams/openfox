@@ -51,6 +51,34 @@ describe('UpdatesTab', () => {
     expect(screen.getByText('Create Backup')).toBeDefined()
   })
 
+  it('installs openfox-desktop directly when clicking Install openfox-desktop in browser mode', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/api/auto-update/install-desktop')) {
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            version: '0.1.0',
+            installedPath: '/Applications/OpenFox.app',
+            launched: true,
+          }),
+        } as Response
+      }
+      return { ok: true, json: async () => ({ backups: [] }) } as Response
+    })
+
+    const user = userEvent.setup()
+    render(<UpdatesTab />)
+    await user.click(screen.getByRole('button', { name: 'Install openfox-desktop' }))
+
+    expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('/api/auto-update/install-desktop'), {
+      method: 'POST',
+    })
+    expect(await screen.findByText('OpenFox Desktop v0.1.0 installed and launched.')).toBeDefined()
+    fetchSpy.mockRestore()
+  })
+
   it('renders the OpenFox Desktop updater section only when running inside openfox-desktop', async () => {
     const checkForUpdates = vi.fn().mockResolvedValue({
       status: 'upToDate',

@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.26.12 - 2027-01-02
+
+### Enhancements
+
+- **Direct OpenFox Desktop installation from Settings → Updates** — clicking **Install openfox-desktop** now calls `POST /api/auto-update/install-desktop` to download, install, and launch the latest matching release for macOS (`.dmg`/`.zip` into `/Applications` or `~/Applications`), Windows (`.exe`), or Linux (`.AppImage` / `.deb`) instead of opening a browser link.
+
+### Bug Fixes
+
+- **Stopped reopening a new browser tab after an in-UI update restart** — the CLI supervisor now appends `--no-browser` when relaunching after `RESTART_EXIT_CODE` (`75`), without stacking duplicate flags across subsequent restarts.
+
 ## 3.26.11 - 2027-01-02
 
 ### Enhancements

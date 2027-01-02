@@ -88,16 +88,23 @@ describe('runSupervisor', () => {
     errorSpy.mockRestore()
   })
 
-  it('relaunches at once on the update-restart exit code', async () => {
+  it('relaunches at once on the update-restart exit code without reopening the browser', async () => {
     vi.useFakeTimers()
     const { children, spawnChild } = makeFakeChildren()
-    const promise = runSupervisor({ script: '/x/cli.js', args: [], spawnChild })
+    const promise = runSupervisor({ script: '/x/cli.js', args: ['--port', '10369'], spawnChild })
 
+    expect(spawnChild).toHaveBeenNthCalledWith(1, '/x/cli.js', ['--port', '10369'])
     children[0]!.emit('exit', RESTART_EXIT_CODE, null)
     await vi.advanceTimersByTimeAsync(200)
     expect(spawnChild).toHaveBeenCalledTimes(2)
+    expect(spawnChild).toHaveBeenNthCalledWith(2, '/x/cli.js', ['--port', '10369', '--no-browser'])
 
-    children[1]!.emit('exit', 0, null)
+    // A second update restart must not stack duplicate --no-browser flags.
+    children[1]!.emit('exit', RESTART_EXIT_CODE, null)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(spawnChild).toHaveBeenNthCalledWith(3, '/x/cli.js', ['--port', '10369', '--no-browser'])
+
+    children[2]!.emit('exit', 0, null)
     await expect(promise).resolves.toBe(0)
   })
 

@@ -8,6 +8,7 @@ import { getSetting, SETTINGS_KEYS } from '../db/settings.js'
 import { buildProxyEnv } from '../utils/shell.js'
 import type { DatabaseRouteOptions } from '../types/route-options.js'
 import { isServiceMode, triggerRestart } from '../utils/self-restart.js'
+import { installDesktopApp } from '../utils/desktop-installer.js'
 import {
   fetchLatestGithubTag,
   getBranchForChannel,
@@ -27,6 +28,7 @@ export interface AutoUpdateRoutesOptions extends DatabaseRouteOptions {
 }
 
 let updateInProgress = false
+let desktopInstallInProgress = false
 
 const CACHE_TTL_MS = 60 * 60 * 1000
 
@@ -411,6 +413,38 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
       })
     } finally {
       if (releaseLock) updateInProgress = false
+    }
+  })
+
+  router.post('/install-desktop', async (req, res) => {
+    if (!(await requireAuth(req, res, options))) return
+
+    if (desktopInstallInProgress) {
+      res.status(409).json({
+        error: serverT({
+          en: 'OpenFox Desktop installation already in progress',
+          fr: 'L’installation d’OpenFox Desktop est déjà en cours',
+        }),
+      })
+      return
+    }
+
+    desktopInstallInProgress = true
+    try {
+      const result = await installDesktopApp()
+      res.json(result)
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : serverT({
+              en: 'Failed to install OpenFox Desktop',
+              fr: 'Échec de l’installation d’OpenFox Desktop',
+            })
+      logger.error('[auto-update] Failed to install openfox-desktop', { error: message })
+      res.status(500).json({ success: false, error: message })
+    } finally {
+      desktopInstallInProgress = false
     }
   })
 

@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## 3.26.12 - 2027-01-02
+
+### Améliorations
+
+- **Installation directe d’OpenFox Desktop depuis Paramètres → Mises à jour** — le bouton **Installer openfox-desktop** appelle désormais `POST /api/auto-update/install-desktop` pour télécharger, installer et lancer la dernière release compatible sur macOS (`.dmg`/`.zip` vers `/Applications` ou `~/Applications`), Windows (`.exe`) et Linux (`.AppImage` / `.deb`) au lieu d’ouvrir une URL.
+
+### Corrections de bugs
+
+- **Plus d’ouverture d’un nouvel onglet navigateur après une mise à jour depuis l’interface** — le superviseur CLI ajoute désormais `--no-browser` lors de la relance après `RESTART_EXIT_CODE` (`75`), sans dupliquer l’option sur les redémarrages suivants.
+
 ## 3.26.11 - 2027-01-02
 
 ### Améliorations

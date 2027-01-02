@@ -1,13 +1,20 @@
 import { useEffect, useState } from 'react'
 import { useT } from '../../hooks/useT'
+import { appUrl } from '../../lib/basePath'
 import { Button } from '../shared/Button'
 import type { DesktopInfo, DesktopUpdateState } from '../../types/desktop'
 
 export const OPENFOX_DESKTOP_RELEASES_URL = 'https://github.com/JamesDAdams/openfox-desktop/releases/latest'
 
+type DesktopInstallState =
+  | { status: 'idle' }
+  | { status: 'installing' }
+  | { status: 'installed'; version: string; installedPath: string }
+  | { status: 'error'; error: string }
+
 /**
  * - Inside a browser: displays an info card promoting OpenFox Desktop with a
- *   download/install link.
+ *   button that downloads, installs, and launches it directly via the server.
  * - Inside OpenFox Desktop (Electron): displays the dedicated desktop app
  *   update section wired to `window.openfoxDesktop`.
  */
@@ -19,6 +26,7 @@ export function OpenFoxDesktopSection() {
   const [info, setInfo] = useState<DesktopInfo | null>(null)
   const [updateState, setUpdateState] = useState<DesktopUpdateState | null>(null)
   const [manuallyChecked, setManuallyChecked] = useState(false)
+  const [installState, setInstallState] = useState<DesktopInstallState>({ status: 'idle' })
 
   useEffect(() => {
     if (!bridge?.isDesktop) return
@@ -40,31 +48,105 @@ export function OpenFoxDesktopSection() {
     }
   }, [bridge])
 
+  const handleInstallDesktop = async () => {
+    setInstallState({ status: 'installing' })
+    try {
+      const res = await fetch(appUrl('/api/auto-update/install-desktop'), { method: 'POST' })
+      const data = (await res.json()) as {
+        success?: boolean
+        version?: string
+        installedPath?: string
+        error?: string
+      }
+      if (!res.ok || !data.success) {
+        throw new Error(
+          data.error ??
+            t({
+              en: 'Failed to install OpenFox Desktop',
+              fr: 'Échec de l’installation d’OpenFox Desktop',
+            }),
+        )
+      }
+      setInstallState({
+        status: 'installed',
+        version: data.version ?? '',
+        installedPath: data.installedPath ?? '',
+      })
+    } catch (err) {
+      setInstallState({
+        status: 'error',
+        error:
+          err instanceof Error
+            ? err.message
+            : t({
+                en: 'Failed to install OpenFox Desktop',
+                fr: 'Échec de l’installation d’OpenFox Desktop',
+              }),
+      })
+    }
+  }
+
   if (!isDesktop || !bridge) {
     return (
       <div
         data-testid="openfox-desktop-promo"
-        className="p-4 rounded-lg bg-accent-primary/10 border border-accent-primary/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        className="p-4 rounded-lg bg-accent-primary/10 border border-accent-primary/25 flex flex-col gap-3"
       >
-        <div className="min-w-0">
-          <h3 className="text-sm font-medium text-text-primary">
-            {t({ en: 'OpenFox Desktop is now available', fr: 'OpenFox Desktop est maintenant disponible' })}
-          </h3>
-          <p className="text-xs text-text-muted mt-1">
-            {t({
-              en: 'Run OpenFox in a dedicated native app (macOS, Windows, Linux). It reuses your running OpenFox server automatically or manages its own.',
-              fr: 'Utilisez OpenFox dans une application native dédiée (macOS, Windows, Linux). Elle réutilise votre serveur OpenFox déjà lancé ou gère le sien automatiquement.',
-            })}
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-sm font-medium text-text-primary">
+              {t({ en: 'OpenFox Desktop is now available', fr: 'OpenFox Desktop est maintenant disponible' })}
+            </h3>
+            <p className="text-xs text-text-muted mt-1">
+              {t({
+                en: 'Run OpenFox in a dedicated native app (macOS, Windows, Linux). It reuses your running OpenFox server automatically or manages its own.',
+                fr: 'Utilisez OpenFox dans une application native dédiée (macOS, Windows, Linux). Elle réutilise votre serveur OpenFox déjà lancé ou gère le sien automatiquement.',
+              })}
+            </p>
+          </div>
+          <Button
+            variant="primary"
+            size="sm"
+            className="shrink-0 whitespace-nowrap"
+            disabled={installState.status === 'installing'}
+            onClick={() => void handleInstallDesktop()}
+          >
+            {installState.status === 'installing'
+              ? t({ en: 'Installing…', fr: 'Installation…' })
+              : installState.status === 'installed'
+                ? t({ en: 'Reinstall openfox-desktop', fr: 'Réinstaller openfox-desktop' })
+                : t({ en: 'Install openfox-desktop', fr: 'Installer openfox-desktop' })}
+          </Button>
         </div>
-        <a
-          href={OPENFOX_DESKTOP_RELEASES_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="shrink-0 inline-flex items-center justify-center px-3 py-1.5 rounded text-sm font-medium bg-accent-primary/25 text-text-primary hover:bg-accent-primary/40 transition-colors whitespace-nowrap"
-        >
-          {t({ en: 'Install openfox-desktop', fr: 'Installer openfox-desktop' })}
-        </a>
+        {installState.status === 'installed' && (
+          <p className="text-xs text-accent-success">
+            {installState.version
+              ? t(
+                  {
+                    en: 'OpenFox Desktop v{{version}} installed and launched.',
+                    fr: 'OpenFox Desktop v{{version}} installé et lancé.',
+                  },
+                  { version: installState.version },
+                )
+              : t({
+                  en: 'OpenFox Desktop installed and launched.',
+                  fr: 'OpenFox Desktop installé et lancé.',
+                })}
+          </p>
+        )}
+        {installState.status === 'error' && (
+          <p className="text-xs text-accent-error">
+            {installState.error}{' '}
+            <a
+              href={OPENFOX_DESKTOP_RELEASES_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="underline hover:text-text-primary"
+            >
+              {t({ en: 'Download manually', fr: 'Télécharger manuellement' })}
+            </a>
+          </p>
+        )}
       </div>
     )
   }

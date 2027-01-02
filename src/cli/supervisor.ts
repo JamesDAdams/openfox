@@ -46,6 +46,7 @@ export function runSupervisor(options: SupervisorOptions = {}): Promise<number> 
   const script = options.script ?? process.argv[1]
   if (!script) return Promise.resolve(1)
   const args = options.args ?? process.argv.slice(2)
+  let currentArgs = [...args]
   const spawnChild = options.spawnChild ?? defaultSpawn
 
   return new Promise<number>((resolve) => {
@@ -64,7 +65,7 @@ export function runSupervisor(options: SupervisorOptions = {}): Promise<number> 
 
     const launch = () => {
       const startedAt = Date.now()
-      current = spawnChild(script, args)
+      current = spawnChild(script, currentArgs)
 
       current.on('exit', (code, signal) => {
         if (stopping) {
@@ -78,8 +79,10 @@ export function runSupervisor(options: SupervisorOptions = {}): Promise<number> 
           return
         }
         if (code === RESTART_EXIT_CODE) {
-          // The server asked for an update restart: relaunch at once, no backoff.
+          // The server asked for an update restart: relaunch at once, no backoff,
+          // and never reopen a browser tab since the UI is already open.
           consecutive = 0
+          if (!currentArgs.includes('--no-browser')) currentArgs = [...currentArgs, '--no-browser']
           appendToLogFile(`[${new Date().toISOString()}] [INFO] supervisor relaunching after update restart`)
           setTimeout(launch, 200)
           return
