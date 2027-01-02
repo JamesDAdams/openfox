@@ -7,7 +7,13 @@ import { wsClient } from '../../lib/ws'
 import { useConfigStore } from '../config'
 import { projectsResource } from '../../lib/resources'
 import { useBackgroundProcessesStore } from '../background-processes'
-import { writeSplitLayout, isSplitRoute, readClosedPaneIds, writeClosedPaneIds } from '../../lib/splitPersistence'
+import {
+  writeSplitLayout,
+  isSplitRoute,
+  readClosedPaneIds,
+  writeClosedPaneIds,
+  readSplitLayoutMode,
+} from '../../lib/splitPersistence'
 import type { SessionState, SessionPane, PendingPathConfirmation } from './types'
 import { getBuffer, setFlushFn, cancelStreamingFlush, releaseStreamingBuffer } from './streamingBuffer'
 import {
@@ -364,11 +370,11 @@ export const useSessionStore = create<SessionState>((set, get) => {
       }
       applySnapshot(sessionId, data)
 
-      repointServer(sessionId)
+      if (focus) repointServer(sessionId)
 
       try {
         const bpRes = await bpFetch
-        if (bpRes.ok) {
+        if (bpRes.ok && (focus || effectiveFocusedId(get()) === sessionId)) {
           const bpData = await bpRes.json()
           useBackgroundProcessesStore.getState().setProcesses(bpData.processes ?? [])
         }
@@ -628,10 +634,28 @@ export const useSessionStore = create<SessionState>((set, get) => {
       writeClosedPaneIds([...readClosedPaneIds(), sessionId])
       set((s) => dropPane(s, sessionId))
       persistSplit()
+      // In single-pane mode the promoted survivor may not have been loaded yet.
+      const next = get()
+      if (next.focusedSessionId && !next.panes[next.focusedSessionId]) {
+        void ensurePane(next.focusedSessionId, true)
+      }
     },
 
     focusPane: (sessionId) => {
-      const wasFocused = effectiveFocusedId(get()) === sessionId
+      const state = get()
+      const wasFocused = effectiveFocusedId(state) === sessionId
+      const existingPane =
+        state.panes[sessionId] ?? (state.currentSession?.id === sessionId ? paneFromFlat(state) : null)
+      if (!existingPane) {
+        set((s) => ({
+          ...s,
+          focusedSessionId: sessionId,
+          openSessionIds: addToOrdered(s.openSessionIds, sessionId),
+        }))
+        persistSplit()
+        void ensurePane(sessionId, true)
+        return
+      }
       set((s) => {
         if (effectiveFocusedId(s) === sessionId) return s
         const pane = s.panes[sessionId] ?? (s.currentSession?.id === sessionId ? paneFromFlat(s) : null)
@@ -668,15 +692,16 @@ export const useSessionStore = create<SessionState>((set, get) => {
     },
 
     enterSplitView: async (sessionIds, focusId) => {
-      const ids = sessionIds.filter(Boolean)
+      const ids = [...new Set(sessionIds.filter(Boolean))]
       if (ids.length === 0) return
       // The control panel lists sessions across projects; make sure it is
       // populated even on a direct load of the split route (where no homepage
       // or session-page loader has run).
       void get().listHomeSessions()
-      const toLoad = ids.filter((id) => !get().panes[id])
-      await Promise.all(toLoad.map((id) => get().openPane(id, { focus: false })))
       const focus = focusId && ids.includes(focusId) ? focusId : ids[0]!
+
+      // Populate openSessionIds and focusedSessionId immediately so every open
+      // pane row renders in the sidebar while data loads.
       set((s) => {
         const openSessionIds = [...new Set([...s.openSessionIds, ...ids])]
         const pane = s.panes[focus] ?? null
@@ -688,10 +713,30 @@ export const useSessionStore = create<SessionState>((set, get) => {
         }
       })
       persistSplit()
-      // Several panes were just loaded (each sent session.load); the server's
-      // routing must end on the focused one, not on whichever loaded last.
-      // Their snapshots are already fresh, so only re-point routing.
-      repointServer(focus)
+
+      // Always load the focused pane first so it paints immediately.
+      if (!get().panes[focus]) {
+        await ensurePane(focus, true)
+      } else {
+        repointServer(focus)
+      }
+
+      // In single-pane mode, hidden panes stay lazy until clicked — opening
+      // 10-15 panes must not download hundreds of MB of session history upfront.
+      if (readSplitLayoutMode() === 'single') return
+
+      // In columns/grid mode, load remaining panes with bounded concurrency so
+      // 10+ panes do not saturate HTTP/1.1 connections or the Node event loop.
+      const remaining = ids.filter((id) => id !== focus && !get().panes[id])
+      const MAX_CONCURRENT_PANE_LOADS = 2
+      let cursor = 0
+      const workers = Array.from({ length: Math.min(MAX_CONCURRENT_PANE_LOADS, remaining.length) }, async () => {
+        while (cursor < remaining.length) {
+          const nextId = remaining[cursor++]!
+          await ensurePane(nextId, false)
+        }
+      })
+      await Promise.all(workers)
     },
 
     exitSplitView: () => {

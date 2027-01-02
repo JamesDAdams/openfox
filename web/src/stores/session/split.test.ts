@@ -188,6 +188,7 @@ describe('split view store', () => {
   })
 
   it('closePane removes the pane and focuses the survivor', async () => {
+    localStorage.setItem('openfox:split:layout:v2', 'columns')
     const useSessionStore = await loadSessionStore()
     mockSessionApis()
 
@@ -270,6 +271,7 @@ describe('split view store', () => {
   })
 
   it('exitSplitView preserves the layout for a return visit', async () => {
+    localStorage.setItem('openfox:split:layout:v2', 'columns')
     const useSessionStore = await loadSessionStore()
     mockSessionApis()
 
@@ -278,7 +280,7 @@ describe('split view store', () => {
 
     const state = useSessionStore.getState()
     expect(state.openSessionIds).toEqual(['s1', 's2', 's3'])
-    expect(Object.keys(state.panes)).toEqual(['s1', 's2', 's3'])
+    expect(Object.keys(state.panes).sort()).toEqual(['s1', 's2', 's3'])
     expect(state.focusedSessionId).toBe('s2')
   })
 

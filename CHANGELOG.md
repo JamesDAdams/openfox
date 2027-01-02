@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.26.5 - 2027-01-02
+
+### Bug Fixes
+
+- **Made Add Provider presets instant and Split View fast with 10–15+ open panes** — cached `/api/provider-presets` via `providerPresetsResource` (`maxAgeMs: 60s`, invalidated when plugins refresh) and cached `pluginListResource` (`maxAgeMs: 60s`) so opening Add Provider shows all plugin provider presets immediately instead of flashing only built-in engines while refetching. `enterSplitView` now populates `openSessionIds` and loads the focused pane first, keeps unfocused panes lazy in `single` mode until clicked (falling back to session summary metadata for title/workspace icons in Open panes), caps background loading at 2 concurrent panes in `columns`/`grid` mode, stops background panes from firing `session.load` or overwriting global background processes, and promotes lazy survivors cleanly on `closePane`. `session.load` now reuses `getEventsSinceSnapshotTail` (with `TAIL_CACHE_MAX_BYTES` raised to 96 MB) instead of re-reading full snapshots via `getEventsSinceSnapshot`.
+
 ## 3.26.4 - 2027-01-02
 
 ### Bug Fixes

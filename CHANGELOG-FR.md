@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.26.5 - 2027-01-02
+
+### Corrections de bugs
+
+- **Presets « Add Provider » instantanés et Split View fluide avec 10–15+ panneaux ouverts** — mise en cache de `/api/provider-presets` via `providerPresetsResource` (`maxAgeMs: 60s`, invalidé au rafraîchissement des plugins) et de `pluginListResource` (`maxAgeMs: 60s`) pour afficher immédiatement tous les presets de plugins à l’ouverture d’Add Provider. `enterSplitView` affiche désormais tous les panneaux ouverts et charge le panneau actif en premier, laisse les panneaux cachés en chargement paresseux en mode `Seul` (avec titre et icône de workspace issus du résumé de session), plafonne le chargement des panneaux secondaires à 2 en parallèle en mode `Colonnes`/`Grille`, empêche les panneaux en arrière-plan d’envoyer `session.load` ou d’écraser les processus globaux, et charge proprement le panneau survivant lors de `closePane`. `session.load` réutilise désormais `getEventsSinceSnapshotTail` (cache porté à 96 Mo) au lieu de relire les snapshots complets via `getEventsSinceSnapshot`.
+
 ## 3.26.4 - 2027-01-02
 
 ### Corrections de bugs

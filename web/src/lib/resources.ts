@@ -1391,7 +1391,34 @@ export const agentDefaultResource = resource<AgentFull | null, [string]>({
 export const pluginListResource = resource<PluginListData, []>({
   key: () => 'plugins:list',
   fetch: fetchPluginList,
-  maxAgeMs: 0,
+  maxAgeMs: 60_000,
+})
+
+export interface ProviderPresetData {
+  id: string
+  name: string
+  description: string
+  documentationUrl?: string
+  requiresAuth: boolean
+  authAdapter?: string
+  transportAdapter?: string
+  defaults: { name?: string; url: string; backend: string; models?: unknown[] }
+  connectLabel?: string
+  disconnectLabel?: string
+}
+
+export async function fetchProviderPresets(): Promise<ProviderPresetData[]> {
+  const res = await authFetch('/api/provider-presets')
+  if (!res.ok) return []
+  const data = (await res.json()) as { presets?: ProviderPresetData[] }
+  return data.presets ?? []
+}
+
+/** Provider presets contributed by plugins (cached so Add Provider opens instantaneously). */
+export const providerPresetsResource = resource<ProviderPresetData[], []>({
+  key: () => 'providers:presets',
+  fetch: fetchProviderPresets,
+  maxAgeMs: 60_000,
 })
 
 /** Plugin-emitted notifications (bell + toast source of truth). */

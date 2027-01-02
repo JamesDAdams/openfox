@@ -28,6 +28,7 @@ import {
   buildMessagesFromStoredEvents,
   buildSessionStatsMessages,
   foldPendingConfirmations,
+  foldSessionState,
 } from '../events/folding.js'
 import { computeSessionStatsSummary } from '../../shared/stats.js'
 import { getPendingQuestionsForSession } from '../tools/index.js'
@@ -1043,9 +1044,32 @@ async function handleClientMessage(
       // Frontend should use REST API to fetch session data
       send({ type: 'ack', payload: { sessionId: session.id }, id: message.id })
 
-      // Send context.state
+      // Send context.state using the cached tail snapshot instead of re-reading
+      // and JSON-parsing the full snapshot log on every session.load.
       const sendContextState = () => {
-        const contextState = sessionManager.getContextState(session.id)
+        const eventStore = getEventStore()
+        const maxVisible = getMaxVisibleItems()
+        const { snapshot, events: eventsSinceSnapshot } = eventStore.getEventsSinceSnapshotTail(
+          session.id,
+          maxVisible || 0,
+        )
+        const events = combineEventsWithSnapshot(session.id, snapshot, eventsSinceSnapshot)
+        const initialWindowId =
+          (events.find((e) => e.type === 'session.initialized')?.data as { contextWindowId?: string } | undefined)
+            ?.contextWindowId ??
+          snapshot?.sessionInit?.contextWindowId ??
+          snapshot?.currentContextWindowId
+        const foldedState =
+          events.length > 0 && initialWindowId
+            ? foldSessionState(
+                events,
+                initialWindowId,
+                sessionManager.getCurrentModelContext(session.id),
+                undefined,
+                session.mode,
+              )
+            : undefined
+        const contextState = sessionManager.getContextState(session.id, { state: foldedState })
         send(createContextStateMessage(contextState))
       }
       sendContextState()

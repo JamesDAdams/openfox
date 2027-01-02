@@ -183,7 +183,7 @@ export class EventStore {
   > = new Map()
   private tailSnapshotCacheBytes = 0
   private static readonly TAIL_CACHE_MAX_ENTRIES = 16
-  private static readonly TAIL_CACHE_MAX_BYTES = 64 * 1024 * 1024
+  private static readonly TAIL_CACHE_MAX_BYTES = 96 * 1024 * 1024
   // Recent user prompts per session (sidebar list). Computed once from the
   // snapshot + message.start events, then served from memory. Bounded — small
   // arrays, but a long-lived server must not accumulate one per listed
