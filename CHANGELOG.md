@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.26.11 - 2027-01-02
+
+### Enhancements
+
+- **Added OpenFox Desktop promo card and dedicated desktop updater in Settings → Updates** — in a regular browser, **Settings → Updates** now displays an info card with an **Install openfox-desktop** button linking to the native Electron desktop app releases. When running inside `openfox-desktop`, that card is replaced by a dedicated **OpenFox Desktop** update section (desktop version, attached vs. managed server badge, check/download/install controls via `window.openfoxDesktop`).
+
 ## 3.26.10 - 2027-01-02
 
 ### Enhancements

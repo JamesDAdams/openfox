@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.26.11 - 2027-01-02
+
+### Améliorations
+
+- **Carte d’information et mise à jour dédiée pour OpenFox Desktop dans Paramètres → Mises à jour** — dans le navigateur, **Paramètres → Mises à jour** affiche désormais un encart présentant l’application native avec un bouton **Installer openfox-desktop**. Lorsque OpenFox tourne dans `openfox-desktop`, cet encart est remplacé par une section dédiée à la mise à jour d’**OpenFox Desktop** (version, mode serveur existant/géré, vérification/téléchargement/installation via `window.openfoxDesktop`).
+
 ## 3.26.10 - 2027-01-02
 
 ### Améliorations

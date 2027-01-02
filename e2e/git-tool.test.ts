@@ -210,12 +210,17 @@ describe('Git Tool', () => {
 
   describe('Git with Working Directory', () => {
     it('supports cwd parameter', async () => {
-      // Create a subdirectory that's also a git repo
-      execSync('mkdir -p subproject && cd subproject && git init', { cwd: testDir.path })
-      execSync('git config user.email "test@example.com"', { cwd: join(testDir.path, 'subproject') })
-      execSync('git config user.name "Test"', { cwd: join(testDir.path, 'subproject') })
+      // Create a subdirectory that's also a git repo without inheriting hook GIT_* vars
+      const cleanEnv = { ...process.env }
+      delete cleanEnv['GIT_DIR']
+      delete cleanEnv['GIT_INDEX_FILE']
+      delete cleanEnv['GIT_WORK_TREE']
+      delete cleanEnv['GIT_PREFIX']
+      execSync('mkdir -p subproject && cd subproject && git init', { cwd: testDir.path, env: cleanEnv })
+      execSync('git config user.email "test@example.com"', { cwd: join(testDir.path, 'subproject'), env: cleanEnv })
+      execSync('git config user.name "Test"', { cwd: join(testDir.path, 'subproject'), env: cleanEnv })
       await writeFile(join(testDir.path, 'subproject/file.txt'), 'content')
-      execSync('git add . && git commit -m "Sub commit"', { cwd: join(testDir.path, 'subproject') })
+      execSync('git add . && git commit -m "Sub commit"', { cwd: join(testDir.path, 'subproject'), env: cleanEnv })
 
       // The git tool with cwd should work
       await client.send('chat.send', {

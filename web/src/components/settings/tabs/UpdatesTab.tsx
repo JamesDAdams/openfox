@@ -10,6 +10,7 @@ import { AutoUpdateModal } from '../../AutoUpdateModal'
 import { ChangelogModal } from '../../ChangelogModal'
 import { BackupsSection } from '../BackupsSection'
 import { UpdateChannelSection } from '../UpdateChannelSection'
+import { OpenFoxDesktopSection } from '../OpenFoxDesktopSection'
 
 export function UpdatesTab() {
   const t = useT()
@@ -212,6 +213,9 @@ export function UpdatesTab() {
         </label>
       </div>
       <ChangelogModal isOpen={showChangelogModal} onClose={() => setShowChangelogModal(false)} />
+
+      <hr className="border-border" />
+      <OpenFoxDesktopSection />
 
       <hr className="border-border" />
       <BackupsSection channel={updateChannel} />

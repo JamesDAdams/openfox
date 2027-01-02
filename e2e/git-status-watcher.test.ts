@@ -17,7 +17,12 @@ import {
 import type { GitStatusPayload, GitDiffFile } from '@openfox/shared/protocol'
 
 function runGit(cwd: string, args: string[]): void {
-  execFileSync('git', args, { cwd, stdio: 'ignore' })
+  const cleanEnv = { ...process.env }
+  delete cleanEnv['GIT_DIR']
+  delete cleanEnv['GIT_INDEX_FILE']
+  delete cleanEnv['GIT_WORK_TREE']
+  delete cleanEnv['GIT_PREFIX']
+  execFileSync('git', args, { cwd, stdio: 'ignore', env: cleanEnv })
 }
 
 describe('Git Status Watcher', () => {

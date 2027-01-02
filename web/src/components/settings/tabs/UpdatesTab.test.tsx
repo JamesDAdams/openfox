@@ -34,6 +34,7 @@ describe('UpdatesTab', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     Object.keys(mockSettings).forEach((k) => delete mockSettings[k])
+    delete window.openfoxDesktop
   })
 
   it('renders updates, channel, registry, check interval, changelog, and backups controls', () => {
@@ -44,8 +45,42 @@ describe('UpdatesTab', () => {
     expect(screen.getByLabelText('Update Registry')).toBeDefined()
     expect(screen.getByLabelText('Check for OpenFox updates')).toBeDefined()
     expect(screen.getByText('View Changelog →')).toBeDefined()
+    expect(screen.getByTestId('openfox-desktop-promo')).toBeDefined()
+    expect(screen.queryByTestId('openfox-desktop-updater')).toBeNull()
     expect(screen.getByText('Backups & Rollback')).toBeDefined()
     expect(screen.getByText('Create Backup')).toBeDefined()
+  })
+
+  it('renders the OpenFox Desktop updater section only when running inside openfox-desktop', async () => {
+    const checkForUpdates = vi.fn().mockResolvedValue({
+      status: 'upToDate',
+      currentVersion: '0.1.0',
+    })
+    window.openfoxDesktop = {
+      isDesktop: true,
+      getInfo: vi.fn().mockResolvedValue({
+        isDesktop: true,
+        version: '0.1.0',
+        managedServer: true,
+        serverUrl: 'http://127.0.0.1:10369',
+        updateState: { status: 'idle', currentVersion: '0.1.0' },
+      }),
+      checkForUpdates,
+      downloadUpdate: vi.fn(),
+      installUpdate: vi.fn(),
+      openExternal: vi.fn(),
+      onUpdateState: vi.fn().mockReturnValue(() => undefined),
+    }
+
+    const user = userEvent.setup()
+    render(<UpdatesTab />)
+    expect(screen.queryByTestId('openfox-desktop-promo')).toBeNull()
+    expect(screen.getByTestId('openfox-desktop-updater')).toBeDefined()
+    expect(await screen.findByText('Managed server')).toBeDefined()
+
+    await user.click(screen.getByRole('button', { name: 'Check for Desktop Updates' }))
+    expect(checkForUpdates).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Up to date')).toBeDefined()
   })
 
   it('renders update channel selector, asks confirmation, and changes channel', async () => {
