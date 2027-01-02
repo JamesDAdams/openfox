@@ -414,24 +414,6 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
             >
               <BookIcon className="w-4 h-4" />
             </button>
-
-            <button
-              onClick={() => {
-                setSettingsTab('instructions')
-                setShowSettings(true)
-              }}
-              className="relative p-2.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors"
-              title={
-                updateAvailable
-                  ? t({ en: 'Settings — update available', fr: 'Paramètres — mise à jour disponible' })
-                  : t({ en: 'Settings', fr: 'Paramètres' })
-              }
-            >
-              <SettingsIcon />
-              {updateAvailable && (
-                <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-accent-primary" />
-              )}
-            </button>
           </PluginZone>
 
           <div className="md:hidden">
@@ -470,6 +452,24 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
               <MenuIcon />
             </button>
           )}
+
+          <button
+            onClick={() => {
+              setSettingsTab('instructions')
+              setShowSettings(true)
+            }}
+            className="hidden md:inline-flex relative p-2.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors"
+            title={
+              updateAvailable
+                ? t({ en: 'Settings — update available', fr: 'Paramètres — mise à jour disponible' })
+                : t({ en: 'Settings', fr: 'Paramètres' })
+            }
+          >
+            <SettingsIcon />
+            {updateAvailable && (
+              <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-accent-primary" />
+            )}
+          </button>
 
           {hasPassword && (
             <button
