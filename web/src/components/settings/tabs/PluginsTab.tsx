@@ -138,7 +138,15 @@ function PluginCardLayout({
   )
 }
 
-function InstalledPluginCard({ plugin, update }: { plugin: PluginInfo; update?: PluginUpdateInfo }) {
+function InstalledPluginCard({
+  plugin,
+  update,
+  onClearUpdate,
+}: {
+  plugin: PluginInfo
+  update?: PluginUpdateInfo
+  onClearUpdate: (pluginId: string) => void
+}) {
   const t = useT()
   const localize = useLocalizedString()
   const { contributions, refresh } = usePlugins()
@@ -177,7 +185,12 @@ function InstalledPluginCard({ plugin, update }: { plugin: PluginInfo; update?: 
     setBusy(true)
     setError(null)
     const result = await reinstallPlugin(plugin.id)
-    if (!result.ok) setError(result.error ?? t({ en: 'Reinstall failed', fr: 'Échec de la réinstallation' }))
+    if (!result.ok) {
+      setError(result.error ?? t({ en: 'Reinstall failed', fr: 'Échec de la réinstallation' }))
+    } else {
+      onClearUpdate(plugin.id)
+      pluginDiagnosticsResource.invalidate()
+    }
     await refresh()
     setBusy(false)
   }
@@ -189,7 +202,12 @@ function InstalledPluginCard({ plugin, update }: { plugin: PluginInfo; update?: 
     setBusy(true)
     setError(null)
     const result = await reinstallPlugin(plugin.id)
-    if (!result.ok) setError(result.error ?? t({ en: 'Update failed', fr: 'Échec de la mise à jour' }))
+    if (!result.ok) {
+      setError(result.error ?? t({ en: 'Update failed', fr: 'Échec de la mise à jour' }))
+    } else {
+      onClearUpdate(plugin.id)
+      pluginDiagnosticsResource.invalidate()
+    }
     await refresh()
     setBusy(false)
   }
@@ -205,8 +223,12 @@ function InstalledPluginCard({ plugin, update }: { plugin: PluginInfo; update?: 
   const remove = async () => {
     setBusy(true)
     const result = await uninstallPlugin(plugin.id)
-    if (!result.ok)
+    if (!result.ok) {
       setError(result.error ?? t({ en: 'Failed to remove plugin', fr: 'Échec de la suppression du plugin' }))
+    } else {
+      onClearUpdate(plugin.id)
+      pluginDiagnosticsResource.invalidate()
+    }
     await refresh()
     setBusy(false)
     setConfirmRemove(false)
@@ -218,7 +240,7 @@ function InstalledPluginCard({ plugin, update }: { plugin: PluginInfo; update?: 
         <>
           <PluginTitle title={plugin.displayName} subtitle={plugin.id} icon={plugin.icon} logo={plugin.logo}>
             <span className="text-xs text-text-muted">{`v${plugin.version}`}</span>
-            {update?.updateAvailable && update.latestVersion ? (
+            {update?.updateAvailable && update.latestVersion && update.latestVersion !== plugin.version ? (
               <span
                 className="text-[10px] px-1.5 py-0.5 rounded border text-accent-primary border-accent-primary/40"
                 title={t({ en: 'A newer version is available', fr: 'Une version plus récente est disponible' })}
@@ -253,7 +275,7 @@ function InstalledPluginCard({ plugin, update }: { plugin: PluginInfo; update?: 
             onClick={() => void toggleEnabled(!plugin.enabled)}
           />
           <div className="flex gap-1">
-            {update?.updateAvailable ? (
+            {update?.updateAvailable && (!update.latestVersion || update.latestVersion !== plugin.version) ? (
               <Button variant="primary" size="sm" disabled={busy} onClick={() => void updateToLatest()}>
                 {busy ? t({ en: 'Updating…', fr: 'Mise à jour…' }) : t({ en: 'Update', fr: 'Mettre à jour' })}
               </Button>
@@ -509,6 +531,15 @@ export function PluginsTab() {
     setChecking(false)
   }
 
+  const clearUpdate = (pluginId: string) => {
+    setUpdates((prev) => {
+      if (!(pluginId in prev)) return prev
+      const next = { ...prev }
+      delete next[pluginId]
+      return next
+    })
+  }
+
   const updateCount = Object.keys(updates).length
 
   return (
@@ -566,7 +597,12 @@ export function PluginsTab() {
         ) : (
           <div className="flex flex-col gap-3">
             {plugins.map((plugin) => (
-              <InstalledPluginCard key={plugin.id} plugin={plugin} update={updates[plugin.id]} />
+              <InstalledPluginCard
+                key={plugin.id}
+                plugin={plugin}
+                update={updates[plugin.id]}
+                onClearUpdate={clearUpdate}
+              />
             ))}
           </div>
         )}
