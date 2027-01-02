@@ -99,12 +99,12 @@ export function GlobalSettingsModal({ isOpen, onClose, initialTab }: GlobalSetti
       size="xl"
       scrollable={false}
     >
-      <div data-global-settings className="flex flex-col h-full min-h-0 -m-4">
-        {/* Tab bar - always visible, horizontally scrollable on mobile */}
-        <SettingsTabs tabs={tabs} active={activeTab} onChange={setActiveTab} />
+      <div data-global-settings className="flex h-full min-h-0 -m-4">
+        {/* Vertical tab sidebar — matches Customizations so every tab stays visible */}
+        <SettingsTabs tabs={tabs} active={activeTab} onChange={setActiveTab} orientation="vertical" />
 
         {/* Tab content - scrolls independently, scrollbar at modal edge */}
-        <ScrollArea className="flex-1 min-h-0 px-4 pb-4">
+        <ScrollArea className="flex-1 min-w-0 min-h-0 p-4">
           <PluginZone id="settings.content" context={{ tab: activeTab }}>
             {activeTab === 'instructions' && <InstructionsTab />}
             {activeTab === 'skills' && <SkillsContent isOpen={isOpen} />}
