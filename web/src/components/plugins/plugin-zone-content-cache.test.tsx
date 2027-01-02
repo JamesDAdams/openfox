@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, cleanup } from '@testing-library/react'
 import { useEffect, useState } from 'react'
-import { PluginZone, usePrewarmZoneContent, clearContentSourceCache } from './PluginZone'
+import { PluginZone, prewarmZoneContent, usePrewarmZoneContent, clearContentSourceCache } from './PluginZone'
 import type { PluginUiContributions, PluginUiOverride } from '@shared/plugin.js'
 
 const contributionsRef: { current: PluginUiContributions } = {
@@ -259,5 +259,78 @@ describe('PluginZone contentSource cache', () => {
     await waitFor(() => expect(invokePluginRpc).toHaveBeenCalled())
     expect(invokePluginRpc.mock.calls[0]?.[2]).toMatchObject({ workdir: '/ws', repoPath: '/ws/app' })
     expect(invokePluginRpc.mock.calls[0]?.[3]).toEqual({ sessionId: 's1', workdir: '/ws', projectId: 'p1' })
+  })
+
+  it('does not recursively prewarm nested pluginZones from an unmounted prewarm', async () => {
+    contributionsRef.current = {
+      ...contributionsRef.current,
+      overrides: [gitOverride()],
+      components: [
+        {
+          id: 'branch-pipeline',
+          pluginId: 'pipelines',
+          zone: 'session.sidebar.git.branch',
+          contentSource: { kind: 'rpc', method: 'getBranchPipelineUi' },
+          component: { type: 'text', text: { en: '', fr: '' } },
+        },
+      ],
+    }
+    invokePluginRpc.mockResolvedValue({
+      content: {
+        type: 'stack',
+        direction: 'column',
+        children: Array.from({ length: 10 }, (_, idx) => ({
+          type: 'pluginZone',
+          zone: 'session.sidebar.git.branch',
+          context: { repoPath: `/ws/repo-${idx}` },
+        })),
+      },
+    })
+
+    prewarmZoneContent('session.sidebar.git', { workdir: '/ws', sessionId: 's1' }, contributionsRef.current)
+    await waitFor(() => expect(invokePluginRpc).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(invokePluginRpc).toHaveBeenCalledTimes(1)
+  })
+
+  it('coalesces an in-flight prewarm with a mounting PluginZone', async () => {
+    let resolveRpc: ((value: unknown) => void) | undefined
+    invokePluginRpc.mockImplementation(
+      () =>
+        new Promise<unknown>((resolve) => {
+          resolveRpc = resolve
+        }),
+    )
+
+    const context = { workdir: '/ws', sessionId: 's1', projectId: 'p1' }
+    prewarmZoneContent('session.sidebar.git', context, contributionsRef.current)
+    render(<PluginZone id="session.sidebar.git" context={context} />)
+
+    expect(invokePluginRpc).toHaveBeenCalledTimes(1)
+    resolveRpc?.({ content: { type: 'text', text: { en: 'Coalesced cards', fr: 'Cartes fusionnées' } } })
+    await waitFor(() => expect(screen.getByText('Coalesced cards')).toBeDefined())
+  })
+
+  it('skips overlapping refreshMs ticks while a contentSource RPC is still pending', async () => {
+    let resolveFirst: ((value: unknown) => void) | undefined
+    invokePluginRpc.mockImplementation(
+      () =>
+        new Promise<unknown>((resolve) => {
+          resolveFirst = resolve
+        }),
+    )
+    contributionsRef.current = {
+      ...contributionsRef.current,
+      overrides: [{ ...gitOverride(), contentSource: { kind: 'rpc', method: 'getGitSidebarUi', refreshMs: 20 } }],
+    }
+
+    render(<PluginZone id="session.sidebar.git" context={{ workdir: '/ws', sessionId: 's1' }} />)
+    await new Promise((resolve) => setTimeout(resolve, 75))
+    expect(invokePluginRpc).toHaveBeenCalledTimes(1)
+
+    resolveFirst?.({ content: { type: 'text', text: { en: 'Done', fr: 'Fait' } } })
+    await waitFor(() => expect(screen.getByText('Done')).toBeDefined())
+    await waitFor(() => expect(invokePluginRpc.mock.calls.length).toBeGreaterThanOrEqual(2))
+    cleanup()
   })
 })

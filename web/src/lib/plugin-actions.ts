@@ -1,4 +1,5 @@
 import { authFetch } from './api'
+import { getActiveBackgroundRpcSignal } from './plugin-rpc-scheduler'
 import type {
   PluginInfo,
   PluginNotification,
@@ -173,10 +174,12 @@ export async function invokePluginRpc(
   params: Record<string, unknown> = {},
   context: { sessionId?: string; workdir?: string; projectId?: string } = {},
 ): Promise<unknown> {
+  const signal = getActiveBackgroundRpcSignal()
   const res = await authFetch(`/api/plugins/${encodeURIComponent(pluginId)}/rpc/${encodeURIComponent(method)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ params, ...context }),
+    ...(signal ? { signal } : {}),
   })
   const body = (await res.json()) as { result?: unknown; error?: string }
   if (!res.ok) throw new Error(body.error ?? `Plugin RPC failed (${res.status})`)

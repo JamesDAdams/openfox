@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { usePlugins } from '../../hooks/usePlugins'
 import { useLocalizedString } from '../../hooks/useLocalizedString'
 import { invokePluginRpc } from '../../lib/plugin-actions'
+import { scheduleBackgroundPluginRpc } from '../../lib/plugin-rpc-scheduler'
 import { fetchBadgeValue, readBadgeCache } from '../../lib/plugin-badge-cache'
 import {
   badgeToneClasses,
@@ -81,27 +82,44 @@ function PluginBadgeView({ badge, context }: { badge: PluginUiBadge; context: Pl
   useEffect(() => {
     if (!badge.source || !badge.pluginId || !cacheKey) return
     let cancelled = false
+    let tickInFlight = false
+    let activeController: AbortController | null = null
 
-    const load = (ttlMs: number) =>
-      fetchBadgeValue(
+    const load = (ttlMs: number, isInitial: boolean) => {
+      if (tickInFlight) return
+      if (!isInitial && typeof document !== 'undefined' && document.hidden) return
+      tickInFlight = true
+      const controller = new AbortController()
+      activeController = controller
+      return fetchBadgeValue(
         cacheKey,
-        () => invokePluginRpc(badge.pluginId!, badge.source!.method, {}, pluginRpcContext(context)),
+        () =>
+          scheduleBackgroundPluginRpc(
+            () => invokePluginRpc(badge.pluginId!, badge.source!.method, {}, pluginRpcContext(context)),
+            controller.signal,
+          ),
         ttlMs,
       )
         .then((result) => {
           if (!cancelled) setResolved(normalizeRpcValue(result, cacheKey))
         })
         .catch(() => undefined)
+        .finally(() => {
+          if (activeController === controller) activeController = null
+          tickInFlight = false
+        })
+    }
 
     const initialRefreshTtl = badge.source.refreshMs
       ? Math.max(MIN_REFRESH_MS, badge.source.refreshMs)
       : DEFAULT_BADGE_TTL_MS
-    void load(initialRefreshTtl)
+    void load(initialRefreshTtl, true)
 
     const requestedRefreshMs = badge.source.refreshMs
     if (!requestedRefreshMs || requestedRefreshMs <= 0) {
       return () => {
         cancelled = true
+        activeController?.abort()
       }
     }
 
@@ -109,12 +127,13 @@ function PluginBadgeView({ badge, context }: { badge: PluginUiBadge; context: Pl
     const interval = window.setInterval(() => {
       // A zero TTL keeps the single-flight de-duplication but forces a fresh
       // value once the interval elapses.
-      void load(0)
+      void load(0, false)
     }, refreshMs)
 
     return () => {
       cancelled = true
       window.clearInterval(interval)
+      activeController?.abort()
     }
   }, [badge.pluginId, badge.source, cacheKey, context.sessionId, context.workdir, context.projectId])
 
