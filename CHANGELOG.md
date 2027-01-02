@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.27.0 - 2027-01-02
+
+### Features
+
+- **Built-in Antigravity-style browser for OpenFox Desktop** — when running inside `openfox-desktop` (`v0.2.0+`), OpenFox connects to the native embedded `WebContentsView` browser bridge over loopback (`/api/desktop-browser`) and docks a resizable browser panel on the right side of sessions (`DesktopBrowserPanel`) with a header toggle button, live URL/navigation bar, overlay-safe modal hiding, and a compact **Resume** strip when stopped.
+- **New `desktop_browser` tool and `browser-desktop` skill** — agents now use fast CDP automation (`open`, `snapshot`, `click`, `fill`, `type`, `press`, `scroll`, `evaluate`, `screenshot`, `back`, `forward`, `reload`, `close`, `status`, `resume`) with an optional `intent` label displayed live beside the AI mouse cursor on the page. When `openfox-desktop` is connected, the `browser-desktop` skill automatically replaces the default `browser` (`@playwright/cli`) skill; outside OpenFox Desktop, behavior is unchanged.
+
 ## 3.26.16 - 2027-01-02
 
 ### Bug Fixes

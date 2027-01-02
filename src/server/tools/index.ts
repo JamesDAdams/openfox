@@ -22,6 +22,8 @@ import { mcpConfigTool } from './mcp-config.js'
 import { webSearchTool } from './web-search.js'
 import { workspaceTool } from './workspace.js'
 import { projectTasksTool } from './project-tasks.js'
+import { desktopBrowserTool } from './desktop-browser.js'
+import { isDesktopBrowserAvailable } from '../desktop-browser.js'
 import { computeEffectiveTools, OPTIONAL_PLUGIN_TOOLS } from './tool-policy.js'
 import { getSession } from '../db/sessions.js'
 import { logger } from '../utils/logger.js'
@@ -62,6 +64,7 @@ function getBuiltInTools(): Tool[] {
       mcpConfigTool,
       workspaceTool,
       projectTasksTool,
+      desktopBrowserTool,
     ]
   }
   return _builtInTools
@@ -214,7 +217,7 @@ export function createRegistryFromTools(
 
         if (!isMcpTool && hasRestrictions) {
           const effectiveTools = computeEffectiveTools(allowedTools!, isSubAgent ? 'sub-agent' : 'agent')
-          if (!effectiveTools.has(name)) {
+          if (!effectiveTools.has(name) && !(name === 'desktop_browser' && isDesktopBrowserAvailable())) {
             logger.debug('Permission denied: tool not in allowed list', {
               tool: name,
               allowedTools,
@@ -362,8 +365,10 @@ function isPluginToolAvailable(tool: Tool, context: PluginToolAvailabilityContex
 }
 
 export function getAllToolsMap(context?: PluginToolAvailabilityContext): Map<string, Tool> {
-  const builtInEntries: [string, Tool][] = getBuiltInTools().map((t) => [t.name, t])
   const gateContext: PluginToolAvailabilityContext = context ?? {}
+  const builtInEntries: [string, Tool][] = getBuiltInTools()
+    .filter((tool) => isPluginToolAvailable(tool, gateContext))
+    .map((t) => [t.name, t])
   const mcpEntries: [string, Tool][] = mcpToolsOverride
     .filter((tool) => isPluginToolAvailable(tool, gateContext))
     .map((t) => [t.name, t])

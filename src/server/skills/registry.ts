@@ -17,6 +17,7 @@ import { readApmDeployedIds, readApmDeployedScope } from '../apm/deployed.js'
 import { readApmDisabledSet, readApmResolutionMap, resolveApmItems } from '../apm/resolve.js'
 import { apmItemKey } from '../../shared/apm.js'
 import { getSetting, setSetting, deleteSetting } from '../db/settings.js'
+import { isDesktopBrowserAvailable } from '../desktop-browser.js'
 import type { SkillDefinition, SkillSource } from './types.js'
 
 const __bundleDir = dirname(fileURLToPath(import.meta.url))
@@ -175,8 +176,11 @@ function getSelectedSkillDirectories(): string[] {
 
 export async function loadDefaultSkills(): Promise<SkillDefinition[]> {
   const defaults = await loadSkillsDirectory(DEFAULTS_DIR, 'bundled')
-  if (defaults.length) return defaults
-  return loadSkillsDirectory(DEFAULTS_DIR_ALT, 'bundled')
+  const loaded = defaults.length ? defaults : await loadSkillsDirectory(DEFAULTS_DIR_ALT, 'bundled')
+  const desktopActive = isDesktopBrowserAvailable()
+  return loaded.filter((skill) =>
+    desktopActive ? skill.metadata.id !== 'browser' : skill.metadata.id !== 'browser-desktop',
+  )
 }
 
 function markApmSkills(skills: SkillDefinition[], deployedIds: Set<string>, disabled: Set<string>): SkillDefinition[] {

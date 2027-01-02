@@ -4050,6 +4050,9 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     await broadcastApmStatus(scope, workdir)
   }
 
+  const { createDesktopBrowserRoutes } = await import('./routes/desktop-browser.js')
+  app.use('/api/desktop-browser', createDesktopBrowserRoutes())
+
   const { createApmRoutes } = await import('./routes/apm.js')
   app.use(
     '/api/apm',

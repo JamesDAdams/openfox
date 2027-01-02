@@ -2,6 +2,7 @@ import { ScrollArea } from '../shared/ScrollArea'
 import { ResizeHandle } from '../shared/ResizeHandle'
 import { PluginZone, usePrewarmZoneContent } from '../plugins/PluginZone'
 import { PluginSidePanel } from '../plugins/PluginSidePanel'
+import { DesktopBrowserPanel } from '../browser/DesktopBrowserPanel'
 import { usePlugins } from '../../hooks/usePlugins'
 import type { ReactNode } from 'react'
 import { useEffect } from 'react'
@@ -88,6 +89,7 @@ export function SessionLayout({
         </div>
 
         <PluginSidePanel sessionId={session?.id} workdir={sidebarWorkdir} projectId={session?.projectId} />
+        <DesktopBrowserPanel />
 
         {moveRightToLeft ? null : criteriaSidebarOverlay ? (
           /* Overlay sidebar - floats over the feed so it keeps its full width */

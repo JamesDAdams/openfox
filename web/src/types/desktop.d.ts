@@ -18,6 +18,39 @@ export interface DesktopInfo {
   updateState: DesktopUpdateState
 }
 
+export interface DesktopBrowserBounds {
+  visible: boolean
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface DesktopBrowserState {
+  open: boolean
+  url: string
+  title: string
+  loading: boolean
+  canGoBack: boolean
+  canGoForward: boolean
+  agentActive: boolean
+  lastAction: string | null
+  stopped: boolean
+}
+
+export interface DesktopBrowserBridge {
+  getState: () => Promise<DesktopBrowserState>
+  setBounds: (bounds: DesktopBrowserBounds) => void
+  navigate: (url: string) => Promise<void>
+  back: () => Promise<void>
+  forward: () => Promise<void>
+  reload: () => Promise<void>
+  stop: () => Promise<void>
+  resume: () => Promise<void>
+  close: () => Promise<void>
+  onState: (listener: (state: DesktopBrowserState) => void) => () => void
+}
+
 export interface OpenFoxDesktopBridge {
   isDesktop: true
   platform?: string
@@ -27,6 +60,7 @@ export interface OpenFoxDesktopBridge {
   installUpdate: () => Promise<void>
   openExternal: (url: string) => Promise<void>
   onUpdateState: (listener: (state: DesktopUpdateState) => void) => () => void
+  browser?: DesktopBrowserBridge
 }
 
 declare global {

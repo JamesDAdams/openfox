@@ -48,6 +48,7 @@ interface HeaderProps {
 
 export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
   const t = useT()
+  const desktopBrowser = typeof window !== 'undefined' ? window.openfoxDesktop?.browser : undefined
   const isMacDesktop =
     typeof window !== 'undefined' &&
     Boolean(window.openfoxDesktop?.isDesktop) &&
@@ -321,6 +322,36 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
               ...(session?.workdir ? { workdir: session.workdir } : {}),
             }}
           >
+            {desktopBrowser && (
+              <button
+                type="button"
+                onClick={() => {
+                  void desktopBrowser.getState().then((s) => {
+                    if (s.open) void desktopBrowser.close()
+                    else void desktopBrowser.navigate(s.url || 'https://google.com')
+                  })
+                }}
+                className="p-2.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text-primary transition-colors"
+                title={t({ en: 'Toggle built-in browser', fr: 'Afficher/masquer le navigateur intégré' })}
+                aria-label={t({ en: 'Toggle built-in browser', fr: 'Afficher/masquer le navigateur intégré' })}
+                data-testid="toggle-desktop-browser"
+              >
+                <svg
+                  className="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M2 12h20" />
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                </svg>
+              </button>
+            )}
+
             {isProjectPage && (
               <button
                 onClick={() => setTasksModalOpen(true)}
