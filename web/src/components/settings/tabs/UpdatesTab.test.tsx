@@ -57,6 +57,37 @@ describe('UpdatesTab', () => {
     expect(screen.getByText('Create Backup')).toBeDefined()
   })
 
+  it('shows Open OpenFox Desktop when desktop app is already installed', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/api/auto-update/desktop-status')) {
+        return {
+          ok: true,
+          json: async () => ({ installed: true, version: '0.1.1', path: '/Applications/OpenFox.app' }),
+        } as Response
+      }
+      if (url.includes('/api/auto-update/launch-desktop')) {
+        return {
+          ok: true,
+          json: async () => ({ success: true, path: '/Applications/OpenFox.app' }),
+        } as Response
+      }
+      return { ok: true, json: async () => ({}) } as Response
+    })
+
+    const user = userEvent.setup()
+    render(<UpdatesTab />)
+    expect(await screen.findByTestId('openfox-desktop-installed')).toBeDefined()
+    expect(screen.getByText('OpenFox Desktop is installed')).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Install openfox-desktop' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Open OpenFox Desktop' }))
+    expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('/api/auto-update/launch-desktop'), {
+      method: 'POST',
+    })
+    fetchSpy.mockRestore()
+  })
+
   it('installs openfox-desktop directly when clicking Install openfox-desktop in browser mode', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)

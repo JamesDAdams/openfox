@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.26.16 - 2027-01-02
+
+### Corrections de bugs
+
+- **Détection d’OpenFox Desktop déjà installé dans Paramètres → Mises à jour** — dans le navigateur, OpenFox vérifie désormais `GET /api/auto-update/desktop-status` et remplace le bouton **Installer openfox-desktop** par **OpenFox Desktop est installé** (avec un bouton **Ouvrir OpenFox Desktop** via `POST /api/auto-update/launch-desktop`) lorsque l’application est déjà présente.
+
 ## 3.26.15 - 2027-01-02
 
 ### Améliorations

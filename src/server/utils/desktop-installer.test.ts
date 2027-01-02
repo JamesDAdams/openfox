@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  detectInstalledDesktopApp,
   fetchLatestDesktopRelease,
+  getDesktopInstallCandidates,
   parseElectronBuilderManifest,
   pickDesktopReleaseAsset,
 } from './desktop-installer.js'
@@ -92,5 +94,29 @@ path: OpenFox-0.1.1-arm64-mac.zip
     await expect(fetchLatestDesktopRelease('JamesDAdams/openfox-desktop', fetchMock, {}, 'darwin')).rejects.toThrow(
       /No downloadable openfox-desktop release assets/,
     )
+  })
+})
+
+describe('detectInstalledDesktopApp', () => {
+  it('returns installed path when OpenFox app exists on macOS', async () => {
+    const candidates = getDesktopInstallCandidates('darwin', {}, '/Users/alice')
+    expect(candidates).toEqual(['/Applications/OpenFox.app', '/Users/alice/Applications/OpenFox.app'])
+
+    const info = await detectInstalledDesktopApp({
+      platform: 'darwin',
+      home: '/Users/alice',
+      existsImpl: async (p) => p === '/Users/alice/Applications/OpenFox.app',
+    })
+    expect(info.installed).toBe(true)
+    expect(info.path).toBe('/Users/alice/Applications/OpenFox.app')
+  })
+
+  it('returns installed: false when no candidate exists', async () => {
+    const info = await detectInstalledDesktopApp({
+      platform: 'linux',
+      home: '/home/alice',
+      existsImpl: async () => false,
+    })
+    expect(info).toEqual({ installed: false })
   })
 })

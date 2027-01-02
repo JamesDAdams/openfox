@@ -12,9 +12,16 @@ type DesktopInstallState =
   | { status: 'installed'; version: string; installedPath: string }
   | { status: 'error'; error: string }
 
+interface DesktopInstalledStatus {
+  installed: boolean
+  path?: string
+  version?: string
+}
+
 /**
- * - Inside a browser: displays an info card promoting OpenFox Desktop with a
- *   button that downloads, installs, and launches it directly via the server.
+ * - Inside a browser: checks if OpenFox Desktop is already installed.
+ *   - Installed: shows an "Open OpenFox Desktop" button (with optional reinstall).
+ *   - Not installed: shows a promo card with a direct install button.
  * - Inside OpenFox Desktop (Electron): displays the dedicated desktop app
  *   update section wired to `window.openfoxDesktop`.
  */
@@ -27,6 +34,8 @@ export function OpenFoxDesktopSection() {
   const [updateState, setUpdateState] = useState<DesktopUpdateState | null>(null)
   const [manuallyChecked, setManuallyChecked] = useState(false)
   const [installState, setInstallState] = useState<DesktopInstallState>({ status: 'idle' })
+  const [installedStatus, setInstalledStatus] = useState<DesktopInstalledStatus | null>(null)
+  const [launching, setLaunching] = useState(false)
 
   useEffect(() => {
     if (!bridge?.isDesktop) return
@@ -47,6 +56,20 @@ export function OpenFoxDesktopSection() {
       unsubscribe()
     }
   }, [bridge])
+
+  useEffect(() => {
+    if (isDesktop) return
+    let cancelled = false
+    void fetch(appUrl('/api/auto-update/desktop-status'))
+      .then((res) => (res.ok ? (res.json() as Promise<DesktopInstalledStatus>) : null))
+      .then((data) => {
+        if (!cancelled && data) setInstalledStatus(data)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [isDesktop])
 
   const handleInstallDesktop = async () => {
     setInstallState({ status: 'installing' })
@@ -72,6 +95,11 @@ export function OpenFoxDesktopSection() {
         version: data.version ?? '',
         installedPath: data.installedPath ?? '',
       })
+      setInstalledStatus({
+        installed: true,
+        ...(data.version ? { version: data.version } : {}),
+        ...(data.installedPath ? { path: data.installedPath } : {}),
+      })
     } catch (err) {
       setInstallState({
         status: 'error',
@@ -86,37 +114,97 @@ export function OpenFoxDesktopSection() {
     }
   }
 
+  const handleLaunchDesktop = async () => {
+    setLaunching(true)
+    try {
+      const res = await fetch(appUrl('/api/auto-update/launch-desktop'), { method: 'POST' })
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string }
+        throw new Error(
+          data.error ??
+            t({
+              en: 'Failed to open OpenFox Desktop',
+              fr: 'Échec de l’ouverture d’OpenFox Desktop',
+            }),
+        )
+      }
+    } catch (err) {
+      setInstallState({
+        status: 'error',
+        error:
+          err instanceof Error
+            ? err.message
+            : t({
+                en: 'Failed to open OpenFox Desktop',
+                fr: 'Échec de l’ouverture d’OpenFox Desktop',
+              }),
+      })
+    } finally {
+      setLaunching(false)
+    }
+  }
+
   if (!isDesktop || !bridge) {
+    const isInstalled = installedStatus?.installed === true
     return (
       <div
-        data-testid="openfox-desktop-promo"
+        data-testid={isInstalled ? 'openfox-desktop-installed' : 'openfox-desktop-promo'}
         className="p-4 rounded-lg bg-accent-primary/10 border border-accent-primary/25 flex flex-col gap-3"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-sm font-medium text-text-primary">
-              {t({ en: 'OpenFox Desktop is now available', fr: 'OpenFox Desktop est maintenant disponible' })}
+              {isInstalled
+                ? t({ en: 'OpenFox Desktop is installed', fr: 'OpenFox Desktop est installé' })
+                : t({ en: 'OpenFox Desktop is now available', fr: 'OpenFox Desktop est maintenant disponible' })}
             </h3>
             <p className="text-xs text-text-muted mt-1">
-              {t({
-                en: 'Run OpenFox in a dedicated native app (macOS, Windows, Linux). It reuses your running OpenFox server automatically or manages its own.',
-                fr: 'Utilisez OpenFox dans une application native dédiée (macOS, Windows, Linux). Elle réutilise votre serveur OpenFox déjà lancé ou gère le sien automatiquement.',
-              })}
+              {isInstalled
+                ? installedStatus.version
+                  ? t(
+                      {
+                        en: 'Installed version: v{{version}}. Launch the native app to manage updates from there.',
+                        fr: 'Version installée : v{{version}}. Lancez l’application native pour gérer ses mises à jour.',
+                      },
+                      { version: installedStatus.version },
+                    )
+                  : t({
+                      en: 'Launch the native app to use OpenFox outside your browser and manage desktop updates.',
+                      fr: 'Lancez l’application native pour utiliser OpenFox hors du navigateur et gérer ses mises à jour.',
+                    })
+                : t({
+                    en: 'Run OpenFox in a dedicated native app (macOS, Windows, Linux). It reuses your running OpenFox server automatically or manages its own.',
+                    fr: 'Utilisez OpenFox dans une application native dédiée (macOS, Windows, Linux). Elle réutilise votre serveur OpenFox déjà lancé ou gère le sien automatiquement.',
+                  })}
             </p>
           </div>
-          <Button
-            variant="primary"
-            size="sm"
-            className="shrink-0 whitespace-nowrap"
-            disabled={installState.status === 'installing'}
-            onClick={() => void handleInstallDesktop()}
-          >
-            {installState.status === 'installing'
-              ? t({ en: 'Installing…', fr: 'Installation…' })
-              : installState.status === 'installed'
-                ? t({ en: 'Reinstall openfox-desktop', fr: 'Réinstaller openfox-desktop' })
-                : t({ en: 'Install openfox-desktop', fr: 'Installer openfox-desktop' })}
-          </Button>
+          <div className="flex items-center gap-2 shrink-0">
+            {isInstalled ? (
+              <Button
+                variant="primary"
+                size="sm"
+                className="whitespace-nowrap"
+                disabled={launching || installState.status === 'installing'}
+                onClick={() => void handleLaunchDesktop()}
+              >
+                {launching
+                  ? t({ en: 'Opening…', fr: 'Ouverture…' })
+                  : t({ en: 'Open OpenFox Desktop', fr: 'Ouvrir OpenFox Desktop' })}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                className="whitespace-nowrap"
+                disabled={installState.status === 'installing'}
+                onClick={() => void handleInstallDesktop()}
+              >
+                {installState.status === 'installing'
+                  ? t({ en: 'Installing…', fr: 'Installation…' })
+                  : t({ en: 'Install openfox-desktop', fr: 'Installer openfox-desktop' })}
+              </Button>
+            )}
+          </div>
         </div>
         {installState.status === 'installed' && (
           <p className="text-xs text-accent-success">

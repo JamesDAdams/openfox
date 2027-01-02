@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { access, chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -221,6 +221,78 @@ async function installMacAppFromDir(sourceDir: string): Promise<string> {
     }
   }
   throw lastError instanceof Error ? lastError : new Error('Failed to copy OpenFox.app to Applications')
+}
+
+export interface DesktopInstalledInfo {
+  installed: boolean
+  path?: string
+  version?: string
+}
+
+async function pathExists(filePath: string): Promise<boolean> {
+  try {
+    await access(filePath)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export async function readMacAppVersion(appPath: string): Promise<string | undefined> {
+  try {
+    const plist = await readFile(join(appPath, 'Contents', 'Info.plist'), 'utf-8')
+    const match = /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)
+    return match?.[1]?.trim() || undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function getDesktopInstallCandidates(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = homedir(),
+): string[] {
+  if (platform === 'darwin') {
+    return [join('/Applications', 'OpenFox.app'), join(home, 'Applications', 'OpenFox.app')]
+  }
+  if (platform === 'win32') {
+    const candidates: string[] = []
+    if (env['LOCALAPPDATA']) candidates.push(join(env['LOCALAPPDATA'], 'Programs', 'OpenFox', 'OpenFox.exe'))
+    if (env['ProgramFiles']) candidates.push(join(env['ProgramFiles'], 'OpenFox', 'OpenFox.exe'))
+    return candidates
+  }
+  if (platform === 'linux') {
+    return [join(home, '.local', 'bin', 'OpenFox.AppImage'), '/opt/OpenFox/openfox-desktop', '/usr/bin/openfox-desktop']
+  }
+  return []
+}
+
+export async function detectInstalledDesktopApp(options?: {
+  platform?: NodeJS.Platform
+  env?: NodeJS.ProcessEnv
+  home?: string
+  existsImpl?: (path: string) => Promise<boolean>
+}): Promise<DesktopInstalledInfo> {
+  const platform = options?.platform ?? process.platform
+  const exists = options?.existsImpl ?? pathExists
+  const candidates = getDesktopInstallCandidates(platform, options?.env, options?.home)
+
+  for (const candidate of candidates) {
+    if (await exists(candidate)) {
+      const version = platform === 'darwin' ? await readMacAppVersion(candidate) : undefined
+      return { installed: true, path: candidate, ...(version ? { version } : {}) }
+    }
+  }
+  return { installed: false }
+}
+
+export function launchDesktopApp(appPath: string, platform: NodeJS.Platform = process.platform): void {
+  if (platform === 'darwin') {
+    spawn('open', ['-a', appPath], { detached: true, stdio: 'ignore' }).unref()
+    return
+  }
+  spawn(appPath, [], { detached: true, stdio: 'ignore', windowsHide: false }).unref()
 }
 
 export async function installDesktopApp(options?: {

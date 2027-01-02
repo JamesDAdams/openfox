@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.26.16 - 2027-01-02
+
+### Bug Fixes
+
+- **Detected already-installed OpenFox Desktop in Settings → Updates** — in a regular browser, OpenFox now checks `GET /api/auto-update/desktop-status` and switches the card from **Install openfox-desktop** to **OpenFox Desktop is installed** (with an **Open OpenFox Desktop** button via `POST /api/auto-update/launch-desktop`) when the app is already present.
+
 ## 3.26.15 - 2027-01-02
 
 ### Enhancements

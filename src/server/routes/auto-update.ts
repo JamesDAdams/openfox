@@ -8,7 +8,7 @@ import { getSetting, SETTINGS_KEYS } from '../db/settings.js'
 import { buildProxyEnv } from '../utils/shell.js'
 import type { DatabaseRouteOptions } from '../types/route-options.js'
 import { isServiceMode, triggerRestart } from '../utils/self-restart.js'
-import { installDesktopApp } from '../utils/desktop-installer.js'
+import { detectInstalledDesktopApp, installDesktopApp, launchDesktopApp } from '../utils/desktop-installer.js'
 import {
   fetchLatestGithubTag,
   getBranchForChannel,
@@ -413,6 +413,34 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
       })
     } finally {
       if (releaseLock) updateInProgress = false
+    }
+  })
+
+  router.get('/desktop-status', async (_req, res) => {
+    const info = await detectInstalledDesktopApp()
+    res.json(info)
+  })
+
+  router.post('/launch-desktop', async (req, res) => {
+    if (!(await requireAuth(req, res, options))) return
+
+    const info = await detectInstalledDesktopApp()
+    if (!info.installed || !info.path) {
+      res.status(404).json({
+        success: false,
+        error: serverT({ en: 'OpenFox Desktop is not installed', fr: 'OpenFox Desktop n’est pas installé' }),
+      })
+      return
+    }
+    try {
+      launchDesktopApp(info.path)
+      res.json({ success: true, path: info.path })
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : serverT({ en: 'Failed to launch OpenFox Desktop', fr: 'Échec du lancement d’OpenFox Desktop' })
+      res.status(500).json({ success: false, error: message })
     }
   })
 
