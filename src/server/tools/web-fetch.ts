@@ -3,9 +3,12 @@ import { createTool, buildSignal } from './tool-helpers.js'
 import { OUTPUT_LIMITS } from './types.js'
 import { isPdfBuffer, extractPdfText, processPdfContent, formatPdfErrorMessage } from './pdf-utils.js'
 import { AGENT_ORIGIN_HEADER, PRUNE_NOT_ALLOWED_MESSAGE, PRUNE_ENDPOINT_FRAGMENT } from '../backup/prune-guard.js'
+import { validatePublicUrl } from '../utils/url-security.js'
+import { safeFetch } from '../utils/safe-fetch.js'
 
 const MAX_RESPONSE_SIZE = 5 * 1024 * 1024 // 5MB
 const DEFAULT_TIMEOUT_MS = 30_000
+const MAX_REDIRECTS = 5
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36'
@@ -27,6 +30,41 @@ function buildAcceptHeader(format: string): string {
     default:
       return 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
   }
+}
+
+async function fetchPublicUrl(
+  url: string,
+  init: { signal: AbortSignal; headers: Record<string, string> },
+): Promise<{ response: Response } | { error: string }> {
+  let current = url
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const check = await validatePublicUrl(current)
+    if (!check.valid) {
+      return { error: check.error ?? 'URL blocked by security policy' }
+    }
+
+    let response: Response
+    try {
+      response = await safeFetch(current, init)
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Request failed' }
+    }
+    const redirected = response.status >= 300 && response.status < 400
+    if (!redirected) {
+      return { response }
+    }
+
+    const location = response.headers.get('location')
+    if (!location) {
+      return { error: 'Redirect without Location header' }
+    }
+    try {
+      current = new URL(location, current).toString()
+    } catch {
+      return { error: 'Invalid redirect Location' }
+    }
+  }
+  return { error: 'Too many redirects' }
 }
 
 function convertHTMLToMarkdown(html: string): string {
@@ -97,6 +135,11 @@ export const webFetchTool = createTool<WebFetchArgs>(
       return helpers.error(PRUNE_NOT_ALLOWED_MESSAGE)
     }
 
+    const urlValidation = await validatePublicUrl(url)
+    if (!urlValidation.valid) {
+      return helpers.error(urlValidation.error ?? 'URL blocked by security policy')
+    }
+
     const timeoutMs = (args.timeout ?? DEFAULT_TIMEOUT_MS / 1000) * 1000
     const signal = buildSignal(timeoutMs, context.signal)
 
@@ -107,12 +150,19 @@ export const webFetchTool = createTool<WebFetchArgs>(
       [AGENT_ORIGIN_HEADER]: '1',
     }
 
-    const initial = await fetch(url, { signal, headers })
+    const fetched = await fetchPublicUrl(url, { signal, headers })
+    if ('error' in fetched) {
+      return helpers.error(fetched.error)
+    }
 
-    const response =
-      initial.status === 403 && initial.headers.get('cf-mitigated') === 'challenge'
-        ? await fetch(url, { signal, headers: { ...headers, 'User-Agent': 'openfox' } })
-        : initial
+    let response = fetched.response
+    if (response.status === 403 && response.headers.get('cf-mitigated') === 'challenge') {
+      const retried = await fetchPublicUrl(url, { signal, headers: { ...headers, 'User-Agent': 'openfox' } })
+      if ('error' in retried) {
+        return helpers.error(retried.error)
+      }
+      response = retried.response
+    }
 
     if (!response.ok) {
       return helpers.error(`Request failed with status code: ${response.status}`)

@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { ToolContext } from './types.js'
 import { webFetchTool } from './web-fetch.js'
+import { safeFetch } from '../utils/safe-fetch.js'
+
+vi.mock('../utils/safe-fetch.js', () => ({
+  safeFetch: vi.fn(),
+}))
 
 function makeSimplePdf(): Buffer {
   const stream = 'BT /F1 12 Tf 100 700 Td (Hello World PDF test) Tj ET'
@@ -37,20 +42,42 @@ describe('web_fetch tool', () => {
     } as any,
   }
 
-  let fetchSpy: ReturnType<typeof vi.spyOn>
+  const fetchSpy = vi.mocked(safeFetch)
 
   beforeEach(() => {
-    fetchSpy = vi.spyOn(globalThis, 'fetch')
+    fetchSpy.mockReset()
   })
 
   afterEach(() => {
-    fetchSpy.mockRestore()
+    fetchSpy.mockReset()
   })
 
   function mockResponse(body: string, init?: ResponseInit & { headers?: Record<string, string> }) {
     const headers = new Headers(init?.headers)
     return new Response(body, { ...init, headers })
   }
+
+  it('rejects a redirect to a loopback address', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/latest/meta-data' } }),
+    )
+
+    const result = await webFetchTool.execute({ url: 'https://example.com/start' }, mockContext)
+    expect(result.success).toBe(false)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a loopback or private URL without fetching it', async () => {
+    for (const url of [
+      'http://127.0.0.1:10369/api/health',
+      'http://169.254.169.254/latest/meta-data',
+      'http://localhost:8080',
+    ]) {
+      const result = await webFetchTool.execute({ url }, mockContext)
+      expect(result.success).toBe(false)
+    }
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
 
   it('rejects non-http URLs', async () => {
     const result = await webFetchTool.execute({ url: 'ftp://example.com' }, mockContext)
