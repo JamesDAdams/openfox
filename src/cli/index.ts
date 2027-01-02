@@ -42,7 +42,7 @@ installCrashGuard()
 
 /** First non-flag argument (a CLI subcommand), skipping option values. */
 function getSubcommand(args: string[]): string | undefined {
-  const valueTaking = new Set(['--port', '-p', '--password', '--channel'])
+  const valueTaking = new Set(['--port', '-p', '--password', '--channel', '--registry'])
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
     if (valueTaking.has(arg)) {
