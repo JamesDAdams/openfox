@@ -1,4 +1,4 @@
-import { execSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { createProject as createProjectDb } from '../db/projects.js'
 import { logger } from './logger.js'
@@ -98,7 +98,19 @@ export async function createProjectDirectory(
       return env
     }
     try {
-      execSync('git init', { cwd: fullPath, stdio: 'pipe', windowsHide: true, env: cleanExecEnv() })
+      const gitInit = spawnSync('git', ['init'], {
+        cwd: fullPath,
+        stdio: 'pipe',
+        windowsHide: true,
+        env: cleanExecEnv(),
+        encoding: 'utf-8',
+      })
+      if (gitInit.error) throw gitInit.error
+      if (gitInit.status !== 0) {
+        const gitError = new Error(gitInit.stderr?.trim() || 'git init failed') as Error & { status?: number }
+        if (gitInit.status != null) gitError.status = gitInit.status
+        throw gitError
+      }
     } catch (gitErr) {
       if (isGitMissing(gitErr)) {
         logger.warn(`git is not installed, skipping git init for project "${projectName}"`)
@@ -112,14 +124,16 @@ export async function createProjectDirectory(
         let sudoSuccess = false
         if (isPermission && process.platform !== 'win32') {
           try {
-            const currentUser = execSync('id -un', { encoding: 'utf-8', windowsHide: true }).trim()
-            execSync(`sudo -u ${currentUser} git init`, {
+            const idResult = spawnSync('id', ['-un'], { encoding: 'utf-8', windowsHide: true })
+            if (idResult.error || idResult.status !== 0) throw idResult.error ?? new Error('id -un failed')
+            const currentUser = idResult.stdout.trim()
+            const result = spawnSync('sudo', ['-u', currentUser, 'git', 'init'], {
               cwd: fullPath,
               stdio: 'pipe',
               windowsHide: true,
               env: cleanExecEnv(),
             })
-            sudoSuccess = true
+            sudoSuccess = !result.error && result.status === 0
           } catch {
             // sudo also failed, fall through to error
           }
