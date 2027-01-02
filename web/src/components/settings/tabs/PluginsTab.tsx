@@ -15,6 +15,7 @@ import {
   type PluginUpdateInfo,
 } from '../../../lib/plugin-actions'
 import { authFetch } from '../../../lib/api'
+import { sanitizeHtml } from '../../../lib/sanitize'
 import { Button } from '../../shared/Button'
 import { Toggle } from '../../shared/Toggle'
 import { ConfirmModal } from '../../shared/ConfirmModal'
@@ -107,10 +108,12 @@ function PluginTitle({
 
 function PluginDescription({ description }: { description?: string }) {
   if (!description) return null
+  const safeHtml = sanitizeHtml(description)
+  if (!safeHtml) return null
   return (
     <div
       className="text-xs text-text-muted mt-1 whitespace-pre-line leading-relaxed"
-      dangerouslySetInnerHTML={{ __html: description }}
+      dangerouslySetInnerHTML={{ __html: safeHtml }}
     />
   )
 }

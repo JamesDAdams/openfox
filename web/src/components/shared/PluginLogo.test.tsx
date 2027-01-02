@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
 import { render, fireEvent } from '@testing-library/react'
 import { PluginLogo, findPluginLogoForProvider } from './PluginLogo'
@@ -81,5 +81,15 @@ describe('PluginLogo component', () => {
     fireEvent.error(img)
     expect(container.querySelector('img')).toBeNull()
     expect(container.querySelector('svg')).not.toBeNull()
+  })
+
+  it('strips scripts and event handlers from raw SVG icons', () => {
+    const { container } = render(
+      <PluginLogo icon="<svg onload='alert(1)'><script>alert(2)</script><circle cx='5' cy='5' r='5'/></svg>" />,
+    )
+    expect(container.querySelector('svg')).not.toBeNull()
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.innerHTML).not.toContain('onload')
+    expect(container.innerHTML).not.toContain('alert')
   })
 })
