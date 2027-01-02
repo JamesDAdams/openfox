@@ -1,6 +1,7 @@
 import { createContext, useEffect, type ComponentType } from 'react'
 import * as iconsModule from '../shared/icons'
 import { invokePluginRpc, type PluginListData } from '../../lib/plugin-actions'
+import { scheduleBackgroundPluginRpc } from '../../lib/plugin-rpc-scheduler'
 import { resolvePluginIframeUrl, resolveSandboxAttribute } from '../../lib/plugin-iframe'
 import { pluginListResource } from '../../lib/resources'
 import { snapshot } from '../../lib/resourceCache'
@@ -330,6 +331,13 @@ export function resolvePanelView(
   }
 }
 
+const pluginsWithoutInitPanel = new Set<string>()
+
+/** Clear remembered missing `initPanel` RPCs (e.g. after plugin reload or in tests). */
+export function clearMissingInitPanelCache(): void {
+  pluginsWithoutInitPanel.clear()
+}
+
 /** Refresh a panel's declarative content through the plugin's `initPanel` RPC. */
 export function useInitPanelContent(
   pluginId: string | undefined,
@@ -340,18 +348,27 @@ export function useInitPanelContent(
   const contextKey = JSON.stringify(context)
   useEffect(() => {
     if (!pluginId || !panelId || !enabled) return
+    if (pluginsWithoutInitPanel.has(pluginId)) return
     let cancelled = false
+    const controller = new AbortController()
     const refresh = async () => {
       try {
-        const res = await invokePluginRpc(pluginId, 'initPanel', { panelId }, pluginRpcContext(context))
+        const res = await scheduleBackgroundPluginRpc(
+          () => invokePluginRpc(pluginId, 'initPanel', { panelId }, pluginRpcContext(context)),
+          controller.signal,
+        )
         if (!cancelled) applyPanelContent(pluginId, panelId, res)
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && err.message.includes("has no RPC method 'initPanel'")) {
+          pluginsWithoutInitPanel.add(pluginId)
+        }
         // Plugin may not implement initPanel — ignore silently.
       }
     }
     void refresh()
     return () => {
       cancelled = true
+      controller.abort()
     }
   }, [pluginId, panelId, enabled, contextKey])
 }
@@ -376,19 +393,33 @@ export function useLivePanelContent(
   useEffect(() => {
     if (!pluginId || !panelId || !refreshMs || refreshMs <= 0) return
     let cancelled = false
+    let tickInFlight = false
+    let activeController: AbortController | null = null
     const params = { ...(openParams ?? {}), panelId }
     const refresh = async () => {
+      if (tickInFlight) return
+      if (typeof document !== 'undefined' && document.hidden) return
+      tickInFlight = true
+      const controller = new AbortController()
+      activeController = controller
       try {
-        const res = await invokePluginRpc(pluginId, method, params, pluginRpcContext(context))
+        const res = await scheduleBackgroundPluginRpc(
+          () => invokePluginRpc(pluginId, method, params, pluginRpcContext(context)),
+          controller.signal,
+        )
         if (!cancelled) applyPanelContent(pluginId, panelId, res)
       } catch {
         // A failing refresh keeps the last rendered content.
+      } finally {
+        if (activeController === controller) activeController = null
+        tickInFlight = false
       }
     }
     const timer = window.setInterval(() => void refresh(), refreshMs)
     return () => {
       cancelled = true
       window.clearInterval(timer)
+      activeController?.abort()
     }
     // `paramsKey`/`contextKey` capture the identity of the two objects.
   }, [pluginId, panelId, method, refreshMs, paramsKey, contextKey])

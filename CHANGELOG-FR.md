@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.26.4 - 2027-01-02
+
+### Corrections de bugs
+
+- **Élimination de la saturation des connexions navigateur causée par les rafales de RPC plugins** — ajout d’un ordonnanceur borné (`MAX_CONCURRENT_BACKGROUND_RPCS = 2`) pour les RPC plugins en arrière-plan (`PluginZone`, `PluginBadges`, `useInitPanelContent`, `useLivePanelContent`), afin de garder 4 des 6 connexions HTTP/1.1 de Chromium libres pour les actions utilisateur (`POST /api/sessions`, `GET /api/sessions/:id`, clics). `prewarmZoneContent` ne préchauffe plus récursivement les `pluginZone` imbriqués des panneaux repliés (évitant plus de 50 POST simultanés sur les workspaces multi-dépôts), `useContentSource` fusionne les requêtes en vol avec le préchauffage, ignore les rafraîchissements `refreshMs` qui se chevauchent et les onglets masqués, et annule les requêtes obsolètes au démontage ou changement de contexte. L’interface mémorise également les plugins qui n’implémentent pas `initPanel` pour éviter les erreurs 400 répétées.
+
 ## 3.26.3 - 2027-01-02
 
 ### Corrections de bugs

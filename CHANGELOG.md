@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.26.4 - 2027-01-02
+
+### Bug Fixes
+
+- **Prevented background plugin RPC bursts from freezing the UI and session creation** — added a bounded concurrency scheduler (`MAX_CONCURRENT_BACKGROUND_RPCS = 2`) for passive plugin RPCs (`PluginZone`, `PluginBadges`, `useInitPanelContent`, `useLivePanelContent`), keeping 4 of Chromium’s 6 HTTP/1.1 connections free for interactive actions like `POST /api/sessions` and `GET /api/sessions/:id`. `prewarmZoneContent` no longer recursively prewarms nested `pluginZone` trees for collapsed sidebars (avoiding 50+ simultaneous POSTs on multi-repo workspaces), `useContentSource` coalesces in-flight prewarms with mounted zones, skips overlapping `refreshMs` ticks and hidden tabs, and aborts queued/active fetches on unmount or context switch. Also stops re-calling `initPanel` after a plugin responds that it does not implement `initPanel`.
+
 ## 3.26.3 - 2027-01-02
 
 ### Bug Fixes
