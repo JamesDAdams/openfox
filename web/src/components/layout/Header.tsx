@@ -466,9 +466,7 @@ export function Header({ onMenuClick, onCriteriaToggle }: HeaderProps) {
             }
           >
             <SettingsIcon />
-            {updateAvailable && (
-              <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-accent-primary" />
-            )}
+            {updateAvailable && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-accent-primary" />}
           </button>
 
           {hasPassword && (

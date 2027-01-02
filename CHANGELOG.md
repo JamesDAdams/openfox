@@ -1,5 +1,43 @@
 # Changelog
 
+## 3.27.9 - 2027-01-02
+
+### Bug Fixes
+
+- **Formatted `Header.tsx` with Prettier** — fixes the `Format` CI check failure blocking the `v3.27.8` release.
+
+## 3.27.8 - 2027-01-02
+
+### Bug Fixes
+
+- **Full-width plugin card layout** — moved plugin descriptions, warnings, errors, and capability tags into a dedicated full-width `body` row below the header/action buttons in `PluginsTab.tsx`.
+
+## 3.27.7 - 2027-01-02
+
+### Bug Fixes
+
+- **Fixed `DangerLevelSelector` TypeScript error** — removed the unsupported `className` prop from `DropdownMenuItem` so `typecheck:web` passes.
+
+## 3.27.6 - 2027-01-02
+
+### Enhancements
+
+- **Moved Settings gear button to the far right of the header** — positioned right before **Logout** (or at the very right edge when no password is configured).
+
+## 3.27.5 - 2027-01-02
+
+### Enhancements
+
+- **Moved built-in browser toggle to the conversation header** — relocated from the global header into `SessionPane.tsx` beside the refresh button.
+- **Right-aligned Logout and hid it when no password is set** — `Header.tsx` now checks `/api/auth` and only displays **Logout** when password authentication is enabled.
+- **Replaced native Danger Level `<select>` with OpenFox `DropdownMenu`** — styled **Dangerous** mode in red and added a pencil button for **Whitelist** / **Whitelist Only** to open **Customizations → Default Danger Level**.
+
+## 3.27.4 - 2027-01-02
+
+### Bug Fixes
+
+- **Defaulted `browser.openLinksIn` to `external`** — external links and OAuth sign-in URLs now open in the OS default browser by default instead of the built-in browser.
+
 ## 3.27.3 - 2027-01-02
 
 ### Bug Fixes
