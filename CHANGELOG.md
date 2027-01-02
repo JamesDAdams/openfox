@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.26.7 - 2027-01-02
+
+### Bug Fixes
+
+- **Plugin cards now refresh cleanly after updating** — updating, reinstalling or removing a plugin in Settings → Plugins now clears its stale `updateAvailable` entry (removing the `Update` button, `vX available` badge and header count immediately without pressing F5) and invalidates plugin diagnostics. Both the badge and `Update` button also double-check that `latestVersion !== plugin.version`.
+
 ## 3.26.6 - 2027-01-02
 
 ### Enhancements

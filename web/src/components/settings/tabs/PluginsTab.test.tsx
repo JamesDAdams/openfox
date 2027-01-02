@@ -348,6 +348,8 @@ describe('PluginsTab', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Update' }))
     await waitFor(() => expect(reinstallPlugin).toHaveBeenCalledWith('openfox-demo'))
     expect(refresh).toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Update' })).toBeNull())
+    expect(screen.queryByText('v1.4.0 available')).toBeNull()
   })
 
   it('does not show an Update button when every plugin is current', async () => {

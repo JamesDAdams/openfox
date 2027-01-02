@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.26.7 - 2027-01-02
+
+### Corrections de bugs
+
+- **La carte d’un plugin se met désormais à jour immédiatement sans F5** — après une mise à jour, une réinstallation ou une suppression depuis Paramètres → Plugins, l’entrée `updateAvailable` du plugin est retirée aussitôt (disparition immédiate du bouton **Mettre à jour**, du badge `vX disponible` et du compteur) et les diagnostics plugins sont invalidés. Le badge et le bouton vérifient également que `latestVersion !== plugin.version`.
+
 ## 3.26.6 - 2027-01-02
 
 ### Améliorations
