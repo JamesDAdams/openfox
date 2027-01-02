@@ -7,6 +7,7 @@ import { ScrollArea } from '../shared/ScrollArea'
 import { McpServerCard } from './McpServerCard'
 import type { McpServerInfo } from '../../lib/resources'
 import { McpServerEditModal } from './McpServerEditModal'
+import { ProjectDefaultAgentField } from './ProjectDefaultAgentField'
 import { ApmSection } from './ApmSection'
 import { SettingsTabs, type SettingsTabItem } from './SettingsTabs'
 import { PluginSettingsTabContent } from './PluginSettingsTabContent'
@@ -14,7 +15,6 @@ import { ModalFooter } from '../shared/ModalFooter'
 import { useProjectStore } from '../../stores/project'
 import { useResource } from '../../hooks/useResource'
 import {
-  agentsResource,
   projectMcpServersResource,
   reloadMcpServer,
   skillsResource,
@@ -29,7 +29,6 @@ import { McpOAuthPanel } from './tabs/ToolsTab'
 import { wsClient } from '../../lib/ws'
 import { authFetch } from '../../lib/api'
 import { formatRootDir, getRootDirBlockReason, suggestRootDirChild } from '@shared/workspace.js'
-import { dedupById } from '../../lib/modal-utils'
 import { useT } from '../../hooks/useT'
 import { usePlugins } from '../../hooks/usePlugins'
 import { useLocalizedString } from '../../hooks/useLocalizedString'
@@ -55,32 +54,8 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
   const pluginDangerLevels = contributions.dangerLevels ?? []
   const updateProject = useProjectStore((state) => state.updateProject)
   const { data: wsConfig, loading: wsLoading } = useResource(workspaceConfigResource, project.workdir)
-  const { data } = useResource(agentsResource, project.workdir)
   const { data: skillsData } = useResource(skillsResource, project.workdir)
   const availableSkills = selectActiveSkills(skillsData)
-  const defaultAgents = data?.defaults ?? []
-  const userAgents = data?.userItems ?? []
-  const projectAgents = data?.projectItems ?? []
-  const topLevelByScope = {
-    builtin: defaultAgents.filter((a) => !a.subagent),
-    user: userAgents.filter((a) => !a.subagent),
-    project: projectAgents.filter((a) => !a.subagent),
-  }
-  const topLevelAgents = dedupById(dedupById(topLevelByScope.builtin, topLevelByScope.user), topLevelByScope.project)
-  const scopeOrder = [
-    { label: 'Project', agents: topLevelByScope.project },
-    { label: 'User', agents: topLevelByScope.user },
-    { label: 'Built-in', agents: topLevelByScope.builtin },
-  ]
-  const groupedAgents = scopeOrder.map((scope) => ({
-    label: scope.label,
-    agents: scope.agents.filter(
-      (agent) =>
-        !scopeOrder
-          .slice(0, scopeOrder.indexOf(scope))
-          .some((higher) => higher.agents.some((candidate) => candidate.id === agent.id)),
-    ),
-  }))
 
   const handleClose = () => {
     try {
@@ -99,7 +74,6 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
   const [defaultAgentDirty, setDefaultAgentDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const currentAgentMissing = defaultAgent !== '' && !topLevelAgents.some((a) => a.id === defaultAgent)
 
   const [setupCmd, setSetupCmd] = useState('')
   const [setupDirty, setSetupDirty] = useState(false)
@@ -667,68 +641,15 @@ export function ProjectSettingsModal({ isOpen, onClose, project }: ProjectSettin
                 }}
               />
 
-              <div>
-                <label
-                  htmlFor="project-default-agent"
-                  className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0"
-                >
-                  {t({ en: 'Default Agent', fr: 'Agent par défaut' })}
-                </label>
-                <p className="text-sm text-text-muted mb-3">
-                  {t({
-                    en: 'Default agent for new sessions in this project. Choose "Use system default" to follow the global default agent. Existing sessions are not affected.',
-                    fr: 'Agent par défaut pour les nouvelles sessions de ce projet. Choisissez « Utiliser le défaut système » pour suivre l’agent global par défaut. Les sessions existantes ne sont pas affectées.',
-                  })}
-                </p>
-                <select
-                  id="project-default-agent"
-                  value={defaultAgent}
-                  onChange={(e) => {
-                    setDefaultAgent(e.target.value)
-                    setDefaultAgentDirty(true)
-                  }}
-                  className="w-full px-3 py-2 text-sm bg-bg-primary border border-border rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-primary"
-                  disabled={saving}
-                >
-                  <option value="">{t({ en: 'Use system default', fr: 'Utiliser le défaut système' })}</option>
-                  {currentAgentMissing && (
-                    <option value={defaultAgent}>
-                      {defaultAgent} {t({ en: '(missing agent)', fr: '(agent manquant)' })}
-                    </option>
-                  )}
-                  {groupedAgents.map(
-                    ({ label, agents }) =>
-                      agents.length > 0 && (
-                        <optgroup key={label} label={label}>
-                          {agents.map((agent) => (
-                            <option key={agent.id} value={agent.id}>
-                              {agent.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ),
-                  )}
-                </select>
-                {currentAgentMissing && (
-                  <p className="text-xs text-red-400 mt-1">
-                    {t(
-                      {
-                        en: 'The stored default agent "{{agent}}" no longer exists. Pick another agent to restore a valid default.',
-                        fr: 'L’agent par défaut enregistré « {{agent}} » n’existe plus. Choisissez un autre agent pour restaurer un défaut valide.',
-                      },
-                      { agent: defaultAgent },
-                    )}
-                  </p>
-                )}
-                {topLevelAgents.length === 0 && (
-                  <p className="text-xs text-text-muted mt-1">
-                    {t({
-                      en: 'No agents available. Create one in the Agents modal.',
-                      fr: 'Aucun agent disponible. Créez-en un dans la fenêtre Agents.',
-                    })}
-                  </p>
-                )}
-              </div>
+              <ProjectDefaultAgentField
+                workdir={project.workdir}
+                value={defaultAgent}
+                onChange={(next) => {
+                  setDefaultAgent(next)
+                  setDefaultAgentDirty(true)
+                }}
+                disabled={saving}
+              />
 
               <div>
                 <label className="block text-sm font-medium text-text-primary mb-1 flex-shrink-0">

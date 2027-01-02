@@ -9,22 +9,9 @@ import { SETTINGS_KEYS, summariesResource } from '../../lib/resources'
 import { PlanPanel } from '../plan/PlanPanel'
 import { SidebarSummaryHeader } from '../plan/SidebarSummaryHeader'
 import { TasksModal } from '../tasks/TasksModal'
-import { ProjectSettingsModal } from '../settings/ProjectSettingsModal'
 import { PluginZone } from '../plugins/PluginZone'
 import { ProjectOpenMenu } from '../layout/ProjectOpenMenu'
-import { DropdownMenu } from '../shared/DropdownMenu'
-import { authFetch } from '../../lib/api'
-import {
-  XCloseIcon,
-  MenuIcon,
-  ChevronDownIcon,
-  TasksIcon,
-  TerminalIcon,
-  ReloadIcon,
-  FolderIcon,
-  GearIcon,
-  PlusIcon,
-} from '../shared/icons'
+import { XCloseIcon, MenuIcon, TasksIcon, TerminalIcon, ReloadIcon, PlusIcon } from '../shared/icons'
 import { Link } from 'wouter'
 import { useT } from '../../hooks/useT'
 
@@ -78,7 +65,6 @@ export function SessionPane({ sessionId, focused, controlOpen = true, onFocus, o
   const confirmationsCount = pane?.pendingPathConfirmations.length ?? 0
   const questionsCount = pane?.pendingQuestions.length ?? 0
   const [tasksOpen, setTasksOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [creatingSession, setCreatingSession] = useState(false)
   const { data: countsData } = useResource(summariesResource, projectId ?? '')
@@ -123,44 +109,12 @@ export function SessionPane({ sessionId, focused, controlOpen = true, onFocus, o
           className={`w-2 h-2 rounded-full shrink-0 ${isRunning ? 'bg-emerald-400 animate-pulse' : 'bg-text-muted/40'}`}
           title={isRunning ? 'Running' : 'Not running'}
         />
-        {project ? (
-          <DropdownMenu
-            items={[
-              {
-                label: 'Manage tasks',
-                icon: <TasksIcon className="w-4 h-4" />,
-                onClick: () => setTasksOpen(true),
-              },
-              {
-                label: 'Open project folder',
-                icon: <FolderIcon className="w-4 h-4" />,
-                onClick: () => {
-                  void authFetch(`/api/projects/${project.id}/open-folder`).catch(() => {})
-                },
-              },
-              {
-                label: 'Edit project settings',
-                icon: <GearIcon className="w-4 h-4" />,
-                onClick: () => setSettingsOpen(true),
-              },
-            ]}
-            minWidth="170px"
-            trigger={
-              <button
-                type="button"
-                title={project.name}
-                className="text-[10px] font-semibold uppercase tracking-wide text-accent-primary shrink-0 max-w-[110px] flex items-center gap-0.5 hover:underline"
-              >
-                <span className="truncate">{project.name}</span>
-                <ChevronDownIcon className="w-3 h-3 shrink-0" />
-              </button>
-            }
-          />
-        ) : (
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-accent-primary shrink-0 max-w-[80px] truncate">
-            {projectId ? projectId.slice(0, 10) : '…'}
-          </span>
-        )}
+        <span
+          className="text-[10px] font-semibold uppercase tracking-wide text-accent-primary shrink-0 max-w-[110px] truncate"
+          title={project?.name ?? (projectId ? projectId.slice(0, 10) : '…')}
+        >
+          {project?.name ?? (projectId ? projectId.slice(0, 10) : '…')}
+        </span>
         <div className="flex items-center gap-1 flex-1 min-w-0">
           {projectId ? (
             <Link
@@ -322,12 +276,7 @@ export function SessionPane({ sessionId, focused, controlOpen = true, onFocus, o
         />
       </div>
 
-      {project && (
-        <>
-          <TasksModal isOpen={tasksOpen} onClose={() => setTasksOpen(false)} projectId={project.id} />
-          <ProjectSettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} project={project} />
-        </>
-      )}
+      {project && <TasksModal isOpen={tasksOpen} onClose={() => setTasksOpen(false)} projectId={project.id} />}
     </div>
   )
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.27.2 - 2027-01-02
+
+### Enhancements
+
+- **Added Default Agent selector to the top of Customizations → Agents** — extracted `ProjectDefaultAgentField` (shared with Project Settings) so the project default agent can be viewed and changed directly at the top of the **Agents** section in **Customizations**.
+- **Removed redundant project dropdown menu from Split View pane headers** — clicking the project name in Split View no longer opens the dropdown (`Manage tasks`, `Open project folder`, `Edit project settings`), keeping it in normal view only.
+
 ## 3.27.1 - 2027-01-02
 
 ### Features

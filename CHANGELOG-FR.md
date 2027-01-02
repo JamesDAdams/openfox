@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## 3.27.2 - 2027-01-02
+
+### Améliorations
+
+- **Ajout du sélecteur Agent par défaut en haut de Personnalisations → Agents** — extraction du composant partagé `ProjectDefaultAgentField` (réutilisé par les Paramètres du projet) afin de modifier l’agent par défaut du projet directement dans **Personnalisations → Agents**.
+- **Suppression du menu déroulant sur le nom du projet en vue divisée** — en mode Split View, le nom du projet n’ouvre plus le menu (`Manage tasks`, `Open project folder`, `Edit project settings`), qui reste disponible uniquement en vue normale.
+
 ## 3.27.1 - 2027-01-02
 
 ### Nouveautés

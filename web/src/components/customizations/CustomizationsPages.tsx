@@ -26,6 +26,7 @@ import {
 import { toggleSkill, updateSkill, type SkillFull, type SkillInfo } from '../../lib/skills-actions'
 import { setPluginEnabled, installPlugin } from '../../lib/plugin-actions'
 import { openSettings, type Tab as SettingsTab } from '../settings/GlobalSettingsModal'
+import { ProjectDefaultAgentField } from '../settings/ProjectDefaultAgentField'
 import { AgentsModal } from '../settings/AgentsModal'
 import { CommandsModal } from '../settings/CommandsModal'
 import { WorkflowsModal } from '../settings/WorkflowsModal'
@@ -931,6 +932,20 @@ export function InstructionsPage({ workdir, onClose }: PageProps) {
 
 export function AgentsPage({ workdir, onClose }: PageProps) {
   const t = useT()
+  const { projects } = useProjects()
+  const updateProject = useProjectStore((state) => state.updateProject)
+  const project = projects.find((p) => p.workdir === workdir)
+  const [savingDefault, setSavingDefault] = useState(false)
+
+  const handleDefaultAgentChange = async (next: string) => {
+    if (!project) return
+    setSavingDefault(true)
+    try {
+      await updateProject(project.id, { defaultAgent: next === '' ? null : next })
+    } finally {
+      setSavingDefault(false)
+    }
+  }
 
   return (
     <div>
@@ -946,6 +961,17 @@ export function AgentsPage({ workdir, onClose }: PageProps) {
         settingsTab="instructions"
         onClose={onClose}
       />
+      {project && (
+        <div className="mb-6 pb-6 border-b border-border">
+          <ProjectDefaultAgentField
+            id="customizations-default-agent"
+            workdir={project.workdir}
+            value={project.defaultAgent ?? ''}
+            onChange={(next) => void handleDefaultAgentChange(next)}
+            disabled={savingDefault}
+          />
+        </div>
+      )}
       <AgentsModal isOpen onClose={onClose} projectDir={workdir} embedded />
     </div>
   )
