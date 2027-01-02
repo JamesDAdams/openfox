@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.26.8 - 2027-01-02
+
+### Enhancements
+
+- **Added an Antigravity-style animated dot loader on running conversations** — conversations in both **Open panes** and **Others** in the Split View sidebar now show a rotating 2×2 dot-grid indicator on the right while the AI is working (respecting `prefers-reduced-motion` and fading cleanly on hover when pane actions appear).
+
 ## 3.26.7 - 2027-01-02
 
 ### Bug Fixes

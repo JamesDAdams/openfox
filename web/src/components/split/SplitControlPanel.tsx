@@ -11,6 +11,7 @@ import { ResizeHandle } from '../shared/ResizeHandle'
 import { SessionSidebar } from '../plan/SessionSidebar'
 import { ChevronUpIcon, ChevronDownIcon, XCloseIcon, PlusIcon, PencilIcon, FolderIcon } from '../shared/icons'
 import { Tooltip } from '../shared/Tooltip'
+import { RunningDotsLoader } from '../shared/RunningDotsLoader'
 import { pathBasename } from '../../lib/path'
 import { Modal } from '../shared/Modal'
 import { ModalFooter } from '../shared/ModalFooter'
@@ -113,6 +114,7 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
             {projectById.get(session.projectId)?.name ?? session.projectId.slice(0, 8)}
           </span>
         </span>
+        {session.isRunning ? <RunningDotsLoader className="ml-auto mr-0.5" /> : null}
       </li>
     )
   }
@@ -227,6 +229,7 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
                   const summary = sessionById.get(sessionId)
                   const title = sessionLabel(sessionId, panes[sessionId]?.session?.metadata?.title ?? summary?.title)
                   const workspace = panes[sessionId]?.session?.workspace ?? summary?.workspace
+                  const isRunning = panes[sessionId]?.session?.isRunning ?? summary?.isRunning ?? false
                   return (
                     <li
                       key={sessionId}
@@ -257,6 +260,9 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
                       <span className="text-sm text-text-primary truncate flex-1 min-w-0" title={title}>
                         {title}
                       </span>
+                      {isRunning ? (
+                        <RunningDotsLoader className="ml-auto mr-0.5 transition-opacity group-hover:opacity-0" />
+                      ) : null}
                       <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 rounded bg-bg-tertiary opacity-0 group-hover:opacity-100 transition-opacity">
                         <button
                           type="button"
