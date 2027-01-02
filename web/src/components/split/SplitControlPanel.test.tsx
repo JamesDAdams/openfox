@@ -321,4 +321,29 @@ describe('SplitControlPanel', () => {
     const ids = [...other.querySelectorAll('[data-session-item]')].map((el) => el.getAttribute('data-session-item'))
     expect(ids).toEqual(['s1', 's2'])
   })
+
+  it('shows the animated dot loader on running conversations in open panes and others', () => {
+    storeState.openSessionIds = ['s1', 's2']
+    storeState.focusedSessionId = 's1'
+    storeState.panes = {
+      s1: {
+        session: { id: 's1', projectId: 'p1', isRunning: true, metadata: { title: 'Working pane' } },
+        messages: [],
+      },
+      s2: { session: { id: 's2', projectId: 'p1', isRunning: false, metadata: { title: 'Idle pane' } }, messages: [] },
+    }
+    storeState.sessions = [
+      { ...makeSummary('s1'), title: 'Working pane', isRunning: true },
+      { ...makeSummary('s2'), title: 'Idle pane', isRunning: false },
+      { ...makeSummary('s3'), title: 'Working other', isRunning: true },
+    ]
+
+    renderPanel()
+    fireEvent.click(screen.getByLabelText('Toggle other sessions'))
+
+    expect(document.querySelector('[data-open-pane="s1"] [data-testid="running-dots-loader"]')).not.toBeNull()
+    expect(document.querySelector('[data-open-pane="s2"] [data-testid="running-dots-loader"]')).toBeNull()
+    expect(document.querySelector('[data-session-item="s3"] [data-testid="running-dots-loader"]')).not.toBeNull()
+    expect(document.querySelector('[data-session-item="s2"] [data-testid="running-dots-loader"]')).toBeNull()
+  })
 })

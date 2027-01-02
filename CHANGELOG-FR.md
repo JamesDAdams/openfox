@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.26.8 - 2027-01-02
+
+### Améliorations
+
+- **Indicateur animé façon Antigravity sur les conversations actives** — les conversations en cours d’exécution affichent désormais une grille 2×2 de points animés à droite dans **Panneaux ouverts** et **Autres** (avec prise en charge de `prefers-reduced-motion` et masquage automatique au survol des actions du panneau).
+
 ## 3.26.7 - 2027-01-02
 
 ### Corrections de bugs
