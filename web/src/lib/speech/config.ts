@@ -187,9 +187,10 @@ export function isPreferredMicConnected(
   return pickPreferredMicDeviceId([pref], available) !== undefined
 }
 
-/** Convert a keyboard event into an Electron accelerator string, or null if modifier-only. */
+/** Convert a keyboard event into an Electron accelerator string, or null if unsupported/modifier-only. */
 export function keyboardEventToAccelerator(event: {
   key: string
+  code?: string
   metaKey: boolean
   ctrlKey: boolean
   altKey: boolean
@@ -211,7 +212,19 @@ export function keyboardEventToAccelerator(event: {
     Escape: 'Esc',
     Enter: 'Return',
   }
-  const normalizedKey = keyMap[key] ?? (key.length === 1 ? key.toUpperCase() : key)
+  let normalizedKey = keyMap[key] ?? (key.length === 1 && /^[\x21-\x7e]$/.test(key) ? key.toUpperCase() : '')
+
+  // Fall back to physical key `code` on non-US layouts (e.g. AZERTY é/è/à/§).
+  if (!normalizedKey && event.code) {
+    if (/^Key[A-Z]$/.test(event.code)) normalizedKey = event.code.slice(3)
+    else if (/^Digit[0-9]$/.test(event.code)) normalizedKey = event.code.slice(5)
+    else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(event.code)) normalizedKey = event.code
+  }
+
+  // Electron globalShortcut rejects non-ASCII keys (like `§`) with a native conversion error.
+  if (!normalizedKey && /^F([1-9]|1[0-9]|2[0-4])$/.test(key)) {
+    normalizedKey = key
+  }
   if (!normalizedKey) return null
   return modifiers.length > 0 ? `${modifiers.join('+')}+${normalizedKey}` : normalizedKey
 }

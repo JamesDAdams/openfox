@@ -55,6 +55,26 @@ describe('speech config helpers', () => {
       'CommandOrControl+Shift+Space',
     )
     expect(
+      keyboardEventToAccelerator({
+        key: 'é',
+        code: 'Digit2',
+        metaKey: false,
+        ctrlKey: false,
+        altKey: true,
+        shiftKey: false,
+      }),
+    ).toBe('Alt+2')
+    expect(
+      keyboardEventToAccelerator({
+        key: '§',
+        code: 'IntlBackslash',
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+      }),
+    ).toBeNull()
+    expect(
       keyboardEventToAccelerator({ key: 'Shift', metaKey: false, ctrlKey: false, altKey: false, shiftKey: true }),
     ).toBeNull()
   })

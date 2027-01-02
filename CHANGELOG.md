@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.28.1 - 2027-01-02
+
+### Bug Fixes
+
+- **Show removed microphones in a Disabled section** — removing a microphone from **Input device priority** in **Settings → Speech to Text** now moves it into a muted **Disabled / Available microphones** section right below with a **Re-enable** button.
+- **Reject unsupported non-ASCII global shortcut keys (e.g. `§`)** — `keyboardEventToAccelerator()` now falls back to physical `event.code` on AZERTY/ISO layouts (`Key*`, `Digit*`, `F1`–`F24`) and rejects unsupported non-ASCII keys cleanly before calling Electron's `globalShortcut.register()`.
+
 ## 3.28.0 - 2027-01-02
 
 ### Features

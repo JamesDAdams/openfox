@@ -50,6 +50,7 @@ export function SpeechToTextTab() {
   const [recordingShortcut, setRecordingShortcut] = useState(false)
   const [manualShortcut, setManualShortcut] = useState('')
   const [shortcutErrors, setShortcutErrors] = useState<Array<{ shortcut: string; error: string }>>([])
+  const [disabledMics, setDisabledMics] = useState<SpeechDevicePreference[]>([])
 
   const speechBridge = typeof window !== 'undefined' ? window.openfoxDesktop?.speech : undefined
   const languages = useMemo(() => getAvailableSpeechLanguages(), [])
@@ -99,7 +100,8 @@ export function SpeechToTextTab() {
     void setSetting(SETTINGS_KEYS.SPEECH_INPUT_DEVICES, JSON.stringify(next))
   }
 
-  const addDeviceToPriority = (mic: EnumeratedMic) => {
+  const addDeviceToPriority = (mic: SpeechDevicePreference) => {
+    setDisabledMics((prev) => prev.filter((d) => d.deviceId !== mic.deviceId))
     if (priorityList.some((d) => d.deviceId === mic.deviceId)) return
     savePriorityList([...priorityList, { deviceId: mic.deviceId, label: mic.label }])
   }
@@ -114,8 +116,9 @@ export function SpeechToTextTab() {
     savePriorityList(next)
   }
 
-  const removeDevice = (deviceId: string) => {
-    savePriorityList(priorityList.filter((d) => d.deviceId !== deviceId))
+  const removeDevice = (pref: SpeechDevicePreference) => {
+    savePriorityList(priorityList.filter((d) => d.deviceId !== pref.deviceId))
+    setDisabledMics((prev) => (prev.some((d) => d.deviceId === pref.deviceId) ? prev : [...prev, pref]))
   }
 
   const handlePreloadNow = async () => {
@@ -158,15 +161,33 @@ export function SpeechToTextTab() {
       event.preventDefault()
       event.stopPropagation()
       const accel = keyboardEventToAccelerator(event)
-      if (!accel) return
+      if (!accel) {
+        if (!['Meta', 'Control', 'Alt', 'Shift'].includes(event.key)) {
+          setRecordingShortcut(false)
+          setShortcutErrors([
+            {
+              shortcut: event.key,
+              error: t({
+                en: 'Unsupported key for global shortcuts (use ASCII keys like Alt+Space, Cmd+Shift+D, or F8).',
+                fr: 'Touche non supportée pour les raccourcis globaux (utilisez des touches ASCII comme Alt+Space, Cmd+Shift+D ou F8).',
+              }),
+            },
+          ])
+        }
+        return
+      }
       setRecordingShortcut(false)
+      setShortcutErrors([])
       addShortcut(accel)
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
   })
 
-  const unlistedMics = availableMics.filter((mic) => !priorityList.some((p) => p.deviceId === mic.deviceId))
+  const unlistedMics = availableMics.filter(
+    (mic) =>
+      !priorityList.some((p) => p.deviceId === mic.deviceId) && !disabledMics.some((d) => d.deviceId === mic.deviceId),
+  )
 
   return (
     <div className="space-y-6" data-testid="speech-settings-tab">
@@ -350,7 +371,7 @@ export function SpeechToTextTab() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => removeDevice(pref.deviceId)}
+                      onClick={() => removeDevice(pref)}
                       className="px-1.5 py-0.5 text-xs rounded hover:bg-bg-tertiary text-text-muted hover:text-accent-error"
                       aria-label={t({ en: 'Remove', fr: 'Retirer' })}
                     >
@@ -363,11 +384,29 @@ export function SpeechToTextTab() {
           </div>
         )}
 
-        {unlistedMics.length > 0 && (
+        {(disabledMics.length > 0 || unlistedMics.length > 0) && (
           <div className="space-y-1.5">
             <div className="text-xs text-text-muted">
-              {t({ en: 'Detected microphones', fr: 'Microphones détectés' })}
+              {disabledMics.length > 0
+                ? t({ en: 'Disabled / Available microphones', fr: 'Microphones désactivés / disponibles' })
+                : t({ en: 'Detected microphones', fr: 'Microphones détectés' })}
             </div>
+            {disabledMics.map((mic) => (
+              <div
+                key={`disabled-${mic.deviceId}`}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-dashed border-border bg-bg-primary/40 opacity-60"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-sm text-text-muted truncate">{mic.label}</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-bg-tertiary border border-border text-text-muted shrink-0">
+                    {t({ en: 'Disabled', fr: 'Désactivé' })}
+                  </span>
+                </div>
+                <Button variant="secondary" size="sm" onClick={() => addDeviceToPriority(mic)}>
+                  {t({ en: 'Re-enable', fr: 'Réactiver' })}
+                </Button>
+              </div>
+            ))}
             {unlistedMics.map((mic) => (
               <div
                 key={mic.deviceId}
