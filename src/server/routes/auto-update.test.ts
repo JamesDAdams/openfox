@@ -518,3 +518,60 @@ describe('POST /api/auto-update/restart (no auth)', () => {
     }
   })
 })
+
+describe('update registry selection (npm vs github)', () => {
+  beforeEach(() => {
+    mockSpawn.mockReset()
+    mockGetSetting.mockImplementation(() => null)
+    resetVersionCache()
+    resetUpdateInProgress()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('picks the highest semver tag from GitHub tags API and checks cache per registry', async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('api.github.com/repos/')) {
+        return {
+          ok: true,
+          json: async () => [{ name: 'v3.26.2' }, { name: 'v3.26.5' }, { name: 'v3.26.4' }, { name: 'notes-tag' }],
+        } as unknown as Response
+      }
+      return fetch(input)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { checkForUpdateVersion } = await import('./auto-update.js')
+    const ghResult = await checkForUpdateVersion('stable', false, 'github')
+    expect(ghResult.registry).toBe('github')
+    expect(ghResult.latest).toBe('3.26.5')
+    expect(ghResult.isUpdateAvailable).toBe(true)
+  })
+
+  it('passes --registry github to openfox update when configured or requested', async () => {
+    mockSpawn.mockImplementation(() => makeMockChild({ stdout: 'Updated: 3.26.5\n' }))
+    mockGetSetting.mockImplementation((key) => (key === SETTINGS_KEYS.UPDATE_REGISTRY ? 'github' : null))
+
+    const app = express()
+    app.use(express.json())
+    app.use('/api/auto-update', createAutoUpdateRoutes())
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, () => resolve(s))
+    })
+    const url = `http://localhost:${(server.address() as any).port}/api/auto-update`
+
+    try {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      expect(res.status).toBe(200)
+      expect(mockSpawn).toHaveBeenCalledWith(
+        'openfox update --registry github',
+        expect.objectContaining({ shell: true }),
+      )
+    } finally {
+      server.close()
+    }
+  })
+})

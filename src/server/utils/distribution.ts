@@ -13,6 +13,61 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export type UpdateChannelName = 'stable' | 'pre-release' | 'dev'
+export type UpdateRegistry = 'npm' | 'github'
+
+export function normalizeUpdateRegistry(value: string | null | undefined): UpdateRegistry {
+  return value === 'github' ? 'github' : 'npm'
+}
+
+function parseSemver(version: string): [number, number, number] | null {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version.trim())
+  if (!match) return null
+  return [Number(match[1]), Number(match[2]), Number(match[3])]
+}
+
+/** Pick the highest stable semver tag (`vX.Y.Z` or `X.Y.Z`) from a list of tag names. */
+export function pickLatestSemverTag(tags: string[]): { tag: string; version: string } | null {
+  let best: { tag: string; version: string; parts: [number, number, number] } | null = null
+  for (const tag of tags) {
+    const parts = parseSemver(tag)
+    if (!parts) continue
+    if (
+      !best ||
+      parts[0] > best.parts[0] ||
+      (parts[0] === best.parts[0] && parts[1] > best.parts[1]) ||
+      (parts[0] === best.parts[0] && parts[1] === best.parts[1] && parts[2] > best.parts[2])
+    ) {
+      best = { tag: tag.trim(), version: tag.trim().replace(/^v/, ''), parts }
+    }
+  }
+  return best ? { tag: best.tag, version: best.version } : null
+}
+
+/** Query GitHub tags API for the latest stable semver tag (works immediately once tagged). */
+export async function fetchLatestGithubTag(
+  repository: string = getOpenFoxDistribution().repository,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ tag: string; version: string } | null> {
+  const token = process.env['GITHUB_TOKEN'] ?? process.env['GH_TOKEN']
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'openfox-updater',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  }
+  try {
+    const res = await fetchImpl(`https://api.github.com/repos/${repository}/tags?per_page=30`, {
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as Array<{ name?: unknown }>
+    if (!Array.isArray(data)) return null
+    const names = data.map((entry) => entry?.name).filter((name): name is string => typeof name === 'string')
+    return pickLatestSemverTag(names)
+  } catch {
+    return null
+  }
+}
 
 export interface OpenFoxDistribution {
   package: string

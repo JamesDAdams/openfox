@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.26.6 - 2027-01-02
+
+### Améliorations
+
+- **Option de choix du registre de mise à jour (`npm` / `github`)** — Paramètres → Avancé permet désormais de choisir entre le **registre npm** (par défaut) et **GitHub** pour vérifier et installer les mises à jour d’OpenFox (réglage `update.registry` et option `openfox update --registry npm|github`). En mode `github`, OpenFox détecte immédiatement le dernier tag semver poussé via l’API GitHub (avec fallback `git ls-remote`) et installe directement depuis ce tag (clone, compilation et empaquetage local en installation npm globale), sans attendre la validation npm.
+
 ## 3.26.5 - 2027-01-02
 
 ### Corrections de bugs

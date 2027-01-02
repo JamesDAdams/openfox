@@ -7,7 +7,7 @@ interface UpdateState {
   status: UpdateStatus
   current: string | null
   latest: string | null
-  check: (force?: boolean, channel?: string) => Promise<void>
+  check: (force?: boolean, channel?: string, registry?: string) => Promise<void>
 }
 
 export const useUpdateStore = create<UpdateState>((set, get) => ({
@@ -15,13 +15,14 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   current: null,
   latest: null,
 
-  check: async (force?: boolean, channel?: string) => {
+  check: async (force?: boolean, channel?: string, registry?: string) => {
     if (!force && get().status === 'checking') return
     set({ status: 'checking' })
     try {
       const params = new URLSearchParams()
       if (force) params.set('force', 'true')
       if (channel) params.set('channel', channel)
+      if (registry) params.set('registry', registry)
       const query = params.toString() ? `?${params.toString()}` : ''
       const res = await fetch(appUrl(`/api/auto-update/check${query}`))
       if (!res.ok) throw new Error(`HTTP ${res.status}`)

@@ -34,6 +34,8 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
   const defaultAgentSetting = useSetting(SETTINGS_KEYS.DEFAULT_AGENT).value
   const showChangelogSetting = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_CHANGELOG_ON_UPDATE, 'true').value
   const updateChannelSetting = useSetting(SETTINGS_KEYS.UPDATE_CHANNEL, 'stable').value
+  const updateRegistrySetting = useSetting(SETTINGS_KEYS.UPDATE_REGISTRY, 'npm').value
+  const updateRegistry = updateRegistrySetting === 'github' ? 'github' : 'npm'
   const updateCheckIntervalSetting = useSetting(SETTINGS_KEYS.UPDATE_CHECK_INTERVAL, '1h').value
 
   const [localToggles, setLocalToggles] = useState({
@@ -126,7 +128,14 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
     setPendingChannel(null)
     setUpdateChannel(channelToApply)
     void setSetting(SETTINGS_KEYS.UPDATE_CHANNEL, channelToApply)
-    void checkForUpdate(true, channelToApply)
+    void checkForUpdate(true, channelToApply, updateRegistry)
+  }
+
+  const handleRegistryChange = (nextRegistry: string) => {
+    const normalized = nextRegistry === 'github' ? 'github' : 'npm'
+    void setSetting(SETTINGS_KEYS.UPDATE_REGISTRY, normalized)
+    setManuallyChecked(true)
+    void checkForUpdate(true, updateChannel, normalized)
   }
 
   const handleRetryPatternsChange = useCallback((value: RetryPatternsValue) => {
@@ -226,7 +235,7 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
             variant="secondary"
             onClick={() => {
               setManuallyChecked(true)
-              void checkForUpdate(true, updateChannel)
+              void checkForUpdate(true, updateChannel, updateRegistry)
             }}
             disabled={updateStatus === 'checking'}
           >
@@ -261,6 +270,45 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
         />
 
         <div className="mt-4">
+          <label htmlFor="openfox-update-registry" className="block text-sm font-medium text-text-primary mb-1">
+            {t({ en: 'Update Registry', fr: 'Registre de mise à jour' })}
+          </label>
+          <p className="text-sm text-text-muted mb-3">
+            {t({
+              en: 'Choose where OpenFox checks and fetches updates from.',
+              fr: 'Choisissez d’où OpenFox récupère les mises à jour.',
+            })}
+          </p>
+          <select
+            id="openfox-update-registry"
+            value={updateRegistry}
+            onChange={(e) => handleRegistryChange(e.target.value)}
+            className="w-full px-3 py-2 text-sm bg-bg-primary border border-border rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-primary"
+          >
+            <option value="npm">
+              {t({
+                en: 'npm registry (default, published releases)',
+                fr: 'Registre npm (par défaut, versions publiées)',
+              })}
+            </option>
+            <option value="github">
+              {t({
+                en: 'GitHub (install straight from pushed tags, no npm wait)',
+                fr: 'GitHub (directement depuis les tags, sans attendre npm)',
+              })}
+            </option>
+          </select>
+          {updateRegistry === 'github' && (
+            <div className="mt-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300">
+              {t({
+                en: 'Installs directly from the latest pushed GitHub tag (clones and builds locally when installed globally via npm), skipping npm propagation delay.',
+                fr: 'Installe directement depuis le dernier tag GitHub poussé (clone et compile localement si installé via npm global), sans attendre la validation npm.',
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-4">
           <label htmlFor="openfox-update-check-interval" className="block text-sm font-medium text-text-primary mb-1">
             {t({ en: 'Check for OpenFox updates', fr: 'Vérification des mises à jour OpenFox' })}
           </label>
@@ -291,6 +339,7 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
         onClose={() => setShowUpdateModal(false)}
         versionInfo={versionInfo}
         channel={updateChannel}
+        registry={updateRegistry}
       />
       <div className="flex items-center justify-between pt-2">
         <button onClick={() => setShowChangelogModal(true)} className="text-sm text-accent-primary hover:underline">

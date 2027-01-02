@@ -27,7 +27,7 @@ Commands:
   backup           Manage configuration and database backups (list, create, restore, delete)
   mcp              Print a paste-ready MCP client config for this server (asks for the password if set)
   install          Install a persistent OpenFox launcher (use --check to inspect)
-  update           Update OpenFox to the latest version (use --channel to specify stable, pre-release, or dev)
+  update           Update OpenFox to the latest version (use --channel and --registry npm|github)
   ask              Ask the human a question (for scripts; reads $OPENFOX_SERVER_URL/$OPENFOX_SESSION_ID)
 
 Options:
@@ -54,7 +54,7 @@ Commandes :
   backup          Gérer les sauvegardes de configuration et BDD (list, create, restore, delete)
   mcp             Afficher une configuration MCP prête à coller pour ce serveur (demande le mot de passe s’il est défini)
   install         Installer un lanceur OpenFox persistant (utiliser --check pour inspecter)
-  update          Mettre OpenFox à jour vers la dernière version (utiliser --channel pour spécifier stable, pre-release ou dev)
+  update          Mettre OpenFox à jour vers la dernière version (utiliser --channel et --registry npm|github)
   ask             Poser une question à l’humain (pour les scripts ; lit $OPENFOX_SERVER_URL/$OPENFOX_SESSION_ID)
 
 Options :
@@ -212,6 +212,7 @@ export async function runCli(options: { mode: Mode }): Promise<void> {
       follow: { type: 'boolean', short: 'f' },
       check: { type: 'boolean' },
       channel: { type: 'string' },
+      registry: { type: 'string' },
     },
     allowPositionals: true,
     strict: true,
@@ -297,7 +298,7 @@ export async function runCli(options: { mode: Mode }): Promise<void> {
     }
     case 'update': {
       const { runUpdate } = await import('./update.js')
-      const code = await runUpdate({ channel: values.channel, mode })
+      const code = await runUpdate({ channel: values.channel, registry: values.registry, mode })
       if (code !== 0) {
         process.exit(code)
       }

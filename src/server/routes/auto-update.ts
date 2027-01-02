@@ -9,11 +9,14 @@ import { buildProxyEnv } from '../utils/shell.js'
 import type { DatabaseRouteOptions } from '../types/route-options.js'
 import { isServiceMode, triggerRestart } from '../utils/self-restart.js'
 import {
+  fetchLatestGithubTag,
   getBranchForChannel,
   getNpmVersionTarget,
   getOpenFoxDistribution,
+  normalizeUpdateRegistry,
   parseRemoteUrls,
   pickRemoteForRepository,
+  type UpdateRegistry,
 } from '../utils/distribution.js'
 
 export type UpdateChannel = 'stable' | 'pre-release' | 'dev'
@@ -28,7 +31,14 @@ let updateInProgress = false
 const CACHE_TTL_MS = 60 * 60 * 1000
 
 interface VersionCache {
-  data: { current: string; latest: string; isUpdateAvailable: boolean; isService: boolean; channel: string } | null
+  data: {
+    current: string
+    latest: string
+    isUpdateAvailable: boolean
+    isService: boolean
+    channel: string
+    registry: UpdateRegistry
+  } | null
   timestamp: number
 }
 
@@ -79,6 +89,18 @@ export function getEffectiveChannel(requestedChannel?: string): UpdateChannel {
     void err
   }
   return 'stable'
+}
+
+export function getEffectiveRegistry(requestedRegistry?: string): UpdateRegistry {
+  if (requestedRegistry === 'github' || requestedRegistry === 'npm') {
+    return requestedRegistry
+  }
+  try {
+    return normalizeUpdateRegistry(getSetting(SETTINGS_KEYS.UPDATE_REGISTRY))
+  } catch (err) {
+    void err
+  }
+  return 'npm'
 }
 
 /** Name of the remote tracking the distribution repository, per `git remote -v`. */
@@ -201,6 +223,7 @@ export interface VersionCheckResult {
   latest: string
   isUpdateAvailable: boolean
   channel: string
+  registry: UpdateRegistry
 }
 
 /**
@@ -208,19 +231,25 @@ export interface VersionCheckResult {
  * than the running build. Shared by the HTTP route and the periodic update
  * checker. Uses (and refreshes) the 1h version cache unless `forceRefresh`.
  */
-export async function checkForUpdateVersion(channelInput?: string, forceRefresh = false): Promise<VersionCheckResult> {
+export async function checkForUpdateVersion(
+  channelInput?: string,
+  forceRefresh = false,
+  registryInput?: string,
+): Promise<VersionCheckResult> {
   const isDev = isDevMode()
   const current = VERSION
   const channel = getEffectiveChannel(channelInput)
+  const registry = getEffectiveRegistry(registryInput)
 
   if (
     !forceRefresh &&
     versionCache.data &&
     versionCache.data.channel === channel &&
+    versionCache.data.registry === registry &&
     Date.now() - versionCache.timestamp < CACHE_TTL_MS
   ) {
     const { current: cachedCurrent, latest, isUpdateAvailable } = versionCache.data
-    return { current: cachedCurrent, latest, isUpdateAvailable, channel }
+    return { current: cachedCurrent, latest, isUpdateAvailable, channel, registry }
   }
 
   let latest: string
@@ -231,11 +260,14 @@ export async function checkForUpdateVersion(channelInput?: string, forceRefresh 
 
     if (branchForChannel) {
       let fromBranch = await getLatestBranchVersion(branchForChannel)
-      if (fromBranch === 'unknown' && npmTarget !== distribution.package) {
+      if (fromBranch === 'unknown' && registry === 'npm' && npmTarget !== distribution.package) {
         const fromNpm = await viewNpmVersion(npmTarget)
         if (fromNpm) fromBranch = fromNpm
       }
       latest = fromBranch
+    } else if (registry === 'github') {
+      const tag = await fetchLatestGithubTag(distribution.repository)
+      latest = tag?.version ?? 'unknown'
     } else {
       latest = isDev
         ? await getLatestBranchVersion(distribution.branches.dev)
@@ -245,7 +277,7 @@ export async function checkForUpdateVersion(channelInput?: string, forceRefresh 
     logger.error('[auto-update] Error in version check', { error: err instanceof Error ? err.message : String(err) })
     // A failed check must never report the installed version as the latest
     // one: the UI would show "latest = current" and look up to date.
-    return { current, latest: 'unknown', isUpdateAvailable: false, channel }
+    return { current, latest: 'unknown', isUpdateAvailable: false, channel, registry }
   }
 
   const currentVersion = isDev ? current.replace(/-dev$/, '') : current
@@ -258,10 +290,11 @@ export async function checkForUpdateVersion(channelInput?: string, forceRefresh 
     isUpdateAvailable,
     isService: isServiceMode(),
     channel,
+    registry,
   }
   versionCache.timestamp = Date.now()
 
-  return { current, latest: latestVersion, isUpdateAvailable, channel }
+  return { current, latest: latestVersion, isUpdateAvailable, channel, registry }
 }
 
 export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): Router {
@@ -273,6 +306,7 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
     const result = await checkForUpdateVersion(
       typeof req.query['channel'] === 'string' ? req.query['channel'] : undefined,
       forceRefresh,
+      typeof req.query['registry'] === 'string' ? req.query['registry'] : undefined,
     )
     res.json({ ...result, isService })
   })
@@ -296,11 +330,15 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
 
     try {
       const channel = getEffectiveChannel(typeof req.body?.channel === 'string' ? req.body.channel : undefined)
+      const registry = getEffectiveRegistry(typeof req.body?.registry === 'string' ? req.body.registry : undefined)
 
       const isService = isServiceMode()
       // The CLI creates the pre-update backup itself; creating one here too
       // would double the backup history for every UI update.
-      const updateCommand = channel && channel !== 'stable' ? `openfox update --channel ${channel}` : 'openfox update'
+      const cmdParts = ['openfox', 'update']
+      if (channel && channel !== 'stable') cmdParts.push('--channel', channel)
+      if (registry === 'github') cmdParts.push('--registry', 'github')
+      const updateCommand = cmdParts.join(' ')
       const child = spawn(updateCommand, {
         stdio: ['ignore', 'pipe', 'pipe'],
         shell: true,

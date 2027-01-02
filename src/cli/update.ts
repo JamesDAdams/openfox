@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { VERSION } from '../constants.js'
@@ -8,19 +9,28 @@ import type { Mode } from './main.js'
 import { createBackup } from '../server/backup/index.js'
 import { isProxyReachable } from '../server/utils/proxy-probe.js'
 import {
+  fetchLatestGithubTag,
   getBranchForChannel,
   getInstallTarget,
   getNpmVersionTarget,
   getOpenFoxDistribution,
+  normalizeUpdateRegistry,
   parseRemoteUrls,
+  pickLatestSemverTag,
   pickRemoteForRepository,
 } from '../server/utils/distribution.js'
 
-function npm(args: string[], inherit = false, proxyEnv: Record<string, string> = {}): { ok: boolean; stdout: string } {
+function npm(
+  args: string[],
+  inherit = false,
+  proxyEnv: Record<string, string> = {},
+  cwd?: string,
+): { ok: boolean; stdout: string } {
   const win = process.platform === 'win32'
   const result = spawnSync(win ? ['npm', ...args].join(' ') : 'npm', win ? [] : args, {
     encoding: 'utf-8',
     ...(inherit ? { stdio: 'inherit' as const } : {}),
+    ...(cwd ? { cwd } : {}),
     shell: win,
     windowsHide: true,
     env: { ...process.env, ...proxyEnv },
@@ -175,6 +185,66 @@ async function resolveChannel(mode: Mode = 'production'): Promise<string> {
   return (await readSetting('update.channel', mode)) ?? 'stable'
 }
 
+async function resolveRegistry(mode: Mode = 'production'): Promise<'npm' | 'github'> {
+  return normalizeUpdateRegistry(await readSetting('update.registry', mode))
+}
+
+function resolveGithubTagViaGit(
+  repository: string,
+  proxyEnv: Record<string, string>,
+): { tag: string; version: string } | null {
+  const remoteUrl = `https://github.com/${repository}.git`
+  const result = git(['ls-remote', '--tags', '--refs', remoteUrl], undefined, proxyEnv)
+  if (!result.ok || !result.stdout) return null
+  const tags = result.stdout
+    .split('\n')
+    .map((line) => line.split(/\s+/)[1] ?? '')
+    .filter((ref) => ref.startsWith('refs/tags/'))
+    .map((ref) => ref.slice('refs/tags/'.length))
+  return pickLatestSemverTag(tags)
+}
+
+/**
+ * Install a pushed GitHub tag globally by cloning, building `dist/`, packing
+ * a tarball (matching an npm release), and installing it via `npm install -g`.
+ */
+function installFromGithubTag(repository: string, tag: string, proxyEnv: Record<string, string>): boolean {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'openfox-github-update-'))
+  try {
+    const repoUrl = `https://github.com/${repository}.git`
+    const cloned = git(['clone', '--depth', '1', '--branch', tag, repoUrl, tmpDir], undefined, proxyEnv)
+    if (!cloned.ok) {
+      console.error(
+        cliT({
+          en: `Failed to clone ${repository}@${tag}: ${cloned.stderr || cloned.stdout || 'unknown error'}`,
+          fr: `Échec du clonage de ${repository}@${tag} : ${cloned.stderr || cloned.stdout || 'erreur inconnue'}`,
+        }),
+      )
+      return false
+    }
+    if (!npm(['install', '--no-audit', '--no-fund'], true, proxyEnv, tmpDir).ok) return false
+    if (!npm(['run', 'build'], true, proxyEnv, tmpDir).ok) return false
+    if (!npm(['pack'], false, proxyEnv, tmpDir).ok) return false
+    const tarball = readdirSync(tmpDir).find((name) => name.endsWith('.tgz'))
+    if (!tarball) {
+      console.error(
+        cliT({
+          en: 'Failed to locate packed tarball for GitHub update.',
+          fr: 'Impossible de trouver l’archive compilée pour la mise à jour GitHub.',
+        }),
+      )
+      return false
+    }
+    return npm(['install', '-g', join(tmpDir, tarball)], true, proxyEnv).ok
+  } finally {
+    try {
+      rmSync(tmpDir, { recursive: true, force: true })
+    } catch {
+      /* best effort cleanup */
+    }
+  }
+}
+
 async function resolveProxyEnv(mode: Mode = 'production'): Promise<Record<string, string>> {
   const proxyUrl = await readSetting('network.proxyUrl', mode)
   if (!proxyUrl) return {}
@@ -187,17 +257,20 @@ export async function runUpdate(
   options: {
     refreshLauncher?: (() => Promise<number>) | undefined
     channel?: string | undefined
+    registry?: string | undefined
     mode?: Mode | undefined
   } = {},
 ): Promise<number> {
   const mode = options.mode ?? (process.env['NODE_ENV'] === 'test' ? 'test' : 'production')
   const proxyEnv = await resolveProxyEnv(mode)
   const channel = options.channel ?? (await resolveChannel(mode))
+  const registry = options.registry ? normalizeUpdateRegistry(options.registry) : await resolveRegistry(mode)
   const distribution = getOpenFoxDistribution()
   const gitBranch = getBranchForChannel(channel, distribution)
-  const remote = gitBranch ? resolveRemote(distribution.repository) : null
+  const remote = gitBranch || registry === 'github' ? resolveRemote(distribution.repository) : null
 
   let latest = ''
+  let githubTag = ''
   let installTarget: string
 
   if (gitBranch) {
@@ -219,7 +292,8 @@ export async function runUpdate(
     }
 
     const npmTarget = getNpmVersionTarget(channel, distribution)
-    const published = npm(['view', npmTarget, 'version'], false, proxyEnv)
+    const published =
+      registry === 'npm' ? npm(['view', npmTarget, 'version'], false, proxyEnv) : { ok: false, stdout: '' }
 
     if (!latest && published.ok && published.stdout) {
       latest = published.stdout
@@ -237,6 +311,21 @@ export async function runUpdate(
     } else {
       installTarget = getInstallTarget(gitBranch, distribution)
     }
+  } else if (registry === 'github') {
+    const resolved =
+      (await fetchLatestGithubTag(distribution.repository)) ?? resolveGithubTagViaGit(distribution.repository, proxyEnv)
+    if (!resolved) {
+      console.error(
+        cliT({
+          en: `Failed to check the latest GitHub tag on ${distribution.repository}`,
+          fr: `Échec de la vérification du dernier tag GitHub sur ${distribution.repository}`,
+        }),
+      )
+      return 1
+    }
+    githubTag = resolved.tag
+    latest = resolved.version
+    installTarget = `git+https://github.com/${distribution.repository}.git#${githubTag}`
   } else {
     const view = npm(['view', distribution.package, 'version'], false, proxyEnv)
     if (!view.ok) {
@@ -309,6 +398,16 @@ export async function runUpdate(
         return 1
       }
     } else if (!npm(['install', '-g', installTarget], true, proxyEnv).ok) {
+      return 1
+    }
+  } else if (registry === 'github' && githubTag) {
+    const checkout = resolveGitCheckout()
+    if (checkout) {
+      const gitRemote = remote ?? 'origin'
+      if (!git(['fetch', gitRemote, '--tags'], checkout, proxyEnv).ok) return 1
+      if (!git(['checkout', githubTag], checkout, proxyEnv).ok) return 1
+      if (!npm(['run', 'build'], true, proxyEnv, checkout).ok) return 1
+    } else if (!installFromGithubTag(distribution.repository, githubTag, proxyEnv)) {
       return 1
     }
   } else {

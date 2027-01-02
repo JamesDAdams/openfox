@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.26.6 - 2027-01-02
+
+### Enhancements
+
+- **Added an Update Registry option (`npm` / `github`)** — Settings → Advanced now lets you choose between the default **npm registry** and **GitHub** tags for checking and installing OpenFox updates (`update.registry` setting and `openfox update --registry npm|github`). When set to `github`, OpenFox checks the latest pushed semver tag immediately via the GitHub API (with `git ls-remote` fallback) and installs from that tag (cloning, building and packing locally when installed globally via npm), so dev updates no longer wait for npm validation/propagation.
+
 ## 3.26.5 - 2027-01-02
 
 ### Bug Fixes

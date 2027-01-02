@@ -13,6 +13,7 @@ interface AutoUpdateModalProps {
   onClose: () => void
   versionInfo: { current: string; latest: string; channel?: string } | null
   channel?: string
+  registry?: 'npm' | 'github'
 }
 
 const POLL_INTERVAL_MS = 1_000
@@ -42,7 +43,13 @@ function FallbackPanel({
   )
 }
 
-export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propChannel }: AutoUpdateModalProps) {
+export function AutoUpdateModal({
+  isOpen,
+  onClose,
+  versionInfo,
+  channel: propChannel,
+  registry: propRegistry,
+}: AutoUpdateModalProps) {
   const t = useT()
   const [state, setState] = useState<ModalState>('ready')
   const [progressDots, setProgressDots] = useState('')
@@ -73,6 +80,7 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propCha
       try {
         const params = new URLSearchParams({ force: 'true' })
         if (propChannel) params.set('channel', propChannel)
+        if (propRegistry) params.set('registry', propRegistry)
         const res = await fetch(appUrl(`/api/auto-update/check?${params.toString()}`))
         const data = (await res.json()) as { current?: string; latest?: string; channel?: string }
         if (cancelled) return
@@ -87,7 +95,7 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propCha
     return () => {
       cancelled = true
     }
-  }, [isOpen, propChannel])
+  }, [isOpen, propChannel, propRegistry])
 
   useEffect(() => {
     if (!isOpen || (state !== 'updating' && state !== 'restarting')) return
@@ -199,10 +207,13 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propCha
 
     try {
       const channelToSend = activeChannel ?? propChannel
+      const payload: Record<string, string> = {}
+      if (channelToSend) payload['channel'] = channelToSend
+      if (propRegistry) payload['registry'] = propRegistry
       const res = await authFetch('/api/auto-update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(channelToSend ? { channel: channelToSend } : {}),
+        body: JSON.stringify(payload),
       })
       const data = (await res.json()) as {
         success: boolean

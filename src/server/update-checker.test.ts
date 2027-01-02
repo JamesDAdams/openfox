@@ -11,7 +11,7 @@ vi.mock('./routes/auto-update.js', async (importOriginal) => {
 })
 
 function result(latest: string, isUpdateAvailable: boolean): VersionCheckResult {
-  return { current: '3.0.3', latest, isUpdateAvailable, channel: 'stable' }
+  return { current: '3.0.3', latest, isUpdateAvailable, channel: 'stable', registry: 'npm' }
 }
 
 describe('OpenFoxUpdateChecker', () => {

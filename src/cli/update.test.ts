@@ -258,4 +258,24 @@ describe('runUpdate', () => {
     expect(await runUpdate({ channel: 'dev', refreshLauncher: async () => 0 })).toBe(1)
     expect(vi.mocked(console.error).mock.calls.flat().join('\n')).toContain('Your local changes')
   })
+
+  it('checks the latest GitHub tag instead of npm when registry is github', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => [{ name: 'v1.0.0' }, { name: 'v0.9.0' }],
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const { runUpdate } = await import('./update.js')
+      expect(await runUpdate({ registry: 'github', refreshLauncher: async () => 0 })).toBe(0)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(
+        mockSpawnSync.mock.calls.some(
+          ([cmd, args]) => String(cmd).includes('npm view') || (Array.isArray(args) && args.includes('view')),
+        ),
+      ).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
