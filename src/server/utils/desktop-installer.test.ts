@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fetchLatestDesktopRelease, pickDesktopReleaseAsset } from './desktop-installer.js'
+import {
+  fetchLatestDesktopRelease,
+  parseElectronBuilderManifest,
+  pickDesktopReleaseAsset,
+} from './desktop-installer.js'
 
 const SAMPLE_ASSETS = [
   { name: 'OpenFox-0.1.0-arm64.dmg', browser_download_url: 'https://example.com/arm64.dmg' },
@@ -35,25 +39,57 @@ describe('pickDesktopReleaseAsset', () => {
 })
 
 describe('fetchLatestDesktopRelease', () => {
-  it('parses latest release tag and assets from GitHub API', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
+  it('parses electron-builder latest-mac.yml manifest directly without hitting API', async () => {
+    const manifest = `version: 0.1.1
+files:
+  - url: OpenFox-0.1.1-arm64.dmg
+    sha512: abc
+  - url: OpenFox-0.1.1.dmg
+    sha512: def
+path: OpenFox-0.1.1-arm64-mac.zip
+`
+    const parsed = parseElectronBuilderManifest(manifest, 'JamesDAdams/openfox-desktop')
+    expect(parsed?.version).toBe('0.1.1')
+    expect(parsed?.assets.map((a) => a.name)).toContain('OpenFox-0.1.1-arm64.dmg')
+
+    const fetchMock = vi.fn().mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ tag_name: 'v0.1.0', assets: SAMPLE_ASSETS }),
+      text: async () => manifest,
     }) as unknown as typeof fetch
 
-    const release = await fetchLatestDesktopRelease('JamesDAdams/openfox-desktop', fetchMock, {})
+    const release = await fetchLatestDesktopRelease('JamesDAdams/openfox-desktop', fetchMock, {}, 'darwin')
+    expect(release.tag).toBe('v0.1.1')
+    expect(release.assets[0]?.browser_download_url).toBe(
+      'https://github.com/JamesDAdams/openfox-desktop/releases/download/v0.1.1/OpenFox-0.1.1-arm64.dmg',
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to GitHub API when manifest is unavailable', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 404 })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ tag_name: 'v0.1.0', assets: SAMPLE_ASSETS }),
+      }) as unknown as typeof fetch
+
+    const release = await fetchLatestDesktopRelease('JamesDAdams/openfox-desktop', fetchMock, {}, 'darwin')
     expect(release.tag).toBe('v0.1.0')
     expect(release.version).toBe('0.1.0')
     expect(release.assets).toHaveLength(SAMPLE_ASSETS.length)
   })
 
   it('throws when no release assets exist', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ tag_name: 'v0.1.0', assets: [] }),
-    }) as unknown as typeof fetch
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 404 })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ tag_name: 'v0.1.0', assets: [] }),
+      }) as unknown as typeof fetch
 
-    await expect(fetchLatestDesktopRelease('JamesDAdams/openfox-desktop', fetchMock, {})).rejects.toThrow(
+    await expect(fetchLatestDesktopRelease('JamesDAdams/openfox-desktop', fetchMock, {}, 'darwin')).rejects.toThrow(
       /No downloadable openfox-desktop release assets/,
     )
   })

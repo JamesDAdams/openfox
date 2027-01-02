@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.26.13 - 2027-01-02
+
+### Bug Fixes
+
+- **Avoided GitHub REST API rate limits when installing OpenFox Desktop** — `POST /api/auto-update/install-desktop` now reads the platform's `electron-builder` manifest (`latest-mac.yml`, `latest.yml`, `latest-linux.yml`) straight from GitHub Releases CDN first, falling back to the GitHub API only if the manifest is unavailable.
+
 ## 3.26.12 - 2027-01-02
 
 ### Enhancements

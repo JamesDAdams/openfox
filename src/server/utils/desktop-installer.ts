@@ -85,11 +85,68 @@ export function pickDesktopReleaseAsset(
   return null
 }
 
+export function getManifestFilename(platform: NodeJS.Platform = process.platform): string | null {
+  if (platform === 'darwin') return 'latest-mac.yml'
+  if (platform === 'win32') return 'latest.yml'
+  if (platform === 'linux') return 'latest-linux.yml'
+  return null
+}
+
+/** Parse electron-builder's `latest-*.yml` manifest into release version and download assets. */
+export function parseElectronBuilderManifest(
+  yamlText: string,
+  repo: string = OPENFOX_DESKTOP_REPO,
+): DesktopReleaseInfo | null {
+  const versionMatch = /^version:\s*['"]?([^\s'"]+)['"]?\s*$/m.exec(yamlText)
+  const version = versionMatch?.[1]?.trim()
+  if (!version) return null
+
+  const names = new Set<string>()
+  for (const match of yamlText.matchAll(/^\s*-\s*url:\s*['"]?([^\s'"]+)['"]?\s*$/gm)) {
+    const file = match[1]?.trim()
+    if (file) names.add(file)
+  }
+  const pathMatch = /^path:\s*['"]?([^\s'"]+)['"]?\s*$/m.exec(yamlText)
+  if (pathMatch?.[1]?.trim()) names.add(pathMatch[1].trim())
+
+  if (names.size === 0) return null
+  const tag = version.startsWith('v') ? version : `v${version}`
+  const cleanVersion = version.replace(/^v/, '')
+  return {
+    tag,
+    version: cleanVersion,
+    assets: [...names].map((name) => ({
+      name,
+      browser_download_url: `https://github.com/${repo}/releases/download/${tag}/${name}`,
+    })),
+  }
+}
+
 export async function fetchLatestDesktopRelease(
   repo: string = OPENFOX_DESKTOP_REPO,
   fetchImpl: typeof fetch = fetch,
   env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<DesktopReleaseInfo> {
+  // Prefer electron-builder's release manifest on GitHub Releases CDN first:
+  // unlike api.github.com it is not subject to the 60 req/hr unauthenticated rate limit.
+  const manifestName = getManifestFilename(platform)
+  if (manifestName) {
+    try {
+      const manifestRes = await fetchImpl(`https://github.com/${repo}/releases/latest/download/${manifestName}`, {
+        headers: { 'User-Agent': 'openfox-desktop-installer' },
+        signal: AbortSignal.timeout(15_000),
+        redirect: 'follow',
+      })
+      if (manifestRes.ok) {
+        const parsed = parseElectronBuilderManifest(await manifestRes.text(), repo)
+        if (parsed) return parsed
+      }
+    } catch {
+      // Fall through to GitHub REST API.
+    }
+  }
+
   const token = env['GITHUB_TOKEN'] ?? env['GH_TOKEN']
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
@@ -176,7 +233,7 @@ export async function installDesktopApp(options?: {
   const platform = options?.platform ?? process.platform
   const arch = options?.arch ?? process.arch
   const fetchImpl = options?.fetchImpl ?? fetch
-  const release = await fetchLatestDesktopRelease(options?.repo, fetchImpl, options?.env)
+  const release = await fetchLatestDesktopRelease(options?.repo, fetchImpl, options?.env, platform)
   const asset = pickDesktopReleaseAsset(release.assets, platform, arch)
 
   if (!asset) {

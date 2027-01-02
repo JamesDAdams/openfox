@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.26.13 - 2027-01-02
+
+### Corrections de bugs
+
+- **Évite les rate-limits de l’API REST GitHub lors de l’installation d’OpenFox Desktop** — `POST /api/auto-update/install-desktop` lit désormais d’abord le manifeste `electron-builder` (`latest-mac.yml`, `latest.yml`, `latest-linux.yml`) directement sur le CDN GitHub Releases, puis se replie sur l’API GitHub uniquement si le manifeste est indisponible.
+
 ## 3.26.12 - 2027-01-02
 
 ### Améliorations
