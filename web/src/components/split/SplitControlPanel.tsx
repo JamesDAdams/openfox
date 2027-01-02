@@ -52,6 +52,7 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
   const isPaneOpen = useSessionStore((state) => state.isPaneOpen)
   const { projects } = useProjects()
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects])
+  const sessionById = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions])
   const moveRightToLeft = useSetting(SETTINGS_KEYS.DISPLAY_MOVE_RIGHT_SIDEBAR_TO_LEFT, 'true').value === 'true'
   const edgePeek = useEdgePeek('split', collapsed)
 
@@ -223,8 +224,9 @@ export function SplitControlPanel({ collapsed = false, layout, onLayoutChange }:
               <ul className="space-y-0.5">
                 {openSessionIds.map((sessionId, index) => {
                   const focused = sessionId === focusedSessionId
-                  const title = sessionLabel(sessionId, panes[sessionId]?.session?.metadata?.title)
-                  const workspace = panes[sessionId]?.session?.workspace
+                  const summary = sessionById.get(sessionId)
+                  const title = sessionLabel(sessionId, panes[sessionId]?.session?.metadata?.title ?? summary?.title)
+                  const workspace = panes[sessionId]?.session?.workspace ?? summary?.workspace
                   return (
                     <li
                       key={sessionId}

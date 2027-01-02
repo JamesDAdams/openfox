@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ProviderModal } from './ProviderModal'
 import type { ProviderFormData } from './ProviderModal'
+import { clearCache } from '../../lib/resourceCache'
 
 let container: HTMLElement
 let root: ReturnType<typeof createRoot>
@@ -21,6 +22,7 @@ function setupRoot() {
   afterEach(() => {
     root.unmount()
     document.body.removeChild(container)
+    clearCache()
     vi.unstubAllGlobals()
   })
 }
@@ -953,6 +955,7 @@ describe('ProviderModal - model mode merge', () => {
   afterEach(() => {
     root.unmount()
     document.body.removeChild(container)
+    clearCache()
     vi.unstubAllGlobals()
   })
 

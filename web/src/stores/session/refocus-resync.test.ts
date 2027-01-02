@@ -4,10 +4,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.stubGlobal('requestAnimationFrame', (cb: () => void) => setTimeout(cb, 0))
 vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id))
 
+const lsStore = new Map<string, string>()
 vi.stubGlobal('localStorage', {
-  getItem: vi.fn(() => null),
-  setItem: vi.fn(),
-  removeItem: vi.fn(),
+  getItem: vi.fn((key: string) => lsStore.get(key) ?? null),
+  setItem: vi.fn((key: string, value: string) => {
+    lsStore.set(key, value)
+  }),
+  removeItem: vi.fn((key: string) => {
+    lsStore.delete(key)
+  }),
 })
 
 const { wsSendMock, wsSubscribeMock, wsConnectMock, wsDisconnectMock, wsStatusMock } = vi.hoisted(() => ({
@@ -178,6 +183,7 @@ describe('refocusing an already-loaded session resyncs the server router', () =>
   })
 
   it('enterSplitView does not refetch panes it just loaded, only repoints the WS router', async () => {
+    localStorage.setItem('openfox:split:layout:v2', 'columns')
     const useSessionStore = await loadSessionStore()
     fetchResponses['/api/sessions/session-1'] = { session: makeSession('session-1'), messages: [] }
     fetchResponses['/api/sessions/session-2'] = { session: makeSession('session-2'), messages: [] }
@@ -192,6 +198,31 @@ describe('refocusing an already-loaded session resyncs the server router', () =>
     expect(restFetches).toHaveLength(2)
     const lastLoad = (wsSendMock.mock.calls as unknown as unknown[][]).filter((c) => c[0] === 'session.load').at(-1)
     expect(lastLoad).toEqual(['session.load', { sessionId: 'session-1' }])
+  })
+
+  it('enterSplitView in single mode only loads the focused pane upfront and lazy-loads others on focus', async () => {
+    localStorage.setItem('openfox:split:layout:v2', 'single')
+    const useSessionStore = await loadSessionStore()
+    fetchResponses['/api/sessions/session-1'] = { session: makeSession('session-1'), messages: [] }
+    fetchResponses['/api/sessions/session-2'] = { session: makeSession('session-2'), messages: [] }
+
+    await useSessionStore.getState().enterSplitView(['session-1', 'session-2'], 'session-1')
+
+    const restFetches = () =>
+      fetchMock.mock.calls.filter((c) => {
+        const url = String((c as unknown[])[0])
+        return url.includes('/api/sessions/session-') && !url.includes('/background-processes')
+      })
+
+    expect(useSessionStore.getState().openSessionIds).toEqual(['session-1', 'session-2'])
+    expect(restFetches()).toHaveLength(1)
+    expect(String(restFetches()[0]![0])).toContain('session-1')
+
+    useSessionStore.getState().focusPane('session-2')
+    await vi.waitFor(() => {
+      expect(restFetches()).toHaveLength(2)
+      expect(useSessionStore.getState().panes['session-2']?.session?.id).toBe('session-2')
+    })
   })
 
   it('does not send an extra session.load on the very first load of a session', async () => {

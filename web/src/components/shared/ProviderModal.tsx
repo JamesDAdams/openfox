@@ -23,6 +23,8 @@ import {
 import { openSettings } from '../settings/GlobalSettingsModal'
 import { useProviders } from '../../hooks/useProviders'
 import { usePlugins } from '../../hooks/usePlugins'
+import { useResource } from '../../hooks/useResource'
+import { providerPresetsResource } from '../../lib/resources'
 import { PluginLogo, findPluginLogoForProvider } from './PluginLogo'
 
 const COMMON_PORTS = [8080, 11434, 8000, 1234, 8888]
@@ -762,7 +764,6 @@ export function ProviderModal({
     userCode?: string
     instructions: string
   } | null>(null)
-  const [providerPresets, setProviderPresets] = useState<ProviderPreset[]>([])
   const [devicePageOpened, setDevicePageOpened] = useState(false)
   const [codeCopied, setCodeCopied] = useState(false)
   const [manualModelId, setManualModelId] = useState('')
@@ -774,6 +775,8 @@ export function ProviderModal({
 
   const { providers } = useProviders()
   const { plugins } = usePlugins()
+  const { data: cachedPresets } = useResource(providerPresetsResource)
+  const providerPresets = (cachedPresets ?? []) as ProviderPreset[]
   const hasConfiguredProviders = providers.length > 0
   const inherentLogo = useMemo(
     () =>
@@ -812,17 +815,6 @@ export function ProviderModal({
       }
     }
   }, [])
-
-  useEffect(() => {
-    if (!isOpen) return
-    // Authorized transient read: provider presets are a one-shot form load.
-    void authFetch('/api/provider-presets')
-      .then(async (response) =>
-        response.ok ? ((await response.json()) as { presets: ProviderPreset[] }) : { presets: [] },
-      )
-      .then((data) => setProviderPresets(data.presets))
-      .catch(() => setProviderPresets([]))
-  }, [isOpen])
 
   function updateModelConfig(id: string, partial: Partial<ModelConfig>) {
     setModelConfigs((prev) => ({ ...prev, [id]: { ...prev[id]!, ...partial } }))
