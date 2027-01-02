@@ -465,6 +465,12 @@ export function listSessions(): SessionSummary[] {
   return rows.map(mapSessionSummaryRow)
 }
 
+export function countSessionsByProject(projectId: string): number {
+  const row = stmt(`SELECT COUNT(*) AS cnt FROM sessions WHERE project_id = ?`).get(projectId) as
+    { cnt: number } | undefined
+  return row?.cnt ?? 0
+}
+
 export function listSessionsByProject(
   projectId: string,
   limit = 20,

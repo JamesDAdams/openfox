@@ -105,6 +105,17 @@ describe('EventStore performance optimizations', () => {
     const tail = store.getEventsSinceSnapshotTail('s1', 5)
     expect(tail.totalSnapshotMessages).toBe(25)
     expect(tail.snapshot?.messages.map((m) => m.id)).toEqual(['m-20', 'm-21', 'm-22', 'm-23', 'm-24'])
+
+    // Second call returns the cached tail without re-reading snapshot_messages.
+    const cachedTail = store.getEventsSinceSnapshotTail('s1', 5)
+    expect(cachedTail.snapshot).toBe(tail.snapshot)
+    expect(cachedTail.totalSnapshotMessages).toBe(25)
+
+    // Writing a new snapshot invalidates the cached tail.
+    store.append('s1', { type: 'turn.snapshot', data: makeSnapshot(30) })
+    const refreshedTail = store.getEventsSinceSnapshotTail('s1', 5)
+    expect(refreshedTail.totalSnapshotMessages).toBe(30)
+    expect(refreshedTail.snapshot?.messages.map((m) => m.id)).toEqual(['m-25', 'm-26', 'm-27', 'm-28', 'm-29'])
   })
 
   it('cleans up stale running states and unresponded confirmations with single-pass startup SQL', () => {

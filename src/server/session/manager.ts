@@ -24,6 +24,7 @@ import {
   getSession as dbGetSession,
   listSessions as dbListSessions,
   listSessionsByProject as dbListSessionsByProject,
+  countSessionsByProject as dbCountSessionsByProject,
   listSessionsLimited as dbListSessionsLimited,
   listHomeSessions as dbListHomeSessions,
   deleteSession as dbDeleteSession,
@@ -419,8 +420,7 @@ export class SessionManager {
     // Auto-generate title if not provided
     let sessionTitle = title
     if (!sessionTitle) {
-      const existingSessions = dbListSessionsByProject(projectId, 1000, 0)
-      sessionTitle = `Session ${existingSessions.sessions.length + 1}`
+      sessionTitle = `Session ${dbCountSessionsByProject(projectId) + 1}`
     }
 
     const effectiveWorkdir = workspace ?? project.workdir
@@ -700,6 +700,19 @@ export class SessionManager {
   }
 
   /**
+   * Lightweight metadata-only session read from the `sessions` table. Throws if
+   * not found. Avoids folding the full EventStore history when only row fields
+   * are needed.
+   */
+  requireSessionMeta(id: string): Session {
+    const session = dbGetSession(id)
+    if (!session) {
+      throw new SessionNotFoundError(id)
+    }
+    return session
+  }
+
+  /**
    * Get a session by ID. Returns null if not found.
    * Session state is derived from EventStore.
    */
@@ -897,10 +910,10 @@ export class SessionManager {
    * Just updates DB and returns updated session.
    */
   setDangerLevel(sessionId: string, dangerLevel: DangerLevel): Session {
-    this.requireSession(sessionId)
+    this.requireSessionMeta(sessionId)
     logger.debug('Setting danger level', { sessionId, dangerLevel })
     updateSessionDangerLevel(sessionId, dangerLevel)
-    return this.requireSession(sessionId)
+    return this.requireSessionMeta(sessionId)
   }
 
   /**
@@ -908,17 +921,17 @@ export class SessionManager {
    * it is re-read live from the DB by the agent loop on every iteration.
    */
   setNightMode(sessionId: string, enabled: boolean): Session {
-    this.requireSession(sessionId)
+    this.requireSessionMeta(sessionId)
     logger.debug('Setting night mode', { sessionId, enabled })
     updateSessionNightMode(sessionId, enabled)
-    return this.requireSession(sessionId)
+    return this.requireSessionMeta(sessionId)
   }
 
   /**
    * Rename session. Updates title in DB and emits session_updated.
    */
   renameSession(sessionId: string, title: string): Session {
-    this.requireSession(sessionId)
+    this.requireSessionMeta(sessionId)
     logger.debug('Renaming session', { sessionId, title })
     updateSessionMetadata(sessionId, { title })
     const updatedSession = this.requireSession(sessionId)
@@ -930,7 +943,7 @@ export class SessionManager {
    * Set session running state. Emits running.changed event.
    */
   setRunning(sessionId: string, isRunning: boolean): Session {
-    const session = this.requireSession(sessionId)
+    const session = this.requireSessionMeta(sessionId)
 
     if (session.isRunning === isRunning) {
       return session
