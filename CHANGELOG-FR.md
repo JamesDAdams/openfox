@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 3.26.9 - 2027-01-02
+
+### Améliorations
+
+- **Déplacement des mises à jour, du journal des modifications et des sauvegardes dans un onglet dédié Paramètres → Mises à jour** — la vérification, le canal, le registre, la fréquence, le journal (`Afficher lors des mises à jour`), les sauvegardes et le point de notification disposent désormais de leur propre onglet séparé d’**Avancé**. Les notifications de mise à jour ouvrent directement Paramètres → Mises à jour.
+
 ## 3.26.8 - 2027-01-02
 
 ### Améliorations
