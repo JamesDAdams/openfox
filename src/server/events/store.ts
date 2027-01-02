@@ -177,6 +177,13 @@ export class EventStore {
   private snapshotCacheBytes = 0
   private static readonly SNAPSHOT_CACHE_MAX_ENTRIES = 16
   private static readonly SNAPSHOT_CACHE_MAX_BYTES = 128 * 1024 * 1024
+  private tailSnapshotCache: Map<
+    string,
+    { snapshot: SessionSnapshot; totalSnapshotMessages: number; seq: number; bytes: number }
+  > = new Map()
+  private tailSnapshotCacheBytes = 0
+  private static readonly TAIL_CACHE_MAX_ENTRIES = 16
+  private static readonly TAIL_CACHE_MAX_BYTES = 64 * 1024 * 1024
   // Recent user prompts per session (sidebar list). Computed once from the
   // snapshot + message.start events, then served from memory. Bounded — small
   // arrays, but a long-lived server must not accumulate one per listed
@@ -886,6 +893,17 @@ export class EventStore {
       return { snapshot: snap, events, totalSnapshotMessages: snap.messages.length }
     }
 
+    const tailKey = `${sessionId}\0${maxMessages}`
+    const cachedTail = this.tailSnapshotCache.get(tailKey)
+    if (cachedTail) {
+      const events = this.getEvents(sessionId, cachedTail.seq + 1)
+      return {
+        snapshot: cachedTail.snapshot,
+        events,
+        totalSnapshotMessages: cachedTail.totalSnapshotMessages,
+      }
+    }
+
     const row = this.stmt(
       `SELECT * FROM events
        WHERE session_id = ? AND event_type = 'turn.snapshot'
@@ -898,6 +916,7 @@ export class EventStore {
 
     const data = JSON.parse(row.payload) as SessionSnapshot & { messagesExternalized?: boolean }
     let totalSnapshotMessages = Array.isArray(data.messages) ? data.messages.length : 0
+    let hydratedBytes = row.payload.length
 
     if (data.messagesExternalized) {
       try {
@@ -919,16 +938,47 @@ export class EventStore {
                  ORDER BY position`,
               ).all(sessionId, row.seq) as Array<{ payload: string }>)
 
-        data.messages = (maxMessages > 0 ? tailRows.reverse() : tailRows).map(
-          (r) => JSON.parse(r.payload) as SnapshotMessage,
-        )
+        const ordered = maxMessages > 0 ? tailRows.reverse() : tailRows
+        for (const r of ordered) hydratedBytes += r.payload.length
+        data.messages = ordered.map((r) => JSON.parse(r.payload) as SnapshotMessage)
       } catch {
         // Table missing — degrade gracefully
       }
     }
 
+    this.cacheTailSnapshot(tailKey, {
+      snapshot: data,
+      totalSnapshotMessages,
+      seq: row.seq,
+      bytes: hydratedBytes,
+    })
+
     const events = this.getEvents(sessionId, row.seq + 1)
     return { snapshot: data, events, totalSnapshotMessages }
+  }
+
+  private cacheTailSnapshot(
+    key: string,
+    entry: { snapshot: SessionSnapshot; totalSnapshotMessages: number; seq: number; bytes: number },
+  ): void {
+    if (entry.bytes > EventStore.TAIL_CACHE_MAX_BYTES) return
+    const existing = this.tailSnapshotCache.get(key)
+    if (existing) {
+      this.tailSnapshotCacheBytes -= existing.bytes
+    }
+    this.tailSnapshotCache.set(key, entry)
+    this.tailSnapshotCacheBytes += entry.bytes
+
+    while (
+      this.tailSnapshotCache.size > EventStore.TAIL_CACHE_MAX_ENTRIES ||
+      this.tailSnapshotCacheBytes > EventStore.TAIL_CACHE_MAX_BYTES
+    ) {
+      const oldestKey = this.tailSnapshotCache.keys().next().value
+      if (oldestKey === undefined || oldestKey === key) break
+      const oldest = this.tailSnapshotCache.get(oldestKey)
+      if (oldest) this.tailSnapshotCacheBytes -= oldest.bytes
+      this.tailSnapshotCache.delete(oldestKey)
+    }
   }
 
   /** Persist a snapshot's messages into their own rows within an active transaction. */
@@ -1058,6 +1108,13 @@ export class EventStore {
         this.snapshotCacheBytes -= entry.bytes
         this.snapshotCache.delete(sessionId)
       }
+      const prefix = `${sessionId}\0`
+      for (const [key, tailEntry] of this.tailSnapshotCache) {
+        if (key.startsWith(prefix)) {
+          this.tailSnapshotCacheBytes -= tailEntry.bytes
+          this.tailSnapshotCache.delete(key)
+        }
+      }
     }
     if (promptsAffected) this.promptsCache.delete(sessionId)
   }
@@ -1065,6 +1122,8 @@ export class EventStore {
   private clearSnapshotCache(): void {
     this.snapshotCache.clear()
     this.snapshotCacheBytes = 0
+    this.tailSnapshotCache.clear()
+    this.tailSnapshotCacheBytes = 0
     this.promptsCache.clear()
   }
 

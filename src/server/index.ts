@@ -386,6 +386,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
         }
       } catch (err) {
         logger.warn('Failed to lazily sync project MCP servers', { workdir, error: String(err) })
+        syncedProjectMcpDirs.add(workdir)
       } finally {
         inFlightProjectMcpSyncs.delete(workdir)
       }
@@ -1329,7 +1330,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     const { getMaxVisibleItems } = await import('./db/settings.js')
 
     const sessionId = req.params.id
-    const session = sessionManager.getSession(sessionId)
+    const session = sessionManager.getSessionMeta(sessionId)
     if (!session) {
       return res.status(404).json({ error: 'Session not found' })
     }
@@ -1362,18 +1363,25 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     sessionManager.setSessionProviderActive(sessionId, true)
     await announceContextDrift(sessionManager, [sessionId])
 
-    // Get updated context state
+    // Get updated session with messages (single tail-cached read)
+    const eventStore = getEventStore()
+    const maxVisibleItems = getMaxVisibleItems()
+    const {
+      snapshot,
+      events: eventsSinceSnapshot,
+      totalSnapshotMessages,
+    } = eventStore.getEventsSinceSnapshotTail(sessionId, maxVisibleItems || 0)
+    const events = combineEv(sessionId, snapshot, eventsSinceSnapshot)
+    const { messages, hiddenCount: tailHiddenCount } = buildMessagesFromStoredEvents(
+      events,
+      maxVisibleItems || undefined,
+    )
+    const snapshotHiddenCount = snapshot ? Math.max(0, totalSnapshotMessages - snapshot.messages.length) : 0
+    const hiddenCount = snapshotHiddenCount + tailHiddenCount
+    const updatedSession = sessionManager.getSessionMeta(sessionId)!
     const contextState = sessionManager.getContextState(sessionId)
 
-    // Get updated session with messages
-    const eventStore = getEventStore()
-    const { snapshot, events: eventsSinceSnapshot } = eventStore.getEventsSinceSnapshot(sessionId)
-    const events = combineEv(sessionId, snapshot, eventsSinceSnapshot)
-    const maxVisibleItems = getMaxVisibleItems()
-    const { messages, hiddenCount } = buildMessagesFromStoredEvents(events, maxVisibleItems || undefined)
-    const updatedSession = sessionManager.getSession(sessionId)
-
-    res.json({ session: toClientSession(updatedSession!), messages, hiddenCount, contextState })
+    res.json({ session: toClientSession(updatedSession), messages, hiddenCount, contextState })
   })
 
   // Reset the session's manual provider pick (REST): clears the sticky preference
@@ -1384,7 +1392,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     const { getMaxVisibleItems } = await import('./db/settings.js')
 
     const sessionId = req.params.id
-    const session = sessionManager.getSession(sessionId)
+    const session = sessionManager.getSessionMeta(sessionId)
     if (!session) {
       return res.status(404).json({ error: 'Session not found' })
     }
@@ -1394,13 +1402,22 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     await announceContextDrift(sessionManager, [sessionId])
 
     const eventStore = getEventStore()
-    const { snapshot, events: eventsSinceSnapshot } = eventStore.getEventsSinceSnapshot(sessionId)
-    const events = combineEv(sessionId, snapshot, eventsSinceSnapshot)
     const maxVisibleItems = getMaxVisibleItems()
-    const { messages, hiddenCount } = buildMessagesFromStoredEvents(events, maxVisibleItems || undefined)
-    const updatedSession = sessionManager.getSession(sessionId)
+    const {
+      snapshot,
+      events: eventsSinceSnapshot,
+      totalSnapshotMessages,
+    } = eventStore.getEventsSinceSnapshotTail(sessionId, maxVisibleItems || 0)
+    const events = combineEv(sessionId, snapshot, eventsSinceSnapshot)
+    const { messages, hiddenCount: tailHiddenCount } = buildMessagesFromStoredEvents(
+      events,
+      maxVisibleItems || undefined,
+    )
+    const snapshotHiddenCount = snapshot ? Math.max(0, totalSnapshotMessages - snapshot.messages.length) : 0
+    const hiddenCount = snapshotHiddenCount + tailHiddenCount
+    const updatedSession = sessionManager.getSessionMeta(sessionId)!
 
-    res.json({ session: toClientSession(updatedSession!), messages, hiddenCount })
+    res.json({ session: toClientSession(updatedSession), messages, hiddenCount })
   })
 
   // Pin a reasoning effort for the session ("Keep current reasoning effort" on an
@@ -1408,7 +1425,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   // provider/model, so the prefix cache stays valid.
   app.post('/api/sessions/:id/pin-effort', async (req, res) => {
     const sessionId = req.params.id
-    const session = sessionManager.getSession(sessionId)
+    const session = sessionManager.getSessionMeta(sessionId)
     if (!session) {
       return res.status(404).json({ error: 'Session not found' })
     }
@@ -1559,7 +1576,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     const { getMaxVisibleItems } = await import('./db/settings.js')
 
     const sessionId = req.params.id
-    const session = sessionManager.getSession(sessionId)
+    const session = sessionManager.getSessionMeta(sessionId)
     if (!session) {
       return res.status(404).json({ error: 'Session not found' })
     }
@@ -1580,19 +1597,28 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     sessionManager.setMode(sessionId, mode)
 
     const eventStore = getEventStore()
-    const { snapshot, events: eventsSinceSnapshot } = eventStore.getEventsSinceSnapshot(sessionId)
-    const events = combineEv(sessionId, snapshot, eventsSinceSnapshot)
     const maxVisibleItems = getMaxVisibleItems()
-    const { messages, hiddenCount } = buildMessagesFromStoredEvents(events, maxVisibleItems || undefined)
-    const updatedSession = sessionManager.getSession(sessionId)
+    const {
+      snapshot,
+      events: eventsSinceSnapshot,
+      totalSnapshotMessages,
+    } = eventStore.getEventsSinceSnapshotTail(sessionId, maxVisibleItems || 0)
+    const events = combineEv(sessionId, snapshot, eventsSinceSnapshot)
+    const { messages, hiddenCount: tailHiddenCount } = buildMessagesFromStoredEvents(
+      events,
+      maxVisibleItems || undefined,
+    )
+    const snapshotHiddenCount = snapshot ? Math.max(0, totalSnapshotMessages - snapshot.messages.length) : 0
+    const hiddenCount = snapshotHiddenCount + tailHiddenCount
+    const updatedSession = sessionManager.getSessionMeta(sessionId)!
 
-    res.json({ session: toClientSession(updatedSession!), messages, hiddenCount })
+    res.json({ session: toClientSession(updatedSession), messages, hiddenCount })
   })
 
   // Danger level (REST)
   app.put('/api/sessions/:id/danger-level', async (req, res) => {
     const sessionId = req.params.id
-    const session = sessionManager.getSession(sessionId)
+    const session = sessionManager.getSessionMeta(sessionId)
     if (!session) {
       return res.status(404).json({ error: 'Session not found' })
     }
@@ -1619,15 +1645,15 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       }
     }
 
-    const updatedSession = sessionManager.getSession(sessionId)
+    const updatedSession = sessionManager.getSessionMeta(sessionId)!
 
-    res.json({ session: toClientSession(updatedSession!) })
+    res.json({ session: toClientSession(updatedSession) })
   })
 
   // Night mode (REST)
   app.put('/api/sessions/:id/night-mode', async (req, res) => {
     const sessionId = req.params.id
-    const session = sessionManager.getSession(sessionId)
+    const session = sessionManager.getSessionMeta(sessionId)
     if (!session) {
       return res.status(404).json({ error: 'Session not found' })
     }
@@ -1639,15 +1665,15 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
     sessionManager.setNightMode(sessionId, nightMode)
 
-    const updatedSession = sessionManager.getSession(sessionId)
+    const updatedSession = sessionManager.getSessionMeta(sessionId)!
 
-    res.json({ session: toClientSession(updatedSession!) })
+    res.json({ session: toClientSession(updatedSession) })
   })
 
   // Session MCP server overrides (per-session)
   app.get('/api/sessions/:id/mcp/overrides', async (req, res) => {
     const sessionId = req.params.id
-    const session = sessionManager.getSession(sessionId)
+    const session = sessionManager.getSessionMeta(sessionId)
     if (!session) {
       return res.status(404).json({ error: 'Session not found' })
     }
@@ -3163,16 +3189,11 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     const workdir =
       typeof req.query['workdir'] === 'string' && req.query['workdir'].trim() ? req.query['workdir'].trim() : undefined
     if (workdir) {
+      // Never block HTTP responses for up to 30-45s while slow/dead project MCP
+      // servers connect. Return current state immediately and sync in the
+      // background; `mcp.servers.changed` updates every subscriber when ready.
       if (!syncedProjectMcpDirs.has(workdir)) {
-        await ensureProjectMcpSynced(workdir)
-      } else {
-        try {
-          const { syncProjectMcpServers } = await import('./mcp/project-config.js')
-          const synced = await syncProjectMcpServers(mcpManager, workdir)
-          if (synced.changed) await rebuildMcpTools()
-        } catch (err) {
-          logger.warn('Failed to sync project MCP config file', { workdir, error: String(err) })
-        }
+        void ensureProjectMcpSynced(workdir)
       }
     }
     const servers = mcpManager.getAllServers(workdir)
