@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.27.10 - 2027-01-02
+
+### Bug Fixes
+
+- **Instant `Edit Provider` auth UI (no longer blocked by background plugin RPCs)** — `provider.modal.auth` in `PluginZone.tsx` now bypasses the `scheduleBackgroundPluginRpc` concurrency-2 queue (which stalled `antigravity.getAuthUi` for 10–30s behind sidebar/multi-repo polls) and refreshes immediately whenever the plugin pushes a `plugin.ui_state` revision over WebSocket.
+- **Fixed `Header.test.tsx` CI failures** — mocked `/api/auth` in logout button tests and added coverage verifying Logout stays hidden when no password is configured.
+
 ## 3.27.9 - 2027-01-02
 
 ### Bug Fixes

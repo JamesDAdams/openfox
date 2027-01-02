@@ -52,6 +52,7 @@ export interface ActivePluginPanel {
 
 interface PluginUiStore {
   values: Record<string, unknown>
+  revisions: Record<string, number>
   activePanel: ActivePluginPanel | null
   sidePanels: Record<string, ActivePluginPanel>
   setState: (pluginId: string, panelId: string | undefined, key: string, value: unknown, sessionId?: string) => void
@@ -76,10 +77,14 @@ interface PluginUiStore {
 
 export const usePluginUiStore = create<PluginUiStore>((set, get) => ({
   values: {},
+  revisions: {},
   activePanel: null,
   sidePanels: {},
   setState: (pluginId, panelId, key, value, sessionId) =>
-    set((state) => ({ values: { ...state.values, [stateKey(pluginId, panelId, key, sessionId)]: value } })),
+    set((state) => ({
+      values: { ...state.values, [stateKey(pluginId, panelId, key, sessionId)]: value },
+      revisions: { ...state.revisions, [pluginId]: (state.revisions[pluginId] ?? 0) + 1 },
+    })),
   read: (pluginId, panelId, key, sessionId) => {
     const values = get().values
     if (sessionId) {

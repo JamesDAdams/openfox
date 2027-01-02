@@ -51,6 +51,12 @@ const inFlightContent = new Map<string, Promise<DeclarativeNode | undefined>>()
 
 const DEFAULT_CONTENT_FRESH_MS = 10_000
 
+/**
+ * User-initiated modal/form zones whose contentSource RPCs must never wait
+ * behind background sidebar/repo polls in `scheduleBackgroundPluginRpc`.
+ */
+const INTERACTIVE_ZONES = new Set<PluginZoneId>(['provider.modal.auth'])
+
 function contentCacheKey(pluginId: string, method: string, itemId: string, context: PluginActionContext): string {
   const parts = [
     pluginId,
@@ -117,12 +123,15 @@ function fetchContentSource(
   context: PluginActionContext,
   cacheKey: string,
   signal?: AbortSignal,
+  interactive = false,
+  forceFresh = false,
 ): Promise<DeclarativeNode | undefined> {
   const existing = inFlightContent.get(cacheKey)
-  if (existing) return existing
+  if (existing && !forceFresh) return existing
 
   const { params, rpcContext } = buildContentSourceRequest(itemId, context)
-  const promise = scheduleBackgroundPluginRpc(() => invokePluginRpc(pluginId, method, params, rpcContext), signal)
+  const invoke = () => invokePluginRpc(pluginId, method, params, rpcContext)
+  const promise = (interactive ? invoke() : scheduleBackgroundPluginRpc(invoke, signal))
     .then((result) => {
       const node = contentFromResult(result)
       if (node !== undefined) {
@@ -193,6 +202,7 @@ function useContentSource(
   pluginId: string | undefined,
   itemId: string,
   context: PluginActionContext,
+  interactive = false,
 ): DeclarativeNode | undefined {
   const method = source?.method
   const refreshMs = source?.refreshMs
@@ -204,6 +214,7 @@ function useContentSource(
   const projectId = contextString(context, 'projectId')
   const projectName = contextString(context, 'projectName')
   const cacheKey = pluginId && method ? contentCacheKey(pluginId, method, itemId, context) : ''
+  const pluginRevision = usePluginUiStore((state) => (interactive && pluginId ? (state.revisions[pluginId] ?? 0) : 0))
 
   const [content, setContent] = useState<DeclarativeNode | undefined>(() =>
     cacheKey ? contentCache.get(cacheKey) : undefined,
@@ -227,9 +238,11 @@ function useContentSource(
       if (tickInFlight) return
       if (!isInitialMount && typeof document !== 'undefined' && document.hidden) return
 
-      // Coalesce with an in-flight prewarm/fetch for the exact same key.
+      // Coalesce with an in-flight prewarm/fetch for the exact same key, except
+      // when an interactive zone received a live plugin.ui_state revision push.
+      const forceFresh = interactive && pluginRevision > 0
       const existing = inFlightContent.get(cacheKey)
-      if (existing) {
+      if (existing && !forceFresh) {
         tickInFlight = true
         try {
           const node = await existing
@@ -244,7 +257,13 @@ function useContentSource(
 
       const freshMs = refreshMs && refreshMs > 0 ? refreshMs : DEFAULT_CONTENT_FRESH_MS
       const fetchedAt = contentFetchedAt.get(cacheKey)
-      if (isInitialMount && cached !== undefined && fetchedAt !== undefined && Date.now() - fetchedAt < freshMs) {
+      if (
+        !interactive &&
+        isInitialMount &&
+        cached !== undefined &&
+        fetchedAt !== undefined &&
+        Date.now() - fetchedAt < freshMs
+      ) {
         return
       }
 
@@ -252,7 +271,16 @@ function useContentSource(
       const controller = new AbortController()
       activeController = controller
       try {
-        const node = await fetchContentSource(pluginId, method, itemId, context, cacheKey, controller.signal)
+        const node = await fetchContentSource(
+          pluginId,
+          method,
+          itemId,
+          context,
+          cacheKey,
+          controller.signal,
+          interactive,
+          forceFresh,
+        )
         if (!cancelled && node !== undefined) {
           setContent(node)
         }
@@ -264,7 +292,7 @@ function useContentSource(
       }
     }
 
-    void load(true)
+    void load(pluginRevision === 0)
     if (!refreshMs || refreshMs <= 0) {
       return () => {
         cancelled = true
@@ -290,6 +318,8 @@ function useContentSource(
     projectId,
     projectName,
     cacheKey,
+    interactive,
+    pluginRevision,
   ])
 
   return content
@@ -311,11 +341,19 @@ function extractValuesWithSession(
   return values
 }
 
-function DynamicPluginComponent({ comp, context }: { comp: PluginUiComponent; context: PluginActionContext }) {
+function DynamicPluginComponent({
+  comp,
+  context,
+  interactive,
+}: {
+  comp: PluginUiComponent
+  context: PluginActionContext
+  interactive: boolean
+}) {
   const publishedValues = usePluginUiStore((state) => state.values)
   const pluginId = comp.pluginId ?? 'unknown'
   const values = extractValuesWithSession(publishedValues, pluginId, comp.id, context.sessionId)
-  const sourced = useContentSource(comp.contentSource, comp.pluginId, comp.id, context)
+  const sourced = useContentSource(comp.contentSource, comp.pluginId, comp.id, context, interactive)
   const node: DeclarativeNode = sourced ?? (values['content'] as DeclarativeNode) ?? comp.component
 
   return <DeclarativeRenderer node={node} values={values} context={{ ...context, pluginId: comp.pluginId }} />
@@ -325,15 +363,17 @@ function DynamicPluginOverride({
   override,
   fallback,
   context,
+  interactive,
 }: {
   override: PluginUiOverride
   fallback: ReactNode
   context: PluginActionContext
+  interactive: boolean
 }) {
   const publishedValues = usePluginUiStore((state) => state.values)
   const pluginId = override.pluginId ?? 'unknown'
   const values = extractValuesWithSession(publishedValues, pluginId, override.id, context.sessionId)
-  const sourced = useContentSource(override.contentSource, override.pluginId, override.id, context)
+  const sourced = useContentSource(override.contentSource, override.pluginId, override.id, context, interactive)
 
   // If the active panel or tab published updated content directly into state under pluginId or override.id, prioritize it
   const node: DeclarativeNode = sourced ?? (values['content'] as DeclarativeNode) ?? override.replacement
@@ -434,9 +474,11 @@ export function PluginZone({ id, context = {}, children, className }: PluginZone
     }
   }, [contributions.components, contributions.overrides, id, context])
 
+  const interactive = INTERACTIVE_ZONES.has(id)
+
   const renderComponent = (comp: PluginUiComponent) => (
     <PluginErrorBoundary key={`${comp.pluginId ?? 'unknown'}:${comp.id}`}>
-      <DynamicPluginComponent comp={comp} context={context} />
+      <DynamicPluginComponent comp={comp} context={context} interactive={interactive} />
     </PluginErrorBoundary>
   )
 
@@ -455,7 +497,7 @@ export function PluginZone({ id, context = {}, children, className }: PluginZone
     } else if (override.mode === 'replace' && (override.replacement || override.contentSource)) {
       mainContent = (
         <PluginErrorBoundary fallback={children}>
-          <DynamicPluginOverride override={override} fallback={children} context={context} />
+          <DynamicPluginOverride override={override} fallback={children} context={context} interactive={interactive} />
         </PluginErrorBoundary>
       )
     }

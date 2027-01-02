@@ -219,11 +219,42 @@ describe('Header', () => {
     expect(btn).toBeTruthy()
   })
 
-  it('renders logout button', async () => {
-    const { Header } = await import('./Header')
-    const container = render(<Header />)
-    const btn = container.querySelector('[title="Logout"]')
-    expect(btn).toBeTruthy()
+  it('renders logout button when password auth is configured', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ hasPassword: true, requiresAuth: true }),
+    } as Response)
+    try {
+      const { Header } = await import('./Header')
+      const container = render(<Header />)
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      const btn = container.querySelector('[title="Logout"]')
+      expect(btn).toBeTruthy()
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('hides logout button when no password is configured', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ hasPassword: false, requiresAuth: false }),
+    } as Response)
+    try {
+      const { Header } = await import('./Header')
+      const container = render(<Header />)
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      const btn = container.querySelector('[title="Logout"]')
+      expect(btn).toBeNull()
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 
   it('navigates to the projects page from the header projects button', async () => {
@@ -787,23 +818,35 @@ describe('Header mobile menu', () => {
   })
 
   it('logs out from the desktop button', async () => {
-    const { useLocation } = await import('wouter')
-    const setLocation = vi.fn()
-    vi.mocked(useLocation).mockReturnValue(['/', setLocation])
-    const { useSessionStore } = await import('../../stores/session')
-    const logoutSpy = (useSessionStore as unknown as { getState: () => Record<string, any> }).getState().logout
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ hasPassword: true, requiresAuth: true }),
+    } as Response)
+    try {
+      const { useLocation } = await import('wouter')
+      const setLocation = vi.fn()
+      vi.mocked(useLocation).mockReturnValue(['/', setLocation])
+      const { useSessionStore } = await import('../../stores/session')
+      const logoutSpy = (useSessionStore as unknown as { getState: () => Record<string, any> }).getState().logout
 
-    const { Header } = await import('./Header')
-    const container = render(<Header />)
-    const logoutButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.title === 'Logout',
-    ) as HTMLButtonElement
-    expect(logoutButton).toBeTruthy()
-    act(() => {
-      logoutButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    })
-    expect(logoutSpy).toHaveBeenCalled()
-    expect(setLocation).toHaveBeenCalledWith('/')
+      const { Header } = await import('./Header')
+      const container = render(<Header />)
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      const logoutButton = Array.from(container.querySelectorAll('button')).find(
+        (button) => button.title === 'Logout',
+      ) as HTMLButtonElement
+      expect(logoutButton).toBeTruthy()
+      act(() => {
+        logoutButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      })
+      expect(logoutSpy).toHaveBeenCalled()
+      expect(setLocation).toHaveBeenCalledWith('/')
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 
   it('toggles fullscreen from the menu', async () => {
